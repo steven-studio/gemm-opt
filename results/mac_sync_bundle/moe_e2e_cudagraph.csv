@@ -1,0 +1,49 @@
+config,routing,tokens,impl,eager_ms,graph_replay_ms,graph_wall_ms,max_abs_err,pass,note
+large,zipf,1,ours_nosync,2.1011,0.5895,0.6177,1.253e-06,PASS,
+large,zipf,1,B_static,6.0879,4.8497,4.9455,6.402e-07,PASS,
+large,zipf,1,B_dynamic,6.1865,4.8502,4.9466,6.402e-07,PASS,oracle capacity fixed at capture
+large,zipf,1,A_nosync,7.1492,5.9968,6.0947,4.204e-07,PASS,
+large,zipf,8,ours_nosync,2.9844,1.2469,1.299,2.083e-06,PASS,
+large,zipf,8,B_static,9.6194,8.3317,8.4336,8.373e-07,PASS,
+large,zipf,8,B_dynamic,9.7353,8.362,8.4631,8.820e-07,PASS,oracle capacity fixed at capture
+large,zipf,8,A_nosync,8.2082,6.5994,6.7002,1.023e-06,PASS,
+large,zipf,32,ours_nosync,4.5466,2.3459,2.4351,4.162e-06,PASS,
+large,zipf,32,B_static,6.6146,5.3906,5.4891,4.162e-06,PASS,
+large,zipf,32,B_dynamic,6.6918,5.3708,5.4691,4.162e-06,PASS,oracle capacity fixed at capture
+large,zipf,32,A_nosync,8.0886,6.8712,6.973,9.666e-07,PASS,
+large,uniform,1,ours_nosync,2.1309,0.59,0.6192,1.210e-06,PASS,
+large,uniform,1,B_static,6.0827,4.8497,4.9476,6.305e-07,PASS,
+large,uniform,1,B_dynamic,6.1901,4.8505,4.9502,6.305e-07,PASS,oracle capacity fixed at capture
+large,uniform,1,A_nosync,7.3426,6.0165,6.1138,3.924e-07,PASS,
+large,uniform,8,ours_nosync,4.6164,2.6017,2.6938,1.938e-06,PASS,
+large,uniform,8,B_static,9.6853,8.3351,8.4282,6.234e-07,PASS,
+large,uniform,8,B_dynamic,6.3092,4.9172,5.0136,6.828e-07,PASS,oracle capacity fixed at capture
+large,uniform,8,A_nosync,8.3869,6.6089,6.7088,6.777e-07,PASS,
+large,uniform,32,ours_nosync,7.1554,4.8311,4.9319,1.775e-06,PASS,
+large,uniform,32,B_static,6.6304,5.3927,5.4908,1.835e-06,PASS,
+large,uniform,32,B_dynamic,9.7771,8.4213,8.5184,6.070e-07,PASS,oracle capacity fixed at capture
+large,uniform,32,A_nosync,8.2224,6.8636,6.9617,5.717e-07,PASS,
+small,zipf,1,ours_nosync,1.9495,0.2968,0.3166,1.128e-06,PASS,
+small,zipf,1,B_static,2.889,1.8386,1.9137,5.630e-07,PASS,
+small,zipf,1,B_dynamic,2.9818,1.8391,1.9128,5.630e-07,PASS,oracle capacity fixed at capture
+small,zipf,1,A_nosync,7.3006,2.2712,2.3569,3.897e-07,PASS,
+small,zipf,8,ours_nosync,2.106,0.5796,0.6064,1.528e-06,PASS,
+small,zipf,8,B_static,3.3894,2.2098,2.2955,9.409e-07,PASS,
+small,zipf,8,B_dynamic,3.4683,2.2057,2.2868,9.409e-07,PASS,oracle capacity fixed at capture
+small,zipf,8,A_nosync,8.1446,3.275,3.3709,7.628e-07,PASS,
+small,zipf,32,ours_nosync,3.3264,1.3273,1.3828,2.188e-06,PASS,
+small,zipf,32,B_static,3.4882,2.3407,2.4278,2.188e-06,PASS,
+small,zipf,32,B_dynamic,3.5987,2.3435,2.4305,2.188e-06,PASS,oracle capacity fixed at capture
+small,zipf,32,A_nosync,7.7383,4.0591,4.157,8.532e-07,PASS,
+small,uniform,1,ours_nosync,1.9637,0.2982,0.3179,8.495e-07,PASS,
+small,uniform,1,B_static,2.8658,1.8372,1.9105,3.629e-07,PASS,
+small,uniform,1,B_dynamic,2.9681,1.8405,1.9142,3.629e-07,PASS,oracle capacity fixed at capture
+small,uniform,1,A_nosync,7.2562,2.3405,2.421,2.781e-07,PASS,
+small,uniform,8,ours_nosync,2.7861,1.093,1.1364,1.350e-06,PASS,
+small,uniform,8,B_static,3.4159,2.2109,2.2981,6.230e-07,PASS,
+small,uniform,8,B_dynamic,3.0629,1.8767,1.9551,6.826e-07,PASS,oracle capacity fixed at capture
+small,uniform,8,A_nosync,8.1255,3.2824,3.3765,6.885e-07,PASS,
+small,uniform,32,ours_nosync,4.1559,2.0067,2.0814,1.609e-06,PASS,
+small,uniform,32,B_static,3.4986,2.3435,2.4288,1.609e-06,PASS,
+small,uniform,32,B_dynamic,3.5336,2.2514,2.3388,7.732e-07,PASS,oracle capacity fixed at capture
+small,uniform,32,A_nosync,7.7763,4.0673,4.1642,6.075e-07,PASS,

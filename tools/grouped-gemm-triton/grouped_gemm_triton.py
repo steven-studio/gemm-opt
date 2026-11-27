@@ -259,7 +259,7 @@ def {name}(
     row0 = tl.load(work_row_ptr + item)
     rows = tl.load(group_rows_ptr + p)
     base = tl.load(group_offsets_ptr + p)
-
+{early_exit}
     offs_m = row0 + tl.arange(0, BLOCK_M)
     offs_n = pid_n * BLOCK_N + tl.arange(0, BLOCK_N)
     offs_k = tl.arange(0, BLOCK_K)
@@ -429,7 +429,16 @@ def grouped_gemm(x, w, c, sorted_token_ids, group_offsets, group_rows, check_inp
 '''
 
 
-def generate(g: GroupedGemm, mode: str = "") -> str:
+EARLY_EXIT = """    if row0 >= rows:   # An item past its group's rows writes nothing: leave before any load.
+        return
+"""
+
+
+def generate(g: GroupedGemm, mode: str = "", skip_empty_items: bool = False) -> str:
+    """`skip_empty_items`: an item whose first row is not a row of its group returns at
+    once (every mask of such an item is false, so it writes nothing either way). It lets
+    a caller launch a worklist of a fixed length, built on the device, with unused items
+    parked at a row past every group: no host readback of the row counts."""
     names = [f"grouped_gemm_{b.name}" for b in g.buckets]
     out = [HEADER.format(mode=mode,
         function=g.function, nest=g.nest, location=g.location, status=g.status,
@@ -440,7 +449,8 @@ def generate(g: GroupedGemm, mode: str = "") -> str:
         buckets_py=repr([(b.name, b.lo, b.hi, b.block_m, b.block_n, b.block_k, b.num_warps)
                          for b in g.buckets]))]
     for name, b in zip(names, g.buckets):
-        out.append(KERNEL.format(name=name, lo=b.lo, hi=b.hi))
+        out.append(KERNEL.format(name=name, lo=b.lo, hi=b.hi,
+                                 early_exit=EARLY_EXIT if skip_empty_items else ""))
     out.append(DISPATCH.format(kernel_map=", ".join(
         f"{b.name!r}: {name}" for name, b in zip(names, g.buckets))))
     return "".join(out)
@@ -457,6 +467,9 @@ def main(argv=None) -> int:
                       help="bucket cuts of M_p (default 16,64: <=16, 17..64, >64)")
     mode.add_argument("--fixed-block-m", type=int, choices=FIXED_BLOCK_M, default=None,
                       help="one kernel over the whole scope with this BLOCK_M (no buckets)")
+    ap.add_argument("--skip-empty-items", action="store_true",
+                    help="items past their group's rows return before any load (for a "
+                         "fixed-length worklist built on the device)")
     args = ap.parse_args(argv)
     with open(args.record) as f:
         records = json.load(f)
@@ -470,7 +483,7 @@ def main(argv=None) -> int:
     mode = (f"\n# Fixed BLOCK_M = {args.fixed_block_m} (--fixed-block-m): one kernel, each group split "
             f"into ceil(M_p / {args.fixed_block_m}) work items." if args.fixed_block_m else "")
     with open(args.output, "w") as f:
-        f.write(generate(g, mode))
+        f.write(generate(g, mode, args.skip_empty_items))
     print(f"{args.output}: {len(g.buckets)} kernels for {g.function} nest {g.nest}: " +
           ", ".join(f"{g.m_symbol} in [{b.lo},{b.hi}] BLOCK_M={b.block_m}" for b in g.buckets))
     return 0
