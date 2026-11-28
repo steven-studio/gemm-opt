@@ -1,0 +1,1370 @@
+# bench_bmm_capacity.py  started 2026-11-28 13:49:07 +0800
+# command: .venv-moe/bin/python tools/grouped-gemm-triton/bench/bench_bmm_capacity.py
+GPU NVIDIA GeForce RTX 2080 SUPER, torch 2.12.0+cu130 (CUDA 13.0), fp32, allow_tf32 = False; median of 30 (warmup 5)
+
+== qwen: E = 60, d_model = 2048, d_ff = 1408 (from Qwen/Qwen1.5-MoE-A2.7B config.json)
+ cap  gate/up ms   down ms  kernel gate/up | kernel down
+/home/steven-studio/miniconda3/lib/python3.13/site-packages/torch/profiler/profiler.py:272: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+USDT:2026-11-28 13:49:10 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:10 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:10 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:10 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   1       1.509     1.510  gemvx::kernel | gemvx::kernel
+USDT:2026-11-28 13:49:10 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:10 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:10 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:10 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   2       1.523     1.526  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:10 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:10 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:10 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:10 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   3       1.532     1.534  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   4       1.541     1.547  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   5       1.551     1.548  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   6       1.963     2.116  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   7       1.899     2.325  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   8       1.899     2.302  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   9       1.967     2.434  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  10       1.956     2.434  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  11       2.108     1.563  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  12       2.104     1.572  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  13       2.340     2.635  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:12 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  14       2.325     2.548  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  15       4.598     5.167  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  16       4.631     5.148  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  17       1.577     1.575  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  18       1.581     1.580  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:13 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  19       1.584     1.576  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  20       1.587     1.583  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  21       1.588     1.588  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  22       1.591     1.590  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  23       1.592     1.592  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  24       1.598     1.595  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  25       1.599     1.596  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  26       1.605     1.600  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  27       1.605     1.602  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  28       1.606     1.605  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  29       1.613     1.609  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  30       1.616     1.612  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  31       1.619     1.612  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  32       1.622     1.614  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  33       2.229     2.172  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  34       2.225     2.176  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  35       2.230     2.193  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  36       2.254     2.199  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  37       2.264     2.199  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  38       2.289     2.206  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  39       2.282     2.221  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  40       2.291     2.223  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  41       2.317     2.223  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:17 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  42       2.286     2.229  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  43       2.306     2.234  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  44       2.304     2.238  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  45       2.310     2.236  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  46       2.328     2.253  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:18 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  47       2.316     2.251  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  48       2.320     2.251  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  49       2.334     2.274  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  50       2.348     2.279  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:19 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  51       2.342     2.283  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  52       2.355     2.288  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  53       2.403     2.292  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  54       2.373     2.320  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  55       2.383     2.324  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  56       2.407     2.331  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  57       2.409     2.333  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  58       2.423     2.336  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  59       2.416     2.341  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:21 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  60       2.435     2.350  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  61       2.447     2.351  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  62       2.440     2.355  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  63       2.449     2.361  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:22 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  64       2.463     2.362  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:23 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:23 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:23 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:23 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  65       4.280     4.235  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:23 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:23 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:23 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:23 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  66       4.288     4.240  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:24 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:24 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:24 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:24 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  67       4.290     4.223  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:24 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:24 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:24 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:24 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  68       4.301     4.245  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:24 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:24 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:24 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:24 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  69       4.305     4.254  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:25 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:25 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:25 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:25 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  70       4.317     4.263  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:25 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:25 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:25 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:25 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  71       4.332     4.294  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:26 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:26 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:26 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:26 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  72       4.329     4.294  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:26 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:26 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:26 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:26 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  73       4.314     4.299  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:26 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:26 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:26 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:26 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  74       4.354     4.300  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:27 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:27 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:27 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:27 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  75       4.374     4.338  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:27 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:27 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:27 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:27 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  76       4.379     4.267  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:28 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:28 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:28 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:28 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  77       4.383     4.309  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:28 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:28 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:28 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:28 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  78       4.389     4.340  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:28 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:28 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:28 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:28 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  79       4.399     4.308  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:29 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:29 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:29 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:29 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  80       4.391     4.315  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:29 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:29 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:29 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:29 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  81       4.417     4.316  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:29 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:29 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:29 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:29 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  82       4.424     4.321  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:30 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:30 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:30 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:30 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  83       4.419     4.329  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:30 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:30 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:30 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:30 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  84       4.434     4.328  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:31 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:31 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:31 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:31 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  85       4.425     4.359  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:31 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:31 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:31 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:31 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  86       4.441     4.369  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:32 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:32 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:32 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:32 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  87       4.439     4.377  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:32 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:32 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:32 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:32 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  88       4.448     4.379  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:32 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:32 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:32 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:32 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  89       4.453     4.380  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:33 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:33 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:33 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:33 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  90       4.458     4.386  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:33 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:33 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:33 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:33 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  91       4.472     4.393  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:34 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:34 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:34 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:34 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  92       4.469     4.410  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:34 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:34 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:34 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:34 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  93       4.462     4.416  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:34 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:34 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:34 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:34 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  94       4.475     4.412  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:35 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:35 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:35 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:35 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  95       4.470     4.418  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:35 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:35 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:35 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:35 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  96       4.482     4.421  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:36 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:36 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:36 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:36 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  97       4.512     4.430  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:36 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:36 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:36 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:36 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  98       4.528     4.435  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:37 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:37 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:37 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:37 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  99       4.514     4.452  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:37 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:37 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:37 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:37 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 100       4.532     4.444  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:37 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:37 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:37 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:37 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 101       4.514     4.473  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:38 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:38 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:38 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:38 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 102       4.528     4.470  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:38 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:38 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:38 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:38 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 103       4.566     4.457  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:39 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:39 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:39 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:39 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 104       4.585     4.484  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:39 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:39 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:39 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:39 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 105       4.582     4.488  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:40 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:40 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:40 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:40 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 106       4.600     4.487  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:40 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:40 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:40 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:40 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 107       4.555     4.497  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:41 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:41 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:41 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:41 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 108       4.574     4.500  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:41 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:41 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:41 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:41 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 109       4.570     4.494  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:41 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:41 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:41 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:41 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 110       4.587     4.505  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:42 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:42 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:42 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:42 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 111       4.601     4.511  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:42 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:42 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:42 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:42 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 112       4.568     4.516  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:43 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:43 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:43 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:43 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 113       4.608     4.514  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:43 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:43 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:43 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:43 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 114       4.621     4.518  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:44 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:44 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:44 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:44 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 115       4.620     4.535  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:44 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:44 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:44 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:44 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 116       4.636     4.541  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:45 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:45 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:45 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:45 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 117       4.626     4.587  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:45 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:45 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:45 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:45 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 118       4.638     4.597  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:46 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:46 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:46 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:46 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 119       4.646     4.596  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:46 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:46 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:46 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:46 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 120       4.666     4.610  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:47 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:47 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:47 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:47 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 121       4.660     4.616  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:47 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:47 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:47 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:47 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 122       4.691     4.615  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:48 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:48 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:48 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:48 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 123       4.669     4.621  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:48 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:48 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:48 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:48 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 124       4.693     4.627  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:49 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:49 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:49 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:49 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 125       4.678     4.636  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:49 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:49 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:49 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:49 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 126       4.698     4.638  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:49 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:49 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:49 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:49 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 127       4.691     4.643  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:50 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:50 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:50 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:50 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 128       4.707     4.646  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:51 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:51 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:51 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:51 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 129       6.589     6.504  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:51 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:51 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:51 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:51 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 130       6.601     6.529  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:52 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:52 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:52 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:52 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 131       6.597     6.535  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:49:52 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:52 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:52 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:52 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 132       6.621     6.535  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+
+== deepseek: E = 64, d_model = 2048, d_ff = 1408 (from deepseek-ai/deepseek-moe-16b-base config.json)
+ cap  gate/up ms   down ms  kernel gate/up | kernel down
+USDT:2026-11-28 13:49:54 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   1       1.621     1.613  gemvx::kernel | gemvx::kernel
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   2       1.624     1.623  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   3       1.634     1.636  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   4       1.633     1.637  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   5       1.641     1.639  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   6       2.142     2.300  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:55 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   7       2.083     2.495  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   8       2.044     2.461  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+   9       2.098     2.682  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  10       2.108     2.688  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  11       2.295     1.672  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  12       2.299     1.680  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:56 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  13       2.533     2.823  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:57 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:57 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:57 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:57 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  14       2.525     2.756  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:57 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:57 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:57 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:57 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  15       5.004     5.565  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:57 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:57 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:57 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:57 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  16       5.042     5.525  gemmSN_NN_kernel | gemmSN_NN_kernel
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  17       1.690     1.707  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  18       1.691     1.707  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  19       1.696     1.714  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  20       1.700     1.716  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  21       1.706     1.720  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:58 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  22       1.709     1.726  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  23       1.710     1.725  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  24       1.712     1.730  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  25       1.715     1.735  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  26       1.719     1.735  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  27       1.722     1.738  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  28       1.722     1.742  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:49:59 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  29       1.727     1.743  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  30       1.734     1.746  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  31       1.737     1.748  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  32       1.737     1.749  volta_sgemm_128x32_nn | volta_sgemm_128x32_nn
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  33       2.410     2.301  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:00 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  34       2.399     2.309  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  35       2.427     2.315  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  36       2.434     2.320  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  37       2.421     2.337  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  38       2.450     2.351  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:01 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  39       2.451     2.355  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  40       2.457     2.358  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  41       2.469     2.360  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  42       2.474     2.359  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:02 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  43       2.480     2.369  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  44       2.471     2.375  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  45       2.489     2.378  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  46       2.517     2.379  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  47       2.497     2.387  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:03 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  48       2.488     2.399  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  49       2.490     2.406  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  50       2.524     2.411  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  51       2.530     2.418  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:04 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  52       2.542     2.446  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  53       2.522     2.437  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  54       2.577     2.464  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  55       2.569     2.472  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:05 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  56       2.582     2.477  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  57       2.571     2.480  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  58       2.596     2.481  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  59       2.585     2.490  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:06 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  60       2.594     2.491  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  61       2.598     2.497  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  62       2.614     2.498  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  63       2.636     2.508  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:07 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  64       2.616     2.510  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:08 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:08 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:08 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:08 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  65       4.591     4.553  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:08 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:08 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:08 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:08 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  66       4.644     4.552  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:09 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:09 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:09 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:09 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  67       4.606     4.589  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:09 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:09 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:09 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:09 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  68       4.609     4.596  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:09 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:09 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:09 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:09 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  69       4.643     4.595  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:10 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:10 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:10 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:10 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  70       4.658     4.582  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:10 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:10 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:10 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:10 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  71       4.649     4.602  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  72       4.678     4.601  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  73       4.687     4.616  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:11 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:11 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  74       4.696     4.616  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:12 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:12 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:12 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:12 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  75       4.673     4.607  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:12 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:12 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:12 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:12 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  76       4.686     4.618  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:13 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:13 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  77       4.681     4.620  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:13 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:13 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  78       4.691     4.622  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:13 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  79       4.714     4.634  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  80       4.706     4.634  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:14 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:14 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  81       4.684     4.677  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  82       4.733     4.659  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:15 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:15 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  83       4.735     4.645  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  84       4.748     4.655  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  85       4.740     4.686  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:16 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:16 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  86       4.754     4.687  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:17 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:17 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:17 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:17 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  87       4.750     4.691  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:17 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:17 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:17 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:17 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  88       4.766     4.715  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:18 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:18 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:18 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:18 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  89       4.756     4.696  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:18 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:18 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:18 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:18 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  90       4.765     4.698  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:19 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:19 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:19 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:19 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  91       4.757     4.708  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:19 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:19 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:19 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:19 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  92       4.770     4.728  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  93       4.773     4.713  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  94       4.788     4.736  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:20 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:20 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  95       4.777     4.740  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:21 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:21 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:21 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:21 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  96       4.792     4.747  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:21 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:21 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:21 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:21 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  97       4.786     4.747  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:22 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:22 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:22 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:22 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  98       4.849     4.738  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:22 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:22 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:22 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:22 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+  99       4.850     4.740  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:23 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:23 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:23 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:23 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 100       4.814     4.771  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:23 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:23 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:23 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:23 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 101       4.843     4.766  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:24 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:24 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:24 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:24 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 102       4.861     4.776  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:24 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:24 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:24 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:24 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 103       4.856     4.776  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:24 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:24 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:24 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:24 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 104       4.875     4.831  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:25 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:25 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:25 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:25 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 105       4.905     4.785  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:25 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:25 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:25 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:25 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 106       4.885     4.786  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:26 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:26 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:26 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:26 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 107       4.909     4.841  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:26 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:26 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:26 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:26 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 108       4.894     4.800  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:27 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:27 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:27 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:27 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 109       4.875     4.852  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:27 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:27 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:27 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:27 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 110       4.901     4.854  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:28 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:28 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:28 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:28 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 111       4.928     4.861  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:28 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:28 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:28 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:28 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 112       4.906     4.861  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:29 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:29 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:29 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:29 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 113       4.937     4.868  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:29 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:29 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:29 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:29 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 114       4.949     4.876  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:30 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:30 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:30 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:30 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 115       4.957     4.878  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:30 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:30 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:30 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:30 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 116       4.964     4.889  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:31 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:31 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:31 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:31 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 117       4.967     4.899  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:31 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:31 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:31 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:31 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 118       4.991     4.913  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:32 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:32 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:32 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:32 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 119       4.964     4.915  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:32 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:32 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:32 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:32 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 120       5.000     4.923  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:33 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:33 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:33 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:33 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 121       4.995     4.914  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:33 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:33 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:33 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:33 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 122       5.005     4.931  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:34 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:34 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:34 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:34 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 123       5.002     4.935  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:34 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:34 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:34 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:34 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 124       5.027     4.934  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:35 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:35 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:35 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:35 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 125       5.011     4.952  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:35 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:35 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:35 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:35 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 126       5.028     4.948  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:36 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:36 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:36 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:36 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 127       5.013     4.943  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:36 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:36 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:36 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:36 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 128       5.039     4.956  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:37 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:37 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:37 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:37 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 129       7.028     6.960  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:38 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:38 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:38 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:38 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 130       7.046     6.959  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:38 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:38 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:38 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:38 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 131       7.035     6.982  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+USDT:2026-11-28 13:50:39 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:39 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+USDT:2026-11-28 13:50:39 3779170:3779170 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-11-28 13:50:39 3779170:3779170 ActivityProfilerController.cpp:455] profiler_stop
+ 132       7.062     6.973  volta_sgemm_64x64_nn | volta_sgemm_64x64_nn
+
+## 7. Padded batched cuBLAS against its capacity (bench_bmm_capacity.py)
+
+`torch.bmm([E, cap, K] x [E, K, N])` alone, for the gate/up GEMM (K = d_model, N = d_ff) and the down GEMM (K = d_ff, N = d_model) of each model; random fp32 operands of the real shapes (only the shapes matter for the kernel), allow_tf32 = False, CUDA events, median of 30. kernel = the GPU kernel cuBLAS launched (torch.profiler). NVIDIA GeForce RTX 2080 SUPER, torch 2.12.0+cu130 (CUDA 13.0). Command: `.venv-moe/bin/python tools/grouped-gemm-triton/bench/bench_bmm_capacity.py`. A segment = consecutive capacities with the same kernels and no step above 25 %. Every capacity is in moe_real_bmm_capacity.csv.
+
+Capacity = max_p M_p for Dyn-Pad and N for Static-Pad, so their latency in sections 3-4 and 6 is a step function of that number, not of the rows actually routed.
+
+**qwen** (E = 60, d_model = 2048, d_ff = 1408)
+
+| capacity | kernel (gate/up) | kernel (down) | gate/up bmm ms | down bmm ms | gate + up + down ms |
+|---|---|---|---|---|---|
+| 1 | gemvx::kernel | gemvx::kernel | 1.51 | 1.51 | 4.53 |
+| 2-5 | gemmSN_NN_kernel | gemmSN_NN_kernel | 1.52-1.55 | 1.53-1.55 | 4.57-4.65 |
+| 6-10 | gemmSN_NN_kernel | gemmSN_NN_kernel | 1.90-1.97 | 2.12-2.43 | 6.04-6.37 |
+| 11-12 | gemmSN_NN_kernel | gemmSN_NN_kernel | 2.10 | 1.56-1.57 | 5.78 |
+| 13-14 | gemmSN_NN_kernel | gemmSN_NN_kernel | 2.33-2.34 | 2.55-2.63 | 7.20-7.32 |
+| 15-16 | gemmSN_NN_kernel | gemmSN_NN_kernel | 4.60-4.63 | 5.15-5.17 | 14.36-14.41 |
+| 17-32 | volta_sgemm_128x32_nn | volta_sgemm_128x32_nn | 1.58-1.62 | 1.58-1.61 | 4.73-4.86 |
+| 33-64 | volta_sgemm_64x64_nn | volta_sgemm_64x64_nn | 2.22-2.46 | 2.17-2.36 | 6.63-7.29 |
+| 65-128 | volta_sgemm_64x64_nn | volta_sgemm_64x64_nn | 4.28-4.71 | 4.22-4.65 | 12.80-14.06 |
+| 129-132 | volta_sgemm_64x64_nn | volta_sgemm_64x64_nn | 6.59-6.62 | 6.50-6.53 | 19.68-19.78 |
+
+**deepseek** (E = 64, d_model = 2048, d_ff = 1408)
+
+| capacity | kernel (gate/up) | kernel (down) | gate/up bmm ms | down bmm ms | gate + up + down ms |
+|---|---|---|---|---|---|
+| 1 | gemvx::kernel | gemvx::kernel | 1.62 | 1.61 | 4.85 |
+| 2-5 | gemmSN_NN_kernel | gemmSN_NN_kernel | 1.62-1.64 | 1.62-1.64 | 4.87-4.92 |
+| 6-10 | gemmSN_NN_kernel | gemmSN_NN_kernel | 2.04-2.14 | 2.30-2.69 | 6.55-6.90 |
+| 11-12 | gemmSN_NN_kernel | gemmSN_NN_kernel | 2.30 | 1.67-1.68 | 6.26-6.28 |
+| 13-14 | gemmSN_NN_kernel | gemmSN_NN_kernel | 2.53-2.53 | 2.76-2.82 | 7.81-7.89 |
+| 15-16 | gemmSN_NN_kernel | gemmSN_NN_kernel | 5.00-5.04 | 5.52-5.56 | 15.57-15.61 |
+| 17-32 | volta_sgemm_128x32_nn | volta_sgemm_128x32_nn | 1.69-1.74 | 1.71-1.75 | 5.09-5.22 |
+| 33-64 | volta_sgemm_64x64_nn | volta_sgemm_64x64_nn | 2.40-2.64 | 2.30-2.51 | 7.11-7.78 |
+| 65-128 | volta_sgemm_64x64_nn | volta_sgemm_64x64_nn | 4.59-5.04 | 4.55-4.96 | 13.74-15.03 |
+| 129-132 | volta_sgemm_64x64_nn | volta_sgemm_64x64_nn | 7.03-7.06 | 6.96-6.98 | 21.02-21.10 |
+
+wrote /home/steven-studio/work/gemm-opt-mlir/results/moe_real_bmm_capacity.csv, .md
+# finished 2026-11-28 13:50:39 +0800, elapsed 91.9 s
