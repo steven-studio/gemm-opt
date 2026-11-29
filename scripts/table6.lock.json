@@ -1,0 +1,55 @@
+{
+ "by_hash": {
+  "tools/grouped-gemm-triton/bench/bench_block_m.py": "37c3926e3b89bdf0882e3a062e49832d2bf9bb941d3007d2264e8983afcde3db"
+ },
+ "environment": {
+  "compat_transformers": "4.36.2",
+  "cuda_runtime": "13.0",
+  "gpu": "NVIDIA GeForce RTX 2080 SUPER",
+  "nvidia_driver": "580.196.07",
+  "packages": {
+   "huggingface_hub": "2.5.0",
+   "numpy": "2.4.2",
+   "pyarrow": "26.0.1",
+   "safetensors": "0.8.0",
+   "tokenizers": "0.23.3",
+   "torch": "2.12.0",
+   "transformers": "5.24.1",
+   "triton": "3.7.0"
+  },
+  "python": "3.13.9"
+ },
+ "input_files_sha256": {
+  "config.json": [
+   "96acbeee8968ee87c96a6faf36b1a9f754aaa6f7a1c000d0d2f7b8078f1913b3",
+   "d0b1cd8f35beccb75211c06940da3274ea986363792ab0ececb60d4ec03dd8c6"
+  ],
+  "model-00001-of-00007.safetensors": [
+   "90b014e0c17f625e69057e97a7e7854e157f5213ba6e422f1bbbb4acf73b6ef1"
+  ],
+  "model-00001-of-00008.safetensors": [
+   "44f12f5b3d4e8eebeb55fa733e9dbbd7e119c9bf1502251638223e0dc2a926f0"
+  ],
+  "modeling_deepseek.py": [
+   "c21ae68b8466d020cdfaa3a27acbd51acfe6664d8fc1d112902540b964816158"
+  ],
+  "tokenizer.json": [
+   "a08b02921f08548065a7b2ec13b2ffeed873231add60f9c3c7b08b04f2cc212a",
+   "f7c9b2dba4a296b1aa76c16a34b8225c0c118978400d4bb66bff0902d702f5b8"
+  ],
+  "wikitext-2-raw-v1/test-00000-of-00001.parquet": [
+   "5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91"
+  ]
+ },
+ "pinned_commit": "8cc54e26f06ddbde16fec5eaeb44b708abe8b660",
+ "pinned_sources": [
+  "tools/grouped-gemm-triton/bench/bench_moe_real.py",
+  "tools/grouped-gemm-triton/bench/deepseek_official_ref.py",
+  "tools/grouped-gemm-triton/bench/bench_bmm_capacity.py",
+  "tools/grouped-gemm-triton/bench/bench_moe_e2e.py",
+  "tools/grouped-gemm-triton/grouped_gemm_triton.py",
+  "tools/grouped-gemm-triton/test/moe_grouped.record.json",
+  "results/moe_real_qwen_deepseek.csv",
+  "results/moe_real_qwen_deepseek_raw.log"
+ ]
+}

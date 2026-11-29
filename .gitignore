@@ -17,3 +17,7 @@ compile_commands.json
 *.orig
 *.rej
 %t.*
+
+# Run products of scripts/ (see REPRODUCE.md)
+results/whitebox_generated/
+results/reproduce_table6/
