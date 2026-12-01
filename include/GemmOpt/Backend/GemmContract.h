@@ -38,6 +38,9 @@ struct ContractLevel {
   std::optional<int64_t> lower, upper; // Set when the bound is a constant.
   std::optional<uint64_t> extent;      // Set when both are.
   std::string lowerText, upperText;    // The bound as the record prints it, when no constant.
+  /// The level takes lower, lower + stride, ... below upper (the record's `stride`, which the
+  /// verified coordinate order gives it); 1 when the record has none.
+  uint64_t stride = 1;
 };
 
 /// One dimension of a view: constant + the sum of coefficient * level value.
@@ -88,6 +91,9 @@ struct ContractParametricExtent {
   bool affine = false, uniformOverGroups = false;
   int64_t lowerConstant = 0, upperConstant = 0;
   std::vector<ContractBoundParameter> lowerParameters, upperParameters;
+  /// The record gives both bounds as affine in the values of outer levels (its
+  /// `level_bounds`): the window of a level whose value is a coordinate over several loops.
+  bool movesWithOuterLevels = false;
 };
 
 struct ContractUpdate {
@@ -145,6 +151,11 @@ struct GemmContract {
   /// outputs may share a cell of C: a coordinate counted over two loops, or a loop that
   /// repeats the GEMM. Which, the contract does not say: it is read from the nest.
   bool notMappedOnlyForSplitAxes = false;
+  /// The status is VERIFIED_NOT_MAPPED, a level has a stride above 1, and every refusal says
+  /// only that the domain has a guard (the levels' strides), or is a batch refusal: a loop
+  /// that steps by more than one. The guard's text is not read by any backend; the lowering
+  /// reads the steps from the nest and compares them with the levels' strides.
+  bool notMappedOnlyForStrides = false;
   bool orderedFoldVerified = false;
   bool computationSymbolicVerified = false;
   std::string holdsFor; // Theorem 13's: which runs the claim is about.

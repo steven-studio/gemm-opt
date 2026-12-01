@@ -582,6 +582,10 @@ CheckedFamily checkFamilySymbolic(const SemanticProgram &program,
         (copy.upperOuter >= 0 &&
          levels.levels[copy.upperOuter].value->sort != copy.value->sort))
       return CheckedFamily::unknown("the order mixes widths");
+    // A stride is a positive number that the level's width holds: the set and the successor
+    // are written with it as a constant of that width (CoverageSimulation.cpp).
+    if (copy.stride == 0 || (copy.value->sort.width < 64 && (copy.stride >> copy.value->sort.width) != 0))
+      return CheckedFamily::unknown("the order is malformed: a level's stride is zero or wider than the level");
     auto found = wanted.find(copy.value);
     if (found == wanted.end())
       return CheckedFamily::unknown("a level of the order is no coordinate");
@@ -637,6 +641,9 @@ CheckedFamily checkFamilySymbolic(const SemanticProgram &program,
       bool box = admitted;
       for (const OrderLevel &level : levels.levels) {
         if (level.upperOuter >= 0 && !batch.count(levels.levels[level.upperOuter].value))
+          box = false;
+        // A level at a stride leaves values out: no box of every value between its bounds.
+        if (level.stride != 1)
           box = false;
         for (Term bound : {level.lower, level.upper})
           terms.substitute(bound, [&](Term leaf) -> Term {

@@ -38,11 +38,23 @@ public:
 
   Term lower(unsigned m, ArrayRef<Term> values) const { return atLevels(levels[m].lower, values); }
 
+  /// The stride of level m as a constant of the level's width.
+  Term strideOf(unsigned m, Term like) const {
+    return terms.bv(APInt(like->sort.width, levels[m].stride));
+  }
+
+  /// lower <= value < upper, and with a stride above 1 the value is lower plus a multiple of
+  /// it: (value - lower) urem stride == 0. With lower <= value the difference does not wrap.
   Term member(ArrayRef<Term> values) const {
     Term all = terms.boolean(true);
     for (unsigned m = 0; m < levels.size(); ++m) {
       all = terms.logicalAnd(all, terms.icmp(Predicate::Ule, lower(m, values), values[m]));
       all = terms.logicalAnd(all, terms.icmp(Predicate::Ult, values[m], upper(m, values)));
+      if (levels[m].stride != 1) {
+        Term offset = terms.binary(TermOp::Sub, values[m], lower(m, values));
+        Term rest = terms.binary(TermOp::URem, offset, strideOf(m, values[m]));
+        all = terms.logicalAnd(all, terms.icmp(Predicate::Eq, rest, terms.bv(APInt(values[m]->sort.width, 0))));
+      }
     }
     return all;
   }
@@ -54,12 +66,20 @@ public:
     return out;
   }
 
-  Term increment(Term value) const {
-    return terms.binary(TermOp::Add, value, terms.bv(APInt(value->sort.width, 1)));
+  /// The next value of level m: one stride further.
+  Term increment(unsigned m, Term value) const {
+    return terms.binary(TermOp::Add, value, strideOf(m, value));
   }
 
+  /// Whether level m has a next value below its upper bound. Stride 1: value + 1 < upper,
+  /// the formula as it was (value < upper keeps value + 1 from wrapping). A stride s above 1:
+  /// upper - value > s, which for value < upper is value + s < upper with no sum that could
+  /// wrap (upper - value is then the true difference, between 1 and 2^w - 1).
   Term canBump(unsigned m, ArrayRef<Term> values) const {
-    return terms.icmp(Predicate::Ult, increment(values[m]), upper(m, values));
+    if (levels[m].stride == 1)
+      return terms.icmp(Predicate::Ult, increment(m, values[m]), upper(m, values));
+    Term room = terms.binary(TermOp::Sub, upper(m, values), values[m]);
+    return terms.icmp(Predicate::Ugt, room, strideOf(m, values[m]));
   }
 
   Term hasSuccessor(ArrayRef<Term> values) const {
@@ -74,7 +94,7 @@ public:
     std::vector<Term> out(values.begin(), values.end());
     for (unsigned m = 0; m < levels.size(); ++m) {
       std::vector<Term> bumped(values.begin(), values.begin() + m);
-      bumped.push_back(increment(values[m]));
+      bumped.push_back(increment(m, values[m]));
       for (unsigned r = m + 1; r < levels.size(); ++r)
         bumped.push_back(lower(r, bumped));
       Term here = canBump(m, values);

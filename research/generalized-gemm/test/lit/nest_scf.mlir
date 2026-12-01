@@ -50,28 +50,36 @@
 // SHIFTED: "statement": 9,
 // SHIFTED-NEXT: "status": "VERIFIED"
 //
-// A step of 2 for I (1536 events again, the sample meets K at one phase): the second search
-// verifies nothing at the symbolic tier either, so the outcome is the first search's, as it was
-// before the second search existed.
-// RUN: %synthreport %s --function=scf_stepped_aligned --lower-structured --index-bit-width=64 --max-level=1 --max-candidates=1 --authorize="roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" | FileCheck %s --check-prefix=KEPT
-// KEPT: "atoms": 4,
-// KEPT-NEXT: "candidates": [],
-// KEPT-NEXT: "clauses": 3,
-// KEPT-NEXT: "exhausted": false,
-// KEPT-NEXT: "group": 0,
-// KEPT-NEXT: "level": 1,
-// KEPT-NEXT: "proposals": 0,
-// KEPT-NEXT: "reason": "no candidate was verified within the limits",
-// KEPT-NEXT: "refuted": 0,
-// KEPT-NEXT: "rounds": 99,
-// KEPT-NEXT: "status": "UNKNOWN"
+// A step of 2 for I (1536 events again). No order of levels that each take every value between
+// their bounds fits the samples, and the order whose level of I has the stride 2 (the values 0,
+// 2, ..., 30; GeneralizedGemm/CoordinateFamily.h, OrderLevel::stride) is proved exact at the
+// symbolic tier (V0 to V4, S1 to S3), and is no box: a level at a stride leaves values out.
+// Before levels had strides, the search verified nothing here: "candidates": [], status
+// UNKNOWN, "no candidate was verified within the limits" after 99 rounds.
+// RUN: %synthreport %s --function=scf_stepped_aligned --lower-structured --index-bit-width=64 --max-level=1 --max-candidates=1 --authorize="roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" | FileCheck %s --check-prefix=ALIGNED
+// ALIGNED:      "atoms": 3,
+// ALIGNED:      "order": [
+// ALIGNED:      "stride": 2,
+// ALIGNED-NEXT: "upper": {
+// ALIGNED-NEXT: "const": 31,
+// ALIGNED:      "symbolic": {
+// ALIGNED-NEXT: "box": false,
+// ALIGNED:      "reason": "V0 to V4 and S1 to S3 discharged",
+// ALIGNED-NEXT: "status": "VERIFIED",
+// ALIGNED-NEXT: "tier": "SYMBOLIC_EXACT"
+// ALIGNED:      "status": "CANDIDATE_FOUND"
 //
-// A step of 2 with 768 events: the sample meets K at two phases, the first search finds the
-// counters, proposed but not verified symbolically, and so does the second.
-// RUN: %synthreport %s --function=scf_stepped --lower-structured --index-bit-width=64 --max-level=1 --max-candidates=1 --authorize="roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" | FileCheck %s --check-prefix=PROPOSED
-// PROPOSED: "atoms": 3,
-// PROPOSED: "tier": "PROPOSED"
-// PROPOSED: "status": "CANDIDATE_FOUND"
+// A step of 2 with 768 events: the same, with the values 0, 2, ..., 14. Before levels had
+// strides, the search found the counters, proposed and not verified at the symbolic tier.
+// RUN: %synthreport %s --function=scf_stepped --lower-structured --index-bit-width=64 --max-level=1 --max-candidates=1 --authorize="roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" | FileCheck %s --check-prefix=STEPPED
+// STEPPED:      "atoms": 3,
+// STEPPED:      "stride": 2,
+// STEPPED-NEXT: "upper": {
+// STEPPED-NEXT: "const": 15,
+// STEPPED:      "symbolic": {
+// STEPPED-NEXT: "box": false,
+// STEPPED:      "tier": "SYMBOLIC_EXACT"
+// STEPPED:      "status": "CANDIDATE_FOUND"
 func.func @scf_gemm(%a: memref<16x12xf32>, %b: memref<12x8xf32>, %c: memref<16x8xf32> {llvm.noalias}) {
   %c0 = arith.constant 0 : index
   %c1 = arith.constant 1 : index

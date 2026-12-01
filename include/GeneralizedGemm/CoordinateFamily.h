@@ -42,6 +42,12 @@ struct CoordinateFamily {
 struct OrderLevel {
   Term value = nullptr, lower = nullptr, upper = nullptr;
   int upperOuter = -1;
+  /// The level takes the values lower, lower + stride, lower + 2 * stride, ... below upper
+  /// (a loop `i += 2`). 1: every value from lower to below upper, as before there was a
+  /// stride. Never 0. The nested set, its first element and the successor are defined with
+  /// it in one place (CoverageSimulation.cpp, Order), and V3 and S1 to S3 are asked of those
+  /// definitions as they are for stride 1.
+  uint64_t stride = 1;
 };
 
 /// Levels from slowest to fastest. Untrusted, like a family.

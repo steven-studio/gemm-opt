@@ -287,7 +287,9 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
     for (const std::string &text : c.refusals) {
       if (isSplitAxisRefusal(text))
         any = true;
-      else if (!StringRef(text).starts_with("two logical outputs may share a cell of C"))
+      else if (!StringRef(text).starts_with("two logical outputs may share a cell of C") &&
+               !StringRef(text).starts_with("no constant extent: the lower bound of level ") &&
+               !StringRef(text).starts_with("no constant extent: the upper bound of level "))
         only = false;
     }
     c.notMappedOnlyForSplitAxes = c.status == "VERIFIED_NOT_MAPPED" && only && any && levelsOf("P") == 0 &&
@@ -358,6 +360,11 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
     one.axis = (*axis)[0];
     one.descending = *descending;
     one.isSigned = *isSigned;
+    if (std::optional<int64_t> stride = level->getInteger("stride")) {
+      if (*stride < 1)
+        return refuse("the record is incomplete: a level of `gemm.levels` has a stride below 1");
+      one.stride = uint64_t(*stride);
+    }
     if (std::optional<int64_t> extent = level->getInteger("extent"); extent && *extent >= 0)
       one.extent = uint64_t(*extent);
     c.levels.push_back(std::move(one));
@@ -397,6 +404,7 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
       one.symbol = symbol->str();
       one.affine = *affine;
       one.uniformOverGroups = *uniform;
+      one.movesWithOuterLevels = extent->getObject("level_bounds") != nullptr;
       if (one.affine) {
         const json::Object *lower = fields.object(*extent, "lower_form", "gemm.parametric_extents[]");
         const json::Object *upper = fields.object(*extent, "upper_form", "gemm.parametric_extents[]");
@@ -457,6 +465,22 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
   c.reassociation.integerReorderProven = reorderStatus(*gemm, "integer") == "PROVEN";
   c.reassociation.floatReorderProven = reorderStatus(*gemm, "float") == "PROVEN";
 
+  // After the levels are read: the strides are theirs.
+  {
+    bool only = true, guardRefusal = false, batchRefusal = false;
+    for (const std::string &text : c.refusals) {
+      if (StringRef(text).starts_with("the domain has a guard, so it is no box"))
+        guardRefusal = true;
+      else if (isBatchRefusal(text))
+        batchRefusal = true;
+      else
+        only = false;
+    }
+    const bool strided = llvm::any_of(c.levels, [](const ContractLevel &level) { return level.stride > 1; });
+    c.notMappedOnlyForStrides =
+        c.status == "VERIFIED_NOT_MAPPED" && only && guardRefusal && strided && levelsOf("I") == 1 &&
+        levelsOf("J") == 1 && levelsOf("K") == 1 && (levelsOf("P") >= 1) == batchRefusal;
+  }
   out.made = true;
   return out;
 }

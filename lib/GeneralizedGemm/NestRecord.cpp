@@ -489,13 +489,33 @@ NestRecord analyzeNest(const OutlinedNest &nest, const NestAnalysisOptions &opti
     return r;
   }
 
-  // The first candidate verified over the scope, in the search's order, or the first.
+  // Which candidate the record is of, in the search's order:
+  //   1. the first whose fold is verified over the scope, whose coordinates are verified
+  //      there too (the logical tier is the symbolic one) and which is a decomposition into
+  //      I, J and K: each of the three axes has a coordinate. A family that puts the rows or
+  //      the columns on the batch axis P and leaves I or J empty is verified as well, but it
+  //      says "an inner product per row", not "a GEMM", and is not preferred;
+  //   2. else the first whose fold is verified over the scope;
+  //   3. else the first.
+  // The choice is among candidates each judged on its own: it changes which verified claims
+  // the record reports and makes none.
   unsigned chosen = 0;
-  for (unsigned c = 0; c < groupDomain.candidates.size(); ++c) {
+  bool found = false;
+  for (unsigned c = 0; c < groupDomain.candidates.size() && !found; ++c) {
+    const CandidateDomain &one = groupDomain.candidates[c];
+    const ReductionVerdict &v = one.verdict;
+    if (v.status() == ComputationStatus::Verified && v.tier() == ComputationTier::Symbolic &&
+        v.logicalTier() == ComputationTier::Symbolic && !one.family.axes[AxisI].empty() &&
+        !one.family.axes[AxisJ].empty() && !one.family.axes[AxisK].empty()) {
+      chosen = c;
+      found = true;
+    }
+  }
+  for (unsigned c = 0; c < groupDomain.candidates.size() && !found; ++c) {
     const ReductionVerdict &v = groupDomain.candidates[c].verdict;
     if (v.status() == ComputationStatus::Verified && v.tier() == ComputationTier::Symbolic) {
       chosen = c;
-      break;
+      found = true;
     }
   }
   r.candidate = chosen;
@@ -571,16 +591,32 @@ NestRecord analyzeNest(const OutlinedNest &nest, const NestAnalysisOptions &opti
       level.isSigned = guarded.isSigned;
       level.lower = constantOf(guarded.lower, guarded.isSigned);
       level.upper = constantOf(guarded.upper, guarded.isSigned);
-      if (level.lower && level.upper)
-        level.extent = *level.upper > *level.lower ? (uint64_t)(*level.upper - *level.lower) : 0;
+      // The stride of the level in the coordinate order the symbolic claim was made with. Only
+      // when that claim is verified (an order that was not is no evidence of a stride), and
+      // only when that order's level has this level's own bounds (terms are hash-consed, so
+      // the same bound is the same term): the stride then says which of the values between
+      // the bounds the level takes, and nothing is combined from two different orders.
+      if (candidate.coordinateOrder && v.coordinateSymbolic().status() == FamilyStatus::Verified)
+        for (const OrderLevel &ordered : candidate.coordinateOrder->levels)
+          if (ordered.value == guarded.value && ordered.lower == guarded.lower && ordered.upper == guarded.upper &&
+              ordered.upperOuter < 0)
+            level.stride = ordered.stride;
+      // The number of values the level takes: every value from lower to below upper, or
+      // with a stride every stride-th of them.
+      if (level.lower && level.upper) {
+        const uint64_t span = *level.upper > *level.lower ? (uint64_t)(*level.upper - *level.lower) : 0;
+        level.extent = (span + level.stride - 1) / level.stride;
+      }
       level.lowerText = describeTerm(guarded.lower);
       level.upperText = describeTerm(guarded.upper);
       level.valueText = formatTerm(guarded.value);
       r.levels.push_back(std::move(level));
     }
     r.guard = isTrue(order.guard) ? "true" : formatTerm(order.guard);
+    // A level at a stride leaves values out: no box of every value between its bounds.
     r.box = isTrue(order.guard) && !repeats && !ambiguous && !perAxis[0] && perAxis[1] == 1 &&
-            perAxis[2] == 1 && perAxis[3] == 1;
+            perAxis[2] == 1 && perAxis[3] == 1 &&
+            llvm::all_of(r.levels, [](const NestLevel &level) { return level.stride == 1; });
     if (r.box) {
       std::array<uint64_t, 3> extents{};
       bool constant = true;
@@ -715,6 +751,17 @@ NestRecord analyzeNest(const OutlinedNest &nest, const NestAnalysisOptions &opti
       // and no state is uniform. Be conservative where there is no form.
       extent.lowerParameters = boundParameters(guarded.lower, lower);
       extent.upperParameters = boundParameters(guarded.upper, upper);
+      // Bounds that move with outer levels and read nothing else, as data.
+      if (lower && upper && lower->parameters.empty() && upper->parameters.empty() &&
+          (!lower->levels.empty() || !upper->levels.empty())) {
+        extent.levelAffine = true;
+        extent.lowerLevelConstant = lower->constant.getSExtValue();
+        extent.upperLevelConstant = upper->constant.getSExtValue();
+        for (const auto &[outer, coefficient] : lower->levels)
+          extent.lowerLevels.emplace_back(outer, coefficient.getSExtValue());
+        for (const auto &[outer, coefficient] : upper->levels)
+          extent.upperLevels.emplace_back(outer, coefficient.getSExtValue());
+      }
       r.parametricExtents.push_back(std::move(extent));
     }
   }
@@ -1058,6 +1105,9 @@ json::Object toJSON(const NestRecord &r, const std::vector<FunctionRoot> &roots)
                        {"lower", level.lower ? json::Value(*level.lower) : json::Value(level.lowerText)},
                        {"upper", level.upper ? json::Value(*level.upper) : json::Value(level.upperText)},
                        {"extent", level.extent ? json::Value((int64_t)*level.extent) : json::Value(nullptr)}};
+      // Additive under generalized-gemm-nest/2, and only where there is one.
+      if (level.stride != 1)
+        one["stride"] = (int64_t)level.stride;
       if (json::Array *axis = axes.getArray(axisName(level.axis)))
         axis->push_back((int64_t)l);
       levels.push_back(std::move(one));
@@ -1173,7 +1223,7 @@ json::Object toJSON(const NestRecord &r, const std::vector<FunctionRoot> &roots)
         upperForm = json::Object{{"constant", extent.upperConstant},
                                  {"parameters", parametersJSON(extent.upperParameters)}};
       }
-      extents.push_back(json::Object{
+      json::Object one{
           {"level", (int64_t)extent.level},
           {"axis", axisName(extent.axis)},
           {"symbol", extent.symbol},
@@ -1182,7 +1232,22 @@ json::Object toJSON(const NestRecord &r, const std::vector<FunctionRoot> &roots)
           {"affine", extent.affine},
           {"lower_form", std::move(lowerForm)},
           {"upper_form", std::move(upperForm)},
-          {"uniform_over_groups", !extent.readsLevels}});
+          {"uniform_over_groups", !extent.readsLevels}};
+      // Additive under generalized-gemm-nest/2: bounds that are affine in outer levels.
+      if (extent.levelAffine) {
+        auto levelsJSON = [](const std::vector<std::pair<unsigned, int64_t>> &terms) {
+          json::Array out;
+          for (const auto &[outer, coefficient] : terms)
+            out.push_back(json::Object{{"level", (int64_t)outer}, {"coefficient", coefficient}});
+          return out;
+        };
+        one["level_bounds"] =
+            json::Object{{"lower", json::Object{{"constant", extent.lowerLevelConstant},
+                                                {"levels", levelsJSON(extent.lowerLevels)}}},
+                         {"upper", json::Object{{"constant", extent.upperLevelConstant},
+                                                {"levels", levelsJSON(extent.upperLevels)}}}};
+      }
+      extents.push_back(std::move(one));
     }
     gemm["parametric_extents"] = std::move(extents);
     out["gemm"] = std::move(gemm);

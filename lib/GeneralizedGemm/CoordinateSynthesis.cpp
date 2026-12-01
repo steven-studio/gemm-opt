@@ -512,8 +512,12 @@ SynthesisOutcome Search::run() {
   return std::move(out);
 }
 
-/// Inner levels change most often: the order is proposed from that, and tested.
-std::optional<std::vector<unsigned>> levelOrder(const std::vector<std::vector<std::vector<uint64_t>>> &values) {
+/// Inner levels change most often: the order is proposed from that, and tested. Between two
+/// events the slowest level that changes moves up by 1; with `strides`, by one amount per
+/// level, the same at every step (a loop `i += 2`), which is then that level's stride, and 1
+/// for a level that never moves.
+std::optional<std::vector<unsigned>> levelOrder(const std::vector<std::vector<std::vector<uint64_t>>> &values,
+                                                std::vector<uint64_t> *strides = nullptr) {
   unsigned count = values.size();
   std::vector<uint64_t> changes(count, 0);
   for (unsigned c = 0; c < count; ++c)
@@ -525,6 +529,7 @@ std::optional<std::vector<unsigned>> levelOrder(const std::vector<std::vector<st
     order[c] = c;
   std::stable_sort(order.begin(), order.end(),
                    [&](unsigned a, unsigned b) { return changes[a] < changes[b]; });
+  std::vector<uint64_t> step(count, 0); // per component: its stride once seen, or 0
   for (unsigned d = 0; d < values[0].size(); ++d)
     for (size_t e = 1; e < values[0][d].size(); ++e) {
       bool increased = false;
@@ -532,12 +537,24 @@ std::optional<std::vector<unsigned>> levelOrder(const std::vector<std::vector<st
         uint64_t before = values[c][d][e - 1], after = values[c][d][e];
         if (before == after)
           continue;
-        increased = after == before + 1;
+        if (!strides) {
+          increased = after == before + 1;
+        } else if (after > before) {
+          if (step[c] == 0)
+            step[c] = after - before;
+          increased = step[c] == after - before;
+        }
         break;
       }
       if (!increased)
         return std::nullopt;
     }
+  if (strides) {
+    strides->assign(count, 1);
+    for (unsigned c = 0; c < count; ++c)
+      if (step[c] != 0)
+        (*strides)[c] = step[c];
+  }
   return order;
 }
 
@@ -593,7 +610,12 @@ std::optional<EnumerationOrder> proposeOrderAt(const SemanticProgram &program,
       }
       values[c].push_back(std::move(list));
     }
+  // The unit order first, so that an order proposed before there were strides is proposed
+  // the same; a level at a stride only among the extended forms.
+  std::vector<uint64_t> strides(components.size(), 1);
   auto order = levelOrder(values);
+  if (!order && extended)
+    order = levelOrder(values, &strides);
   if (!order)
     return std::nullopt;
 
@@ -618,6 +640,7 @@ std::optional<EnumerationOrder> proposeOrderAt(const SemanticProgram &program,
       }
     OrderLevel level;
     level.value = components[c];
+    level.stride = strides[c];
     level.lower = constant(low);
     // A bound the program's own guards give (CutPaths.h, guardBounds): checked against
     // every event, then read over outer levels as level variables. Nullptr where none

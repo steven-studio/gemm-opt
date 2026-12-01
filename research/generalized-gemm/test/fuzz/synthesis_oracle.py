@@ -174,9 +174,13 @@ def check_symbolic(s, candidate, scope, mapping, tally):
 
 
 def check_orbit(s, candidate, rows, n):
-    """The events are first, succ(first), ... exactly, by the declared order."""
+    """The events are first, succ(first), ... exactly, by the declared order. A level with a
+    "stride" (OrderLevel::stride; absent means 1) takes lower, lower + stride, ... below upper."""
     levels = candidate["order"]
     parameters = [n]
+
+    def stride(m):
+        return levels[m].get("stride", 1)
 
     # A bound may read an outer level as a level variable: state LEVEL_BASE + q is the
     # value of level q (DomainModel.h, LevelVariableBase).
@@ -194,12 +198,13 @@ def check_orbit(s, candidate, rows, n):
         return top & ((1 << level["value"]["width"]) - 1)
 
     def inside(values):
-        return all(lower(m, values) <= values[m] < upper(m, values) for m in range(len(levels)))
+        return all(lower(m, values) <= values[m] < upper(m, values) and
+                   (values[m] - lower(m, values)) % stride(m) == 0 for m in range(len(levels)))
 
     def successor(values):
         for m in reversed(range(len(levels))):
-            if values[m] + 1 < upper(m, values):
-                out = values[:m] + [values[m] + 1]
+            if values[m] + stride(m) < upper(m, values):
+                out = values[:m] + [values[m] + stride(m)]
                 for r in range(m + 1, len(levels)):
                     out.append(lower(r, out))
                 return out

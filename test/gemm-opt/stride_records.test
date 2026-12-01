@@ -1,0 +1,36 @@
+# A loop that steps by more than one (P4b). The coordinate search proposes an order whose level
+# has a stride (GeneralizedGemm/CoordinateFamily.h, OrderLevel::stride) where no unit order fits
+# the samples, and the symbolic checker proves it as any order (V0 to V4, S1 to S3 over the set
+# lower, lower + stride, ... below upper; research/generalized-gemm/test/unit/SynthesisTest.cpp,
+# testStrides, has the orders it refuses). The record's level then carries the stride, and its
+# extent is the number of values it takes. The domain has a guard, which the record refuses as
+# before (no box); the systolic target takes it as a loop's step, and the lowering there reads
+# each loop's step from the nest. Inputs/stepped.mlir: rows 1, 3 and 5.
+RUN: %gemm-opt %S/Inputs/stepped.mlir --index-bit-width=64 "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=4 --timeout-ms=30000 -o %t.json
+RUN: FileCheck %s --check-prefix=RECORD < %t.json
+# One function object a line, keys sorted: the levels, then the tiers, then the refusals and
+# the nest's status.
+RECORD:      {"axis":"I","descending":false,"extent":3,"level":0,"lower":1,"signed":false,"stride":2,"upper":6,
+RECORD-SAME: {"axis":"J","descending":false,"extent":8,"level":1,"lower":0,"signed":false,"upper":8,
+RECORD-SAME: "coordinate_detail":{"finite":{{.*}},"symbolic":{"reason":"V0 to V4 and S1 to S3 discharged","status":"VERIFIED"}}
+RECORD-SAME: "theorem13":{"holds_for":"runs that complete","logical_tier":"SYMBOLIC",
+RECORD-SAME: "the domain has a guard, so it is no box
+RECORD-SAME: "status":"VERIFIED_NOT_MAPPED"
+
+RUN: %gemm-opt %S/Inputs/stepped.mlir --target=abstract --records=%t.json | FileCheck %s --check-prefix=CONTRACT
+CONTRACT:      not mapped for a loop's step only
+CONTRACT:      level 0: role I, ascending, [1, 6), extent 3, stride 2
+CONTRACT-NEXT: level 1: role J, ascending, [0, 8), extent 8
+
+RUN: %gemm-opt %S/Inputs/stepped.mlir --target=systolic --records=%t.json | FileCheck %s --check-prefix=SYSTOLIC
+SYSTOLIC: nest 0 of up_i_step2: target systolic: accepted
+SYSTOLIC: steps: a level has a stride above 1; the lowering reads each loop's step from the nest and compares it with the level's stride
+SYSTOLIC: command: systolic-opt {{.*}}stepped.mlir --systolic-declare-fpga-fleet --systolic-lower-from-records="nest-records={{.*}}.json"
+SYSTOLIC: // 1 accepted, 0 refused
+
+# Without the stride the guard says nothing anyone reads, and the systolic target refuses.
+RUN: sed 's/,"stride":2//' %t.json > %t.nostride.json
+RUN: %gemm-opt %S/Inputs/stepped.mlir --target=systolic --records=%t.nostride.json | FileCheck %s --check-prefix=NOSTRIDE
+NOSTRIDE: nest 0 of up_i_step2: target systolic: refused: the record is VERIFIED_NOT_MAPPED, and not only for views without a closed form, for a batch coordinate, for an axis of more than one level or for a loop's step
+NOSTRIDE: nest 0 of up_i_step2: target systolic: refused: the contract's domain has a guard
+NOSTRIDE: // 0 accepted, 1 refused

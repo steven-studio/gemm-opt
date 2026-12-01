@@ -576,9 +576,13 @@ def check_tier(model, found, label, failures, stats):
 
 
 def orbit(model, found, point, events):
-    """The events are first, succ(first), ... exactly, by the declared order."""
+    """The events are first, succ(first), ... exactly, by the declared order. A level with a
+    "stride" (OrderLevel::stride; absent means 1) takes lower, lower + stride, ... below upper."""
     levels = found["order"]
     base = model.env({}, point)
+
+    def stride(m):
+        return levels[m].get("stride", 1)
 
     def upper(m, values):
         top = term_value(levels[m]["upper"], base)
@@ -587,14 +591,15 @@ def orbit(model, found, point, events):
         return top & ((1 << levels[m]["value"]["width"]) - 1)
 
     def inside(values):
-        return all(term_value(levels[m]["lower"], base) <= values[m] < upper(m, values)
+        return all(term_value(levels[m]["lower"], base) <= values[m] < upper(m, values) and
+                   (values[m] - term_value(levels[m]["lower"], base)) % stride(m) == 0
                    for m in range(len(levels)))
 
     def successor(values):
         for m in reversed(range(len(levels))):
-            if values[m] + 1 < upper(m, values):
-                return values[:m] + [values[m] + 1] + [term_value(levels[r]["lower"], base)
-                                                       for r in range(m + 1, len(levels))]
+            if values[m] + stride(m) < upper(m, values):
+                return values[:m] + [values[m] + stride(m)] + [term_value(levels[r]["lower"], base)
+                                                               for r in range(m + 1, len(levels))]
         return None
 
     current = [term_value(level["lower"], base) for level in levels]

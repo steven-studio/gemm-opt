@@ -1943,6 +1943,141 @@ static void testCoverageAlone() {
   CHECK(why.find("S2") != std::string::npos);
 }
 
+static const char *stepped = R"(
+func.func @stepped(%a: memref<9x9xi32>, %b: memref<9x9xi32>, %c: memref<9x9xi32>) {
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  %c2 = arith.constant 2 : index
+  %c3 = arith.constant 3 : index
+  %c8 = arith.constant 8 : index
+  scf.for %i = %c1 to %c8 step %c2 {
+    scf.for %j = %c0 to %c3 step %c1 {
+      scf.for %k = %c0 to %c2 step %c1 {
+        %x = memref.load %a[%i, %k] : memref<9x9xi32>
+        %y = memref.load %b[%k, %j] : memref<9x9xi32>
+        %z = memref.load %c[%i, %j] : memref<9x9xi32>
+        %m = arith.muli %x, %y : i32
+        %s = arith.addi %z, %m : i32
+        memref.store %s, %c[%i, %j] : memref<9x9xi32>
+      }
+    }
+  }
+  return
+}
+func.func @stepped_param(%a: memref<9x9xi32>, %b: memref<9x9xi32>, %c: memref<9x9xi32>, %n: index) {
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  %c2 = arith.constant 2 : index
+  %c3 = arith.constant 3 : index
+  scf.for %i = %c1 to %n step %c2 {
+    scf.for %j = %c0 to %c3 step %c1 {
+      scf.for %k = %c0 to %c2 step %c1 {
+        %x = memref.load %a[%i, %k] : memref<9x9xi32>
+        %y = memref.load %b[%k, %j] : memref<9x9xi32>
+        %z = memref.load %c[%i, %j] : memref<9x9xi32>
+        %m = arith.muli %x, %y : i32
+        %s = arith.addi %z, %m : i32
+        memref.store %s, %c[%i, %j] : memref<9x9xi32>
+      }
+    }
+  }
+  return
+}
+)";
+
+/// A level at a stride (OrderLevel::stride, P4b): a loop `i += 2`. The proposer offers the
+/// stride only where the unit order fails; the checker then judges the order as it judges any
+/// other, over the set, first element and successor of CoverageSimulation.cpp. What is checked
+/// here is that the stride is a claim the checker proves or refuses, and never a premise: the
+/// loop's own stride is proved exact, and the order with any other stride, or another start,
+/// is not.
+static void testStrides() {
+  Module m(stepped);
+  struct Case {
+    const char *name;
+    bool parametric;
+  };
+  for (Case c : {Case{"stepped", false}, Case{"stepped_param", true}}) {
+    SemanticProgram p = m.import(c.name);
+    ParameterScope scope;
+    if (c.parametric)
+      scope = range(p, 4, 8); // n from 4 to 8: i in {1, 3}, {1, 3, 5} or {1, 3, 5, 7}
+    auto proof = certify(p, scope);
+    CHECK(proof.has_value());
+    if (!proof)
+      continue;
+    SynthesisResult r = synthesizeProgram(p, &*proof, synthesisOptions(scope), z3Backend);
+    CHECK(!r.groups.empty());
+    if (r.groups.empty())
+      continue;
+    // The candidate whose order has a level at stride 2: proved exact, and no box (a
+    // level at a stride leaves values out).
+    const VerifiedCandidate *strided = nullptr;
+    unsigned at = 0;
+    for (const VerifiedCandidate &candidate : r.groups[0].candidates)
+      if (candidate.order && !strided)
+        for (unsigned l = 0; l < candidate.order->levels.size(); ++l)
+          if (candidate.order->levels[l].stride == 2) {
+            strided = &candidate;
+            at = l;
+          }
+    CHECK(strided != nullptr);
+    if (!strided)
+      continue;
+    CHECK(strided->symbolic.tier() == EvidenceTier::SymbolicExact);
+    CHECK(strided->symbolic.status() == FamilyStatus::Verified);
+    CHECK(!strided->symbolic.symbolicBox());
+    const EnumerationOrder &order = *strided->order;
+    const SiteGroup &group = r.enumeration.groups[0];
+    SymbolicCheckOptions options = symbolicOptions(scope);
+    auto check = [&](const EnumerationOrder &o) {
+      return checkFamilySymbolic(p, &*proof, group, strided->family, &o, options, z3Backend);
+    };
+    std::string why;
+    CHECK(coverage(p, *proof, scope, order, why));
+    CHECK(check(order).tier() == EvidenceTier::SymbolicExact);
+
+    // Stride 1 over the same bounds: every event is in the set (V0 to V4 hold), but the set
+    // has the even rows too, and from the last event of a row the next is two rows on, not
+    // succ: S2 is not discharged, and the tier is no higher than SymbolicValid.
+    EnumerationOrder unit = order;
+    unit.levels[at].stride = 1;
+    why.clear();
+    CHECK(!coverage(p, *proof, scope, unit, why));
+    CHECK(why.find("S2") != std::string::npos);
+    CheckedFamily unitChecked = check(unit);
+    CHECK(unitChecked.tier() != EvidenceTier::SymbolicExact);
+
+    // A stride the loop does not take: the set leaves out rows that have events (V3), and
+    // the successor is not the next event (S2). Neither is exact, nor even valid.
+    for (uint64_t wrong : {3, 4}) {
+      EnumerationOrder other = order;
+      other.levels[at].stride = wrong;
+      why.clear();
+      CHECK(!coverage(p, *proof, scope, other, why));
+      CheckedFamily checked = check(other);
+      CHECK(checked.tier() != EvidenceTier::SymbolicExact);
+      CHECK(checked.tier() != EvidenceTier::SymbolicValid);
+    }
+
+    // The right stride from another start: rows 0, 2, 4, ... hold none of the events.
+    EnumerationOrder shifted = order;
+    shifted.levels[at].lower = p.terms->bv(APInt(shifted.levels[at].value->sort.width, 0));
+    CheckedFamily shiftedChecked = check(shifted);
+    CHECK(shiftedChecked.tier() != EvidenceTier::SymbolicExact);
+    CHECK(shiftedChecked.tier() != EvidenceTier::SymbolicValid);
+
+    // A stride of 0, or one the level's width does not hold, is no order.
+    for (uint64_t malformed : {uint64_t(0), uint64_t(1) << 20}) {
+      EnumerationOrder broken = order;
+      broken.levels[at].stride = malformed;
+      CheckedFamily checked = check(broken);
+      CHECK(checked.status() == FamilyStatus::Unknown);
+      CHECK(checked.reason().find("stride") != std::string::npos);
+    }
+  }
+}
+
 /// Theorem 6 by brute force: all assignments of a small bank, each judged by the
 /// G3a facts, against every clause the search learned.
 static void testClauses() {
@@ -5080,6 +5215,7 @@ int main(int argc, char **argv) {
       else if (name == "invariants") testInvariants();
       else if (name == "nullspace") testInvariantNullSpace();
       else if (name == "indexinv") testIndexInvariants();
+      else if (name == "strides") testStrides();
       else { fprintf(stderr, "unknown test %s\n", argv[n]); return 2; }
     }
     printf("%d checks, %d failures\n", checks, failures);
@@ -5103,6 +5239,7 @@ int main(int argc, char **argv) {
   testReviewFindings();
   testAdversaries();
   testCoverageAlone();
+  testStrides();
   testClauses();
   testSearch();
   testInvariants();

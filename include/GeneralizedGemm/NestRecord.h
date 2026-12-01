@@ -94,8 +94,14 @@ struct NestLevel {
   char axis = '?'; // 'P', 'I', 'J', 'K', or 'R' for a level that is no coordinate.
   bool descending = false, isSigned = false;
   std::optional<int64_t> lower, upper; // Set when the bound is a constant.
-  std::optional<uint64_t> extent;      // Set when both are.
+  /// Set when both bounds are: the number of values the level takes, upper - lower, or with a
+  /// stride ceil((upper - lower) / stride).
+  std::optional<uint64_t> extent;
   std::string lowerText, upperText, valueText;
+  /// The stride the verified coordinate order gives the level (CoordinateFamily.h,
+  /// OrderLevel::stride), when that order has a level of this value and of these bounds; 1
+  /// otherwise. A level takes lower, lower + stride, ... below upper.
+  uint64_t stride = 1;
 };
 
 /// One dimension of a view: constant + the sum of coefficient * level value.
@@ -159,6 +165,13 @@ struct NestParametricExtent {
   int64_t lowerConstant = 0, upperConstant = 0; // Their constants, when affine.
   std::vector<NestBoundParameter> lowerParameters, upperParameters;
   bool readsLevels = false; // A bound reads a level value: no uniform symbol.
+  /// Both bounds are affine in constants and the values of outer levels only (no parameter):
+  /// lower = lowerLevelConstant + sum of coefficient * value of level, and so the upper. The
+  /// window a level whose value is a coordinate over several loops moves in (4 * i0 <= I <
+  /// 4 * i0 + 4). The bounds are the order's own, as the checkers took them: no new fact.
+  bool levelAffine = false;
+  int64_t lowerLevelConstant = 0, upperLevelConstant = 0;
+  std::vector<std::pair<unsigned, int64_t>> lowerLevels, upperLevels; // Level, coefficient.
 };
 
 struct NestRecord {

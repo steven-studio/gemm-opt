@@ -17,7 +17,9 @@
 // family has a batch coordinate (isBatchRefusal): the other project keeps the batch loops,
 // the nest's outermost, and lowers the GEMM of each of their iterations. And one whose every
 // refusal says only that an axis has more than one level (isSplitAxisRefusal): what the
-// further levels are is read there, from the nest, and that reading may still refuse. The other project's gate takes further records by
+// further levels are is read there, from the nest, and that reading may still refuse. And one
+// whose only refusal besides those of a batch is that the domain has a guard, when a level
+// has a stride above 1 (a loop that steps by more than one): the guard's text is not read. The other project's gate takes further records by
 // way of experiment (a pointwise family, outputs that may share a cell, a gathered
 // output); those are refused here.
 //
@@ -49,13 +51,16 @@ public:
 
   Refusals checkStatic(const GemmContract &contract) const override {
     Refusals out = commonStaticRefusals(contract);
-    const bool tables = contract.notMappedOnlyForViews, batched = contract.notMappedOnlyForBatch;
+    const bool stepped = contract.notMappedOnlyForStrides;
+    const bool tables = contract.notMappedOnlyForViews;
+    const bool batched = contract.notMappedOnlyForBatch || (stepped && contract.levelOf('P').has_value()) ||
+                         (stepped && contract.levels.size() > 3);
     const bool splitAxes = contract.notMappedOnlyForSplitAxes;
-    if (contract.status == "VERIFIED_NOT_MAPPED" && !tables && !batched && !splitAxes) {
+    if (contract.status == "VERIFIED_NOT_MAPPED" && !tables && !batched && !splitAxes && !stepped) {
       // The record's first refusal, as the gate prints it.
       std::string first = contract.refusals.empty() ? std::string() : contract.refusals.front();
       out.push_back("the record is VERIFIED_NOT_MAPPED, and not only for views without a closed form, for "
-                    "a batch coordinate or for an axis of more than one level" +
+                    "a batch coordinate, for an axis of more than one level or for a loop's step" +
                     (first.empty() ? std::string() : ": " + first));
     } else if (contract.status == "VERIFIED" && !contract.refusals.empty()) {
       out.push_back("the record has refusals: " + contract.refusals.front());
@@ -64,7 +69,9 @@ public:
       out.push_back("the contract's claims hold for a range of arguments only, and this lowering is for every value");
     if (contract.distinctIsPremise && !contract.distinct.empty())
       out.push_back("the contract assumes arguments pairwise distinct, and this lowering checks no such premise");
-    if (contract.guard != "true")
+    // A guard is taken only as what the levels' strides say (a loop that steps by more than
+    // one); its text is read by no one, and the lowering reads the steps from the nest.
+    if (contract.guard != "true" && !stepped)
       out.push_back("the contract's domain has a guard");
     if (batched) {
       // The other project keeps one or two batch loops, the nest's outermost, ascending and of
@@ -91,6 +98,19 @@ public:
     } else if (splitAxes) {
       // The other project reads from the nest what each further level is, and takes ascending
       // loops of constant bounds only.
+      // A level without constant bounds must be one whose window moves with outer levels.
+      for (size_t l = 0; l < contract.levels.size(); ++l) {
+        const ContractLevel &level = contract.levels[l];
+        bool moving = false;
+        for (const ContractParametricExtent &extent : contract.parametricExtents)
+          moving = moving || (extent.level == l && extent.movesWithOuterLevels);
+        if (level.descending || (!level.extent && !moving)) {
+          out.push_back("the contract's levels are not all ascending loops of constant bounds, or coordinates "
+                        "whose window moves with an outer level");
+          break;
+        }
+      }
+    } else if (stepped) {
       for (const ContractLevel &level : contract.levels)
         if (!level.extent || level.descending) {
           out.push_back("the contract's levels are not all ascending loops of constant bounds");
@@ -125,7 +145,12 @@ public:
     if (!out.empty())
       return out;
     artifact = "handoff: " + contract.where() + ", binding sha256 " + contract.bindingSha256 + "\n" +
-               (contract.notMappedOnlyForSplitAxes ? std::string() : extentsLine(contract)) +
+               (contract.notMappedOnlyForSplitAxes || contract.notMappedOnlyForStrides ? std::string()
+                                                                                       : extentsLine(contract)) +
+               (contract.notMappedOnlyForStrides
+                    ? "steps: a level has a stride above 1; the lowering reads each loop's step from the nest and "
+                      "compares it with the level's stride\n"
+                    : "") +
                (contract.notMappedOnlyForSplitAxes
                     ? "levels: an axis has more than one level; the lowering reads from the nest whether a further "
                       "loop is the second digit of a coordinate or repeats the GEMM, and may refuse there\n"

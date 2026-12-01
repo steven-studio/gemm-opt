@@ -538,11 +538,16 @@ std::string toJSON(const SemanticProgram &program, const SynthesisResult &result
       }
       if (candidate.order) {
         json::Array levels;
-        for (const OrderLevel &level : candidate.order->levels)
-          levels.push_back(json::Object{{"value", termJSON(level.value)},
-                                        {"lower", termJSON(level.lower)},
-                                        {"upper", termJSON(level.upper)},
-                                        {"upper_outer", (int64_t)level.upperOuter}});
+        for (const OrderLevel &level : candidate.order->levels) {
+          json::Object one{{"value", termJSON(level.value)},
+                           {"lower", termJSON(level.lower)},
+                           {"upper", termJSON(level.upper)},
+                           {"upper_outer", (int64_t)level.upperOuter}};
+          // Only where there is one: a report without strides is what it was.
+          if (level.stride != 1)
+            one["stride"] = (int64_t)level.stride;
+          levels.push_back(std::move(one));
+        }
         entry["order"] = std::move(levels);
       }
       entry["finite"] = familyJSON(candidate.finite, false);

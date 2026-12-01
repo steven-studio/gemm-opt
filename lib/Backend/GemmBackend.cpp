@@ -137,6 +137,8 @@ std::string printContract(const GemmContract &contract) {
     os << "not mapped for its batch coordinate only\n";
   if (contract.notMappedOnlyForSplitAxes)
     os << "not mapped for an axis of more than one level only\n";
+  if (contract.notMappedOnlyForStrides)
+    os << "not mapped for a loop's step only\n";
   for (size_t l = 0; l < contract.levels.size(); ++l) {
     const ContractLevel &level = contract.levels[l];
     os << "level " << l << ": role " << level.axis << (level.descending ? ", descending" : ", ascending") << ", ["
@@ -144,6 +146,8 @@ std::string printContract(const GemmContract &contract) {
        << (level.upper ? std::to_string(*level.upper) : level.upperText) << ")";
     if (level.extent)
       os << ", extent " << *level.extent;
+    if (level.stride != 1)
+      os << ", stride " << level.stride;
     os << "\n";
   }
   os << "domain: " << (contract.box ? "box" : "no box") << ", guard " << contract.guard << "\n";

@@ -247,6 +247,37 @@ void targets() {
   splitAxes.levels.back().extent.reset();
   check(mentions(systolic->checkStatic(splitAxes), "ascending loops of constant bounds"),
         "systolic refuses an axis of more than one level with a level that is no constant loop");
+  ContractParametricExtent moving;
+  moving.level = unsigned(splitAxes.levels.size() - 1);
+  moving.axis = 'K';
+  moving.movesWithOuterLevels = true;
+  splitAxes.parametricExtents = {moving};
+  check(systolic->checkStatic(splitAxes).empty(),
+        "systolic takes a level whose window moves with an outer level");
+
+  // A loop that steps by two: a guard, and a level with stride 2. Taken; the same guard with no
+  // stride in any level is refused, since nothing says what the guard is.
+  GemmContract stepped = box;
+  stepped.status = "VERIFIED_NOT_MAPPED";
+  stepped.refusals = {"the domain has a guard, so it is no box: (and ...)"};
+  stepped.guard = "(and ...)";
+  stepped.box = false;
+  stepped.extents.reset();
+  stepped.levels[0].stride = 2;
+  stepped.notMappedOnlyForStrides = true;
+  {
+    BackendOptions named;
+    named.recordsPath = "r.json";
+    named.inputPath = "in.mlir";
+    std::string handoff;
+    check(systolic->handoff(stepped, named, handoff).empty() &&
+              handoff.find("steps: a level has a stride above 1") != std::string::npos,
+          "systolic takes a loop that steps by more than one and says the nest is read");
+  }
+  stepped.notMappedOnlyForStrides = false;
+  check(mentions(systolic->checkStatic(stepped), "VERIFIED_NOT_MAPPED") &&
+            mentions(systolic->checkStatic(stepped), "has a guard"),
+        "systolic refuses a guard that no level's stride accounts for");
 
   // The systolic hand-off names files; without them it refuses.
   std::string artifact;

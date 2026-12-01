@@ -20,6 +20,9 @@ CHECK: ok: systolic: the hand-off of a batched GEMM says so
 CHECK: ok: systolic refuses a batch level inside the band
 CHECK: ok: systolic takes an axis of more than one level and says the nest is read
 CHECK: ok: systolic refuses an axis of more than one level with a level that is no constant loop
+CHECK: ok: systolic takes a level whose window moves with an outer level
+CHECK: ok: systolic takes a loop that steps by more than one and says the nest is read
+CHECK: ok: systolic refuses a guard that no level's stride accounts for
 CHECK: ok: systolic: the hand-off of a tables record says so
 CHECK: ok: an argument outside the scope
 CHECK: gemm-opt-triton-manifest/1
