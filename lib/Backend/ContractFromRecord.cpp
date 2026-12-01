@@ -265,6 +265,9 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
   c.holdsFor = holdsFor->str();
   if (!readNames(*refusals, c.refusals))
     return refuse("the record is incomplete: a refusal is no string");
+  c.notMappedOnlyForViews =
+      c.status == "VERIFIED_NOT_MAPPED" && !c.refusals.empty() &&
+      llvm::all_of(c.refusals, [](const std::string &text) { return isUnmappedViewRefusal(text); });
   if (const json::Object *computation = tiers->getObject("computation"))
     if (const json::Object *symbolic = computation->getObject("symbolic"))
       c.computationSymbolicVerified = symbolic->getString("status") == std::optional<StringRef>("VERIFIED");

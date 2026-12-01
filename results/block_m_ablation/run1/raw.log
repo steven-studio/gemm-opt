@@ -1,0 +1,546 @@
+# bench_moe_real.py  started 2026-11-29 15:07:28 +0800
+# command: .venv-moe/bin/python results/block_m_ablation/ablation_block_m_policy.py --out results/block_m_ablation/run1 --tokens 1,8,32,128,512 --rounds 6 --iters 10 --warmup 3 --name table6_policyA --graph-tokens 0
+GPU NVIDIA GeForce RTX 2080 SUPER (7.6 GB), torch 2.12.0+cu130 (CUDA 13.0), triton 3.7.0, transformers 5.24.1, safetensors 0.8.0, python 3.13.9 (/home/steven-studio/work/gemm-opt-mlir/.venv-moe/bin/python)
+fp32 IEEE: torch.backends.cuda.matmul.allow_tf32 = False
+timing: 6 interleaved rounds x 10 iterations, medians; CUDA events; warmup 3
+
+== corpus Salesforce/wikitext wikitext-2-raw-v1/test-00000-of-00001.parquet
+   file /home/steven-studio/.cache/huggingface/hub/datasets--Salesforce--wikitext/snapshots/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1/test-00000-of-00001.parquet
+   732,610 bytes, sha256 5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91
+   4358 rows, 1,294,336 characters (rows joined with two newlines)
+
+====================================================================================================
+== model qwen: Qwen/Qwen1.5-MoE-A2.7B, block model.layers.0.mlp
+   file config.json: 919 bytes, sha256 d0b1cd8f35beccb75211c06940da3274ea986363792ab0ececb60d4ec03dd8c6
+        /home/steven-studio/.cache/huggingface/hub/models--Qwen--Qwen1.5-MoE-A2.7B/snapshots/1a758c50ecb6350748b9ce0a99d2352fd9fc11c9/config.json
+   file model-00001-of-00008.safetensors: 3,999,614,664 bytes, sha256 44f12f5b3d4e8eebeb55fa733e9dbbd7e119c9bf1502251638223e0dc2a926f0
+        /home/steven-studio/.cache/huggingface/hub/models--Qwen--Qwen1.5-MoE-A2.7B/snapshots/1a758c50ecb6350748b9ce0a99d2352fd9fc11c9/model-00001-of-00008.safetensors
+   file tokenizer.json: 7,028,015 bytes, sha256 f7c9b2dba4a296b1aa76c16a34b8225c0c118978400d4bb66bff0902d702f5b8
+        /home/steven-studio/.cache/huggingface/hub/models--Qwen--Qwen1.5-MoE-A2.7B/snapshots/1a758c50ecb6350748b9ce0a99d2352fd9fc11c9/tokenizer.json
+   config.json fields read: {"hidden_size": 2048, "num_experts_per_tok": 4, "moe_intermediate_size": 1408, "hidden_act": "silu", "norm_topk_prob": false, "num_experts": 60, "shared_expert_intermediate_size": 5632}
+   -> E = 60 routed experts, top-k = 4, d_model = 2048, d_ff = 1408; shared: 1 expert(s) as one SwiGLU MLP of width 5632 ('shared_expert'), shared gate: sigmoid(x @ shared_expert_gate); router: softmax over all 60, top-4, norm_topk_prob = False
+   tensors read from model-00001-of-00008.safetensors: 195 keys (578 in the shard), 1,763,450,880 bytes as stored
+     model.embed_tokens.weight                                  x1   BF16 [151936, 2048]
+     model.layers.0.input_layernorm.weight                      x1   BF16 [2048]
+     model.layers.0.mlp.experts.<e>.down_proj.weight            x60  BF16 [2048, 1408]
+     model.layers.0.mlp.experts.<e>.gate_proj.weight            x60  BF16 [1408, 2048]
+     model.layers.0.mlp.experts.<e>.up_proj.weight              x60  BF16 [1408, 2048]
+     model.layers.0.mlp.gate.weight                             x1   BF16 [60, 2048]
+     model.layers.0.mlp.shared_expert.down_proj.weight          x1   BF16 [2048, 5632]
+     model.layers.0.mlp.shared_expert.gate_proj.weight          x1   BF16 [5632, 2048]
+     model.layers.0.mlp.shared_expert.up_proj.weight            x1   BF16 [5632, 2048]
+     model.layers.0.mlp.shared_expert_gate.weight               x1   BF16 [1, 2048]
+     model.layers.0.post_attention_layernorm.weight             x1   BF16 [2048]
+     model.layers.0.self_attn.k_proj.bias                       x1   BF16 [2048]
+     model.layers.0.self_attn.k_proj.weight                     x1   BF16 [2048, 2048]
+     model.layers.0.self_attn.o_proj.weight                     x1   BF16 [2048, 2048]
+     model.layers.0.self_attn.q_proj.bias                       x1   BF16 [2048]
+     model.layers.0.self_attn.q_proj.weight                     x1   BF16 [2048, 2048]
+     model.layers.0.self_attn.v_proj.bias                       x1   BF16 [2048]
+     model.layers.0.self_attn.v_proj.weight                     x1   BF16 [2048, 2048]
+   tokens: tokenizer.json via tokenizers 0.23.3, no BOS (tokenizer_config.json has no add_bos_token); first 512 ids of the corpus; first 12: [271, 284, 8397, 425, 10965, 465, 284, 76325, 8397, 425, 10965, 465] = ['\n\n', ' =', ' Robert', ' B', 'oul', 'ter', ' =', ' \n\n\n\n\n', ' Robert', ' B', 'oul', 'ter']
+   real hidden states: x = input of model.layers.0.mlp for 512 tokens, shape [512, 2048], 1.9 s on CPU; |x| mean 0.2835, max 5.5284, row norm min 10.480 / max 24.712; finite: True
+   official cross-check (transformers 5.24.1 Qwen2MoeModel, 1 layer(s), block class Qwen2MoeSparseMoeBlock): state dict missing ['norm.weight'], unexpected []; 36.9 s
+     max |x(this script) - input of the official block| = 5.245e-06  (max |x| 5.528e+00)
+   block weights on cuda as fp32: gate_proj [60, 2048, 1408], up_proj [60, 2048, 1408], down_proj [60, 1408, 2048], router [2048, 60], shared [2048, 5632] / [5632, 2048], shared gate [2048, 1]: 2.063 GiB, 7.8 s; cuda allocated 2.06 GiB
+   kernels: gate/up N=1408 K=2048, down N=2048 K=1408; buckets [(1, 16, 16), (17, 64, 64), (65, 128, 128)] (M_p lo, hi, BLOCK_M), scope (0, 128)
+[qwen wikitext N=   1] check: CP vs Loop(no-sync) max_abs_diff = 1.431e-06 (< 0.001) -> PASS (relative to max|ref| 6.55e-07) | CP vs f64 9.209e-07, Loop vs f64 5.096e-07, max|ref| 2.184e+00, top-k flips 0, guard flag clear, f64 vs official block 2.057e-07
+   [ablation qwen N=   1] A 16/64/128     total   2.480 (p10 2.270 p90 2.827) dispatch 1.297 gemm 0.508 guard 298us | slots 64 util 0.062 launches 3 | vs Dyn-Pad 2.451x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=   1] B 16/32/64/128  total   2.473 (p10 2.283 p90 2.916) dispatch 1.314 gemm 0.510 guard 297us | slots 64 util 0.062 launches 3 | vs Dyn-Pad 2.457x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=   1] C 16/32/64      total   2.402 (p10 2.241 p90 2.630) dispatch 1.287 gemm 0.498 guard 293us | slots 64 util 0.062 launches 3 | vs Dyn-Pad 2.530x | f64 PASS dA 0.00e+00 flag 0
+[qwen wikitext N=   1] max M_p=   1 empty=56 | eager ms CP=2.480 Static-Pad=6.008 Dyn-Pad=6.077 Loop=7.163
+[qwen wikitext N=   1]   CP stages ms: S1 router 0.164 | S2 dispatch+guard 1.297 | S3a gate 0.233 S3b up 0.109 S4 act 0.009 S5 down 0.166 (S3-S5 0.517) | S6 combine 0.003 | S7 shared+gate 0.439 (isolated 0.367) | f64 ok True
+[qwen wikitext N=   8] check: CP vs Loop(no-sync) max_abs_diff = 1.669e-06 (< 0.001) -> PASS (relative to max|ref| 7.64e-07) | CP vs f64 1.159e-06, Loop vs f64 5.096e-07, max|ref| 2.184e+00, top-k flips 0, guard flag clear, f64 vs official block 8.282e-07
+   [ablation qwen N=   8] A 16/64/128     total   3.689 (p10 3.502 p90 3.908) dispatch 1.316 gemm 1.750 guard 294us | slots 336 util 0.095 launches 3 | vs Dyn-Pad 1.657x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=   8] B 16/32/64/128  total   3.690 (p10 3.541 p90 3.932) dispatch 1.330 gemm 1.752 guard 280us | slots 336 util 0.095 launches 3 | vs Dyn-Pad 1.656x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=   8] C 16/32/64      total   3.719 (p10 3.486 p90 4.031) dispatch 1.317 gemm 1.748 guard 280us | slots 336 util 0.095 launches 3 | vs Dyn-Pad 1.643x | f64 PASS dA 0.00e+00 flag 0
+[qwen wikitext N=   8] max M_p=   4 empty=39 | eager ms CP=3.689 Static-Pad=7.501 Dyn-Pad=6.111 Loop=7.632
+[qwen wikitext N=   8]   CP stages ms: S1 router 0.264 | S2 dispatch+guard 1.316 | S3a gate 0.674 S3b up 0.537 S4 act 0.007 S5 down 0.539 (S3-S5 1.757) | S6 combine 0.004 | S7 shared+gate 0.342 (isolated 0.364) | f64 ok True
+[qwen wikitext N=  32] check: CP vs Loop(no-sync) max_abs_diff = 1.669e-06 (< 0.001) -> PASS (relative to max|ref| 7.64e-07) | CP vs f64 1.159e-06, Loop vs f64 5.096e-07, max|ref| 2.184e+00, top-k flips 0, guard flag clear, f64 vs official block 8.282e-07
+   [ablation qwen N=  32] A 16/64/128     total   6.292 (p10 6.109 p90 6.599) dispatch 1.699 gemm 3.861 guard 322us | slots 768 util 0.167 launches 6 | vs Dyn-Pad 1.217x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=  32] B 16/32/64/128  total   6.319 (p10 6.054 p90 7.419) dispatch 1.706 gemm 3.859 guard 310us | slots 768 util 0.167 launches 6 | vs Dyn-Pad 1.212x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=  32] C 16/32/64      total   6.237 (p10 6.013 p90 8.170) dispatch 1.662 gemm 3.863 guard 313us | slots 768 util 0.167 launches 6 | vs Dyn-Pad 1.228x | f64 PASS dA 0.00e+00 flag 0
+[qwen wikitext N=  32] max M_p=   7 empty=12 | eager ms CP=6.292 Static-Pad=6.407 Dyn-Pad=7.657 Loop=7.967
+[qwen wikitext N=  32]   CP stages ms: S1 router 0.341 | S2 dispatch+guard 1.699 | S3a gate 1.368 S3b up 1.235 S4 act 0.010 S5 down 1.258 (S3-S5 3.871) | S6 combine 0.005 | S7 shared+gate 0.356 (isolated 0.378) | f64 ok True
+[qwen wikitext N= 128] check: CP vs Loop(no-sync) max_abs_diff = 1.907e-06 (< 0.001) -> PASS (relative to max|ref| 8.73e-07) | CP vs f64 1.398e-06, Loop vs f64 5.096e-07, max|ref| 2.184e+00, top-k flips 0, guard flag clear, f64 vs official block 1.159e-06
+   [ablation qwen N= 128] A 16/64/128     total   8.921 (p10 8.753 p90 9.271) dispatch 1.974 gemm 5.588 guard 350us | slots 1008 util 0.508 launches 9 | vs Dyn-Pad 0.778x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 128] B 16/32/64/128  total   9.091 (p10 8.902 p90 9.714) dispatch 2.270 gemm 5.445 guard 345us | slots 976 util 0.525 launches 12 | vs Dyn-Pad 0.763x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 128] C 16/32/64      total   8.786 (p10 8.560 p90 9.513) dispatch 1.982 gemm 5.419 guard 336us | slots 976 util 0.525 launches 9 | vs Dyn-Pad 0.790x | f64 PASS dA 0.00e+00 flag 0
+[qwen wikitext N= 128] max M_p=  19 empty= 0 | eager ms CP=8.921 Static-Pad=14.975 Dyn-Pad=6.938 Loop=17.024
+[qwen wikitext N= 128]   CP stages ms: S1 router 0.353 | S2 dispatch+guard 1.974 | S3a gate 1.947 S3b up 1.799 S4 act 0.035 S5 down 1.842 (S3-S5 5.623) | S6 combine 0.012 | S7 shared+gate 0.922 (isolated 0.988) | f64 ok True
+[qwen wikitext N= 512] check: CP vs Loop(no-sync) max_abs_diff = 9.537e-07 (< 0.001) -> PASS (relative to max|ref| 4.37e-07) | CP vs f64 1.398e-06, Loop vs f64 4.441e-07, max|ref| 2.184e+00, top-k flips 0, guard flag clear, f64 vs official block 1.159e-06
+   [ablation qwen N= 512] A 16/64/128     total  13.467 (p10 13.287 p90 13.774) dispatch 2.034 gemm 7.543 guard 336us | slots 3696 util 0.554 launches 9 | vs Dyn-Pad 0.867x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 512] B 16/32/64/128  total  13.414 (p10 13.128 p90 14.776) dispatch 2.364 gemm 7.043 guard 338us | slots 2896 util 0.707 launches 12 | vs Dyn-Pad 0.871x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 512] C 16/32/64      total  12.929 (p10 12.769 p90 13.249) dispatch 2.058 gemm 6.966 guard 339us | slots 2896 util 0.707 launches 9 | vs Dyn-Pad 0.904x | f64 PASS dA 0.00e+00 flag 0
+[qwen wikitext N= 512] max M_p=  58 empty= 0 | eager ms CP=13.467 Static-Pad=56.324 Dyn-Pad=11.682 Loop=57.604
+[qwen wikitext N= 512]   CP stages ms: S1 router 0.371 | S2 dispatch+guard 2.034 | S3a gate 2.572 S3b up 2.423 S4 act 0.188 S5 down 2.548 (S3-S5 7.731) | S6 combine 0.050 | S7 shared+gate 3.284 (isolated 3.546) | f64 ok True
+[qwen zipf     N=   1] check: CP vs Loop(no-sync) max_abs_diff = 2.682e-07 (< 0.001) -> PASS (relative to max|ref| 1.80e-07) | CP vs f64 4.097e-07, Loop vs f64 3.799e-07, max|ref| 1.491e+00, top-k flips 0, guard flag clear
+   [ablation qwen N=   1] A 16/64/128     total   2.386 (p10 2.251 p90 2.595) dispatch 1.263 gemm 0.508 guard 326us | slots 64 util 0.062 launches 3 | vs Dyn-Pad 2.525x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=   1] B 16/32/64/128  total   2.444 (p10 2.256 p90 2.779) dispatch 1.297 gemm 0.514 guard 325us | slots 64 util 0.062 launches 3 | vs Dyn-Pad 2.464x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=   1] C 16/32/64      total   2.396 (p10 2.268 p90 2.636) dispatch 1.269 gemm 0.504 guard 324us | slots 64 util 0.062 launches 3 | vs Dyn-Pad 2.514x | f64 PASS dA 0.00e+00 flag 0
+[qwen zipf     N=   1] max M_p=   1 empty=56 | eager ms CP=2.386 Static-Pad=5.962 Dyn-Pad=6.023 Loop=7.238
+[qwen zipf     N=   1]   CP stages ms: S1 router 0.178 | S2 dispatch+guard 1.263 | S3a gate 0.236 S3b up 0.109 S4 act 0.008 S5 down 0.164 (S3-S5 0.516) | S6 combine 0.003 | S7 shared+gate 0.431 (isolated 0.367) | f64 ok True
+[qwen zipf     N=   8] check: CP vs Loop(no-sync) max_abs_diff = 1.103e-06 (< 0.001) -> PASS (relative to max|ref| 2.04e-07) | CP vs f64 2.387e-06, Loop vs f64 2.387e-06, max|ref| 5.400e+00, top-k flips 0, guard flag clear
+   [ablation qwen N=   8] A 16/64/128     total   3.056 (p10 2.903 p90 3.238) dispatch 1.334 gemm 1.142 guard 305us | slots 208 util 0.154 launches 3 | vs Dyn-Pad 2.496x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=   8] B 16/32/64/128  total   3.069 (p10 2.924 p90 3.471) dispatch 1.329 gemm 1.139 guard 298us | slots 208 util 0.154 launches 3 | vs Dyn-Pad 2.486x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=   8] C 16/32/64      total   3.047 (p10 2.872 p90 3.343) dispatch 1.338 gemm 1.141 guard 284us | slots 208 util 0.154 launches 3 | vs Dyn-Pad 2.504x | f64 PASS dA 0.00e+00 flag 0
+[qwen zipf     N=   8] max M_p=   7 empty=47 | eager ms CP=3.056 Static-Pad=7.555 Dyn-Pad=7.628 Loop=8.082
+[qwen zipf     N=   8]   CP stages ms: S1 router 0.226 | S2 dispatch+guard 1.334 | S3a gate 0.466 S3b up 0.332 S4 act 0.007 S5 down 0.344 (S3-S5 1.149) | S6 combine 0.004 | S7 shared+gate 0.342 (isolated 0.364) | f64 ok True
+[qwen zipf     N=  32] check: CP vs Loop(no-sync) max_abs_diff = 7.451e-07 (< 0.001) -> PASS (relative to max|ref| 1.49e-07) | CP vs f64 1.470e-06, Loop vs f64 1.470e-06, max|ref| 4.993e+00, top-k flips 0, guard flag clear
+   [ablation qwen N=  32] A 16/64/128     total   4.393 (p10 4.222 p90 4.657) dispatch 1.672 gemm 2.082 guard 334us | slots 432 util 0.296 launches 6 | vs Dyn-Pad 1.479x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=  32] B 16/32/64/128  total   4.220 (p10 4.076 p90 4.972) dispatch 1.699 gemm 1.846 guard 331us | slots 336 util 0.381 launches 6 | vs Dyn-Pad 1.539x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=  32] C 16/32/64      total   4.257 (p10 4.047 p90 5.414) dispatch 1.713 gemm 1.840 guard 336us | slots 336 util 0.381 launches 6 | vs Dyn-Pad 1.526x | f64 PASS dA 0.00e+00 flag 0
+[qwen zipf     N=  32] max M_p=  30 empty=42 | eager ms CP=4.393 Static-Pad=6.426 Dyn-Pad=6.496 Loop=8.156
+[qwen zipf     N=  32]   CP stages ms: S1 router 0.284 | S2 dispatch+guard 1.672 | S3a gate 0.795 S3b up 0.662 S4 act 0.011 S5 down 0.625 (S3-S5 2.092) | S6 combine 0.005 | S7 shared+gate 0.356 (isolated 0.379) | f64 ok True
+[qwen zipf     N= 128] check: CP vs Loop(no-sync) max_abs_diff = 9.835e-07 (< 0.001) -> PASS (relative to max|ref| 1.40e-07) | CP vs f64 4.664e-06, Loop vs f64 4.664e-06, max|ref| 7.026e+00, top-k flips 0, guard flag clear
+   [ablation qwen N= 128] A 16/64/128     total   7.248 (p10 7.015 p90 7.463) dispatch 2.055 gemm 3.847 guard 350us | slots 1072 util 0.478 launches 9 | vs Dyn-Pad 2.066x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 128] B 16/32/64/128  total   7.972 (p10 7.773 p90 8.170) dispatch 2.339 gemm 4.238 guard 357us | slots 976 util 0.525 launches 12 | vs Dyn-Pad 1.878x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 128] C 16/32/64      total   7.102 (p10 6.895 p90 7.472) dispatch 2.066 gemm 3.675 guard 343us | slots 976 util 0.525 launches 9 | vs Dyn-Pad 2.109x | f64 PASS dA 0.00e+00 flag 0
+[qwen zipf     N= 128] max M_p= 119 empty=29 | eager ms CP=7.248 Static-Pad=15.086 Dyn-Pad=14.974 Loop=17.163
+[qwen zipf     N= 128]   CP stages ms: S1 router 0.357 | S2 dispatch+guard 2.055 | S3a gate 1.445 S3b up 1.305 S4 act 0.037 S5 down 1.098 (S3-S5 3.884) | S6 combine 0.012 | S7 shared+gate 0.928 (isolated 1.000) | f64 ok True
+[qwen zipf     N= 512] check: CP vs Loop(no-sync) max_abs_diff = 9.537e-07 (< 0.001) -> PASS (relative to max|ref| 1.32e-07) | CP vs f64 5.631e-06, Loop vs f64 5.631e-06, max|ref| 7.238e+00, top-k flips 0, guard flag clear
+   [ablation qwen N= 512] A 16/64/128     total  13.638 (p10 13.460 p90 13.773) dispatch 1.981 gemm 7.796 guard 305us | slots 3088 util 0.663 launches 9 | vs Dyn-Pad 4.108x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 512] B 16/32/64/128  total  14.307 (p10 14.132 p90 14.586) dispatch 2.238 gemm 8.155 guard 318us | slots 3056 util 0.670 launches 12 | vs Dyn-Pad 3.916x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 512] C 16/32/64      total  13.055 (p10 12.837 p90 13.232) dispatch 1.931 gemm 7.232 guard 305us | slots 2800 util 0.731 launches 9 | vs Dyn-Pad 4.292x | f64 PASS dA 0.00e+00 flag 0
+[qwen zipf     N= 512] max M_p= 470 empty=18 | eager ms CP=13.638 Static-Pad=56.685 Dyn-Pad=56.031 Loop=58.050
+[qwen zipf     N= 512]   CP stages ms: S1 router 0.346 | S2 dispatch+guard 1.981 | S3a gate 2.758 S3b up 2.617 S4 act 0.188 S5 down 2.421 (S3-S5 7.985) | S6 combine 0.051 | S7 shared+gate 3.287 (isolated 3.570) | f64 ok True
+[qwen uniform  N=   1] check: CP vs Loop(no-sync) max_abs_diff = 2.086e-07 (< 0.001) -> PASS (relative to max|ref| 1.44e-07) | CP vs f64 3.910e-07, Loop vs f64 3.836e-07, max|ref| 1.450e+00, top-k flips 0, guard flag clear
+   [ablation qwen N=   1] A 16/64/128     total   2.159 (p10 2.101 p90 2.254) dispatch 1.119 gemm 0.459 guard 319us | slots 64 util 0.062 launches 3 | vs Dyn-Pad 2.772x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=   1] B 16/32/64/128  total   2.235 (p10 2.102 p90 2.714) dispatch 1.179 gemm 0.479 guard 303us | slots 64 util 0.062 launches 3 | vs Dyn-Pad 2.678x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=   1] C 16/32/64      total   2.190 (p10 2.101 p90 2.437) dispatch 1.149 gemm 0.462 guard 285us | slots 64 util 0.062 launches 3 | vs Dyn-Pad 2.734x | f64 PASS dA 0.00e+00 flag 0
+[qwen uniform  N=   1] max M_p=   1 empty=56 | eager ms CP=2.159 Static-Pad=5.894 Dyn-Pad=5.986 Loop=6.856
+[qwen uniform  N=   1]   CP stages ms: S1 router 0.153 | S2 dispatch+guard 1.119 | S3a gate 0.211 S3b up 0.109 S4 act 0.006 S5 down 0.139 (S3-S5 0.466) | S6 combine 0.003 | S7 shared+gate 0.408 (isolated 0.365) | f64 ok True
+[qwen uniform  N=   8] check: CP vs Loop(no-sync) max_abs_diff = 4.768e-07 (< 0.001) -> PASS (relative to max|ref| 9.38e-08) | CP vs f64 2.482e-06, Loop vs f64 2.482e-06, max|ref| 5.083e+00, top-k flips 0, guard flag clear
+   [ablation qwen N=   8] A 16/64/128     total   3.877 (p10 3.813 p90 3.985) dispatch 1.309 gemm 1.960 guard 258us | slots 384 util 0.083 launches 3 | vs Dyn-Pad 1.561x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=   8] B 16/32/64/128  total   3.905 (p10 3.836 p90 4.028) dispatch 1.323 gemm 1.964 guard 258us | slots 384 util 0.083 launches 3 | vs Dyn-Pad 1.550x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=   8] C 16/32/64      total   3.877 (p10 3.744 p90 3.979) dispatch 1.303 gemm 1.962 guard 256us | slots 384 util 0.083 launches 3 | vs Dyn-Pad 1.561x | f64 PASS dA 0.00e+00 flag 0
+[qwen uniform  N=   8] max M_p=   3 empty=36 | eager ms CP=3.877 Static-Pad=7.477 Dyn-Pad=6.053 Loop=7.580
+[qwen uniform  N=   8]   CP stages ms: S1 router 0.254 | S2 dispatch+guard 1.309 | S3a gate 0.740 S3b up 0.606 S4 act 0.007 S5 down 0.614 (S3-S5 1.967) | S6 combine 0.004 | S7 shared+gate 0.343 (isolated 0.363) | f64 ok True
+[qwen uniform  N=  32] check: CP vs Loop(no-sync) max_abs_diff = 9.537e-07 (< 0.001) -> PASS (relative to max|ref| 1.93e-07) | CP vs f64 1.273e-06, Loop vs f64 1.296e-06, max|ref| 4.937e+00, top-k flips 0, guard flag clear
+   [ablation qwen N=  32] A 16/64/128     total   6.552 (p10 6.483 p90 6.629) dispatch 1.663 gemm 4.158 guard 294us | slots 832 util 0.154 launches 6 | vs Dyn-Pad 1.158x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=  32] B 16/32/64/128  total   6.528 (p10 6.483 p90 6.661) dispatch 1.659 gemm 4.159 guard 282us | slots 832 util 0.154 launches 6 | vs Dyn-Pad 1.162x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N=  32] C 16/32/64      total   6.541 (p10 6.487 p90 6.692) dispatch 1.656 gemm 4.158 guard 275us | slots 832 util 0.154 launches 6 | vs Dyn-Pad 1.160x | f64 PASS dA 0.00e+00 flag 0
+[qwen uniform  N=  32] max M_p=   6 empty= 8 | eager ms CP=6.552 Static-Pad=6.385 Dyn-Pad=7.586 Loop=7.887
+[qwen uniform  N=  32]   CP stages ms: S1 router 0.352 | S2 dispatch+guard 1.663 | S3a gate 1.468 S3b up 1.332 S4 act 0.010 S5 down 1.358 (S3-S5 4.168) | S6 combine 0.005 | S7 shared+gate 0.357 (isolated 0.378) | f64 ok True
+[qwen uniform  N= 128] check: CP vs Loop(no-sync) max_abs_diff = 4.768e-07 (< 0.001) -> PASS (relative to max|ref| 7.31e-08) | CP vs f64 4.509e-06, Loop vs f64 4.509e-06, max|ref| 6.522e+00, top-k flips 0, guard flag clear
+   [ablation qwen N= 128] A 16/64/128     total   8.496 (p10 8.402 p90 8.664) dispatch 1.968 gemm 5.192 guard 307us | slots 960 util 0.533 launches 9 | vs Dyn-Pad 1.954x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 128] B 16/32/64/128  total   8.801 (p10 8.701 p90 9.022) dispatch 2.251 gemm 5.207 guard 317us | slots 960 util 0.533 launches 12 | vs Dyn-Pad 1.887x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 128] C 16/32/64      total   8.503 (p10 8.425 p90 8.665) dispatch 1.961 gemm 5.192 guard 306us | slots 960 util 0.533 launches 9 | vs Dyn-Pad 1.953x | f64 PASS dA 0.00e+00 flag 0
+[qwen uniform  N= 128] max M_p=  15 empty= 0 | eager ms CP=8.496 Static-Pad=15.078 Dyn-Pad=16.605 Loop=17.225
+[qwen uniform  N= 128]   CP stages ms: S1 router 0.357 | S2 dispatch+guard 1.968 | S3a gate 1.796 S3b up 1.649 S4 act 0.036 S5 down 1.747 (S3-S5 5.228) | S6 combine 0.013 | S7 shared+gate 0.928 (isolated 0.987) | f64 ok True
+[qwen uniform  N= 512] check: CP vs Loop(no-sync) max_abs_diff = 9.537e-07 (< 0.001) -> PASS (relative to max|ref| 1.34e-07) | CP vs f64 5.744e-06, Loop vs f64 5.744e-06, max|ref| 7.128e+00, top-k flips 0, guard flag clear
+   [ablation qwen N= 512] A 16/64/128     total  13.434 (p10 13.289 p90 13.535) dispatch 1.956 gemm 7.565 guard 307us | slots 3840 util 0.533 launches 9 | vs Dyn-Pad 0.859x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 512] B 16/32/64/128  total  13.416 (p10 13.300 p90 13.667) dispatch 2.253 gemm 7.202 guard 349us | slots 3136 util 0.653 launches 12 | vs Dyn-Pad 0.860x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 512] C 16/32/64      total  13.042 (p10 12.899 p90 13.285) dispatch 1.971 gemm 7.158 guard 328us | slots 3136 util 0.653 launches 9 | vs Dyn-Pad 0.885x | f64 PASS dA 0.00e+00 flag 0
+[qwen uniform  N= 512] max M_p=  46 empty= 0 | eager ms CP=13.434 Static-Pad=56.952 Dyn-Pad=11.544 Loop=58.436
+[qwen uniform  N= 512]   CP stages ms: S1 router 0.349 | S2 dispatch+guard 1.956 | S3a gate 2.612 S3b up 2.415 S4 act 0.188 S5 down 2.539 (S3-S5 7.753) | S6 combine 0.050 | S7 shared+gate 3.328 (isolated 3.601) | f64 ok True
+
+====================================================================================================
+== model deepseek: deepseek-ai/deepseek-moe-16b-base, block model.layers.1.mlp
+   file config.json: 1,074 bytes, sha256 96acbeee8968ee87c96a6faf36b1a9f754aaa6f7a1c000d0d2f7b8078f1913b3
+        /home/steven-studio/.cache/huggingface/hub/models--deepseek-ai--deepseek-moe-16b-base/snapshots/521d2bc4fb69a3f3ae565310fcc3b65f97af2580/config.json
+   file model-00001-of-00007.safetensors: 4,996,067,952 bytes, sha256 90b014e0c17f625e69057e97a7e7854e157f5213ba6e422f1bbbb4acf73b6ef1
+        /home/steven-studio/.cache/huggingface/hub/models--deepseek-ai--deepseek-moe-16b-base/snapshots/521d2bc4fb69a3f3ae565310fcc3b65f97af2580/model-00001-of-00007.safetensors
+   file tokenizer.json: 4,609,778 bytes, sha256 a08b02921f08548065a7b2ec13b2ffeed873231add60f9c3c7b08b04f2cc212a
+        /home/steven-studio/.cache/huggingface/hub/models--deepseek-ai--deepseek-moe-16b-base/snapshots/521d2bc4fb69a3f3ae565310fcc3b65f97af2580/tokenizer.json
+   config.json fields read: {"hidden_size": 2048, "num_experts_per_tok": 6, "moe_intermediate_size": 1408, "hidden_act": "silu", "norm_topk_prob": false, "n_routed_experts": 64, "n_shared_experts": 2, "scoring_func": "softmax"}
+   -> E = 64 routed experts, top-k = 6, d_model = 2048, d_ff = 1408; shared: 2 expert(s) as one SwiGLU MLP of width 2816 ('shared_experts'), shared gate: none; router: softmax over all 64, top-6, norm_topk_prob = False
+   tensors read from model-00001-of-00007.safetensors: 212 keys (767 in the shard), 1,763,196,928 bytes as stored
+     model.embed_tokens.weight                                  x1   BF16 [102400, 2048]
+     model.layers.0.input_layernorm.weight                      x1   BF16 [2048]
+     model.layers.0.mlp.down_proj.weight                        x1   BF16 [2048, 10944]
+     model.layers.0.mlp.gate_proj.weight                        x1   BF16 [10944, 2048]
+     model.layers.0.mlp.up_proj.weight                          x1   BF16 [10944, 2048]
+     model.layers.0.post_attention_layernorm.weight             x1   BF16 [2048]
+     model.layers.0.self_attn.k_proj.weight                     x1   BF16 [2048, 2048]
+     model.layers.0.self_attn.o_proj.weight                     x1   BF16 [2048, 2048]
+     model.layers.0.self_attn.q_proj.weight                     x1   BF16 [2048, 2048]
+     model.layers.0.self_attn.v_proj.weight                     x1   BF16 [2048, 2048]
+     model.layers.1.input_layernorm.weight                      x1   BF16 [2048]
+     model.layers.1.mlp.experts.<e>.down_proj.weight            x64  BF16 [2048, 1408]
+     model.layers.1.mlp.experts.<e>.gate_proj.weight            x64  BF16 [1408, 2048]
+     model.layers.1.mlp.experts.<e>.up_proj.weight              x64  BF16 [1408, 2048]
+     model.layers.1.mlp.gate.weight                             x1   BF16 [64, 2048]
+     model.layers.1.mlp.shared_experts.down_proj.weight         x1   BF16 [2048, 2816]
+     model.layers.1.mlp.shared_experts.gate_proj.weight         x1   BF16 [2816, 2048]
+     model.layers.1.mlp.shared_experts.up_proj.weight           x1   BF16 [2816, 2048]
+     model.layers.1.post_attention_layernorm.weight             x1   BF16 [2048]
+     model.layers.1.self_attn.k_proj.weight                     x1   BF16 [2048, 2048]
+     model.layers.1.self_attn.o_proj.weight                     x1   BF16 [2048, 2048]
+     model.layers.1.self_attn.q_proj.weight                     x1   BF16 [2048, 2048]
+     model.layers.1.self_attn.v_proj.weight                     x1   BF16 [2048, 2048]
+   tokens: tokenizer.json via tokenizers 0.23.3, BOS 100000 prepended (tokenizer_config.json add_bos_token = true, = config.json bos_token_id); first 512 ids of the corpus; first 12: [100000, 185, 185, 403, 7940, 88819, 367, 403, 207, 185, 185, 185] = ['<｜begin▁of▁sentence｜>', '\n', '\n', ' =', ' Robert', ' Boul', 'ter', ' =', ' ', '\n', '\n', '\n']
+   real hidden states: x = input of model.layers.1.mlp for 512 tokens, shape [512, 2048], 4.4 s on CPU; |x| mean 0.1528, max 2.0637, row norm min 5.356 / max 12.229; finite: True
+   official cross-check: the repository's modeling_deepseek.py, UNMODIFIED (trust_remote_code; 72,728 bytes, sha256 c21ae68b8466d020cdfaa3a27acbd51acfe6664d8fc1d112902540b964816158), run under transformers 4.36.2 (/home/steven-studio/work/gemm-opt-mlir/.venv-moe/compat-transformers-4.36); DeepseekModel, 2 layer(s), block class DeepseekMoE, attention DeepseekSdpaAttention; 212 tensors loaded, state dict missing ['norm.weight'], unexpected []; 72.7 s
+     max |x(this script) - input of the official block| = 7.004e-07  (max |x| 2.064e+00)
+   block weights on cuda as fp32: gate_proj [64, 2048, 1408], up_proj [64, 2048, 1408], down_proj [64, 1408, 2048], router [2048, 64], shared [2048, 2816] / [2816, 2048]: 2.127 GiB, 6.7 s; cuda allocated 4.20 GiB
+   kernels: gate/up N=1408 K=2048, down N=2048 K=1408; buckets [(1, 16, 16), (17, 64, 64), (65, 128, 128)] (M_p lo, hi, BLOCK_M), scope (0, 128)
+[deepseek wikitext N=   1] check: CP vs Loop(no-sync) max_abs_diff = 2.441e-04 (< 0.001) -> PASS (relative to max|ref| 5.37e-07) | CP vs f64 1.797e-04, Loop vs f64 6.444e-05, max|ref| 4.547e+02, top-k flips 0, guard flag clear, f64 vs official block 1.546e-04
+   [ablation deepseek N=   1] A 16/64/128     total   1.974 (p10 1.924 p90 2.041) dispatch 1.075 gemm 0.572 guard 281us | slots 96 util 0.062 launches 3 | vs Dyn-Pad 3.097x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=   1] B 16/32/64/128  total   2.000 (p10 1.948 p90 2.187) dispatch 1.093 gemm 0.579 guard 244us | slots 96 util 0.062 launches 3 | vs Dyn-Pad 3.058x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=   1] C 16/32/64      total   1.965 (p10 1.924 p90 2.116) dispatch 1.070 gemm 0.574 guard 244us | slots 96 util 0.062 launches 3 | vs Dyn-Pad 3.113x | f64 PASS dA 0.00e+00 flag 0
+[deepseek wikitext N=   1] max M_p=   1 empty=58 | eager ms CP=1.974 Static-Pad=6.036 Dyn-Pad=6.115 Loop=7.296
+[deepseek wikitext N=   1]   CP stages ms: S1 router 0.135 | S2 dispatch+guard 1.075 | S3a gate 0.256 S3b up 0.161 S4 act 0.006 S5 down 0.155 (S3-S5 0.579) | S6 combine 0.003 | S7 shared 0.181 (isolated 0.198) | f64 ok True
+[deepseek wikitext N=   8] check: CP vs Loop(no-sync) max_abs_diff = 2.136e-04 (< 0.001) -> PASS (relative to max|ref| 4.70e-07) | CP vs f64 1.797e-04, Loop vs f64 3.392e-05, max|ref| 4.547e+02, top-k flips 0, guard flag clear, f64 vs official block 1.546e-04
+   [ablation deepseek N=   8] A 16/64/128     total   4.078 (p10 4.035 p90 4.155) dispatch 1.324 gemm 2.299 guard 247us | slots 448 util 0.107 launches 3 | vs Dyn-Pad 1.523x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=   8] B 16/32/64/128  total   4.084 (p10 4.014 p90 4.155) dispatch 1.323 gemm 2.297 guard 252us | slots 448 util 0.107 launches 3 | vs Dyn-Pad 1.520x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=   8] C 16/32/64      total   4.084 (p10 4.022 p90 4.144) dispatch 1.323 gemm 2.296 guard 243us | slots 448 util 0.107 launches 3 | vs Dyn-Pad 1.521x | f64 PASS dA 0.00e+00 flag 0
+[deepseek wikitext N=   8] max M_p=   4 empty=36 | eager ms CP=4.078 Static-Pad=7.790 Dyn-Pad=6.210 Loop=8.167
+[deepseek wikitext N=   8]   CP stages ms: S1 router 0.258 | S2 dispatch+guard 1.324 | S3a gate 0.862 S3b up 0.717 S4 act 0.008 S5 down 0.720 (S3-S5 2.307) | S6 combine 0.004 | S7 shared 0.188 (isolated 0.208) | f64 ok True
+[deepseek wikitext N=  32] check: CP vs Loop(no-sync) max_abs_diff = 2.136e-04 (< 0.001) -> PASS (relative to max|ref| 4.70e-07) | CP vs f64 1.797e-04, Loop vs f64 8.956e-05, max|ref| 4.547e+02, top-k flips 0, guard flag clear, f64 vs official block 1.546e-04
+   [ablation deepseek N=  32] A 16/64/128     total   6.471 (p10 6.393 p90 6.564) dispatch 1.691 gemm 4.225 guard 283us | slots 832 util 0.231 launches 6 | vs Dyn-Pad 1.273x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=  32] B 16/32/64/128  total   6.462 (p10 6.305 p90 6.521) dispatch 1.682 gemm 4.221 guard 281us | slots 832 util 0.231 launches 6 | vs Dyn-Pad 1.274x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=  32] C 16/32/64      total   6.483 (p10 6.418 p90 6.547) dispatch 1.698 gemm 4.222 guard 266us | slots 832 util 0.231 launches 6 | vs Dyn-Pad 1.270x | f64 PASS dA 0.00e+00 flag 0
+[deepseek wikitext N=  32] max M_p=   9 empty=12 | eager ms CP=6.471 Static-Pad=6.599 Dyn-Pad=8.235 Loop=8.358
+[deepseek wikitext N=  32]   CP stages ms: S1 router 0.344 | S2 dispatch+guard 1.691 | S3a gate 1.489 S3b up 1.347 S4 act 0.012 S5 down 1.389 (S3-S5 4.238) | S6 combine 0.006 | S7 shared 0.191 (isolated 0.215) | f64 ok True
+[deepseek wikitext N= 128] check: CP vs Loop(no-sync) max_abs_diff = 2.136e-04 (< 0.001) -> PASS (relative to max|ref| 4.70e-07) | CP vs f64 1.797e-04, Loop vs f64 9.354e-05, max|ref| 4.547e+02, top-k flips 0, guard flag clear, f64 vs official block 1.546e-04
+   [ablation deepseek N= 128] A 16/64/128     total   8.974 (p10 8.917 p90 9.085) dispatch 2.021 gemm 6.058 guard 312us | slots 1648 util 0.466 launches 9 | vs Dyn-Pad 0.777x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N= 128] B 16/32/64/128  total   8.956 (p10 8.872 p90 9.016) dispatch 2.262 gemm 5.777 guard 331us | slots 1232 util 0.623 launches 12 | vs Dyn-Pad 0.778x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N= 128] C 16/32/64      total   8.681 (p10 8.621 p90 8.765) dispatch 1.995 gemm 5.763 guard 321us | slots 1232 util 0.623 launches 9 | vs Dyn-Pad 0.803x | f64 PASS dA 0.00e+00 flag 0
+[deepseek wikitext N= 128] max M_p=  27 empty= 0 | eager ms CP=8.974 Static-Pad=15.483 Dyn-Pad=6.970 Loop=17.621
+[deepseek wikitext N= 128]   CP stages ms: S1 router 0.355 | S2 dispatch+guard 2.021 | S3a gate 2.079 S3b up 1.939 S4 act 0.071 S5 down 2.039 (S3-S5 6.128) | S6 combine 0.018 | S7 shared 0.455 (isolated 0.480) | f64 ok True
+[deepseek wikitext N= 512] check: CP vs Loop(no-sync) max_abs_diff = 2.441e-04 (< 0.001) -> PASS (relative to max|ref| 5.37e-07) | CP vs f64 1.797e-04, Loop vs f64 6.444e-05, max|ref| 4.547e+02, top-k flips 0, guard flag clear, f64 vs official block 1.546e-04
+   [ablation deepseek N= 512] A 16/64/128     total  14.223 (p10 14.062 p90 14.310) dispatch 2.037 gemm 9.760 guard 330us | slots 4800 util 0.640 launches 9 | vs Dyn-Pad 1.189x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N= 512] B 16/32/64/128  total  14.360 (p10 14.277 p90 14.567) dispatch 2.301 gemm 9.606 guard 342us | slots 4384 util 0.701 launches 12 | vs Dyn-Pad 1.178x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N= 512] C 16/32/64      total  13.683 (p10 13.570 p90 13.834) dispatch 2.025 gemm 9.227 guard 330us | slots 4384 util 0.701 launches 9 | vs Dyn-Pad 1.236x | f64 PASS dA 0.00e+00 flag 0
+[deepseek wikitext N= 512] max M_p=  92 empty= 0 | eager ms CP=14.223 Static-Pad=58.714 Dyn-Pad=16.913 Loop=59.975
+[deepseek wikitext N= 512]   CP stages ms: S1 router 0.342 | S2 dispatch+guard 2.037 | S3a gate 3.315 S3b up 3.117 S4 act 0.284 S5 down 3.328 (S3-S5 10.044) | S6 combine 0.071 | S7 shared 1.725 (isolated 1.849) | f64 ok True
+[deepseek zipf     N=   1] check: CP vs Loop(no-sync) max_abs_diff = 2.623e-06 (< 0.001) -> PASS (relative to max|ref| 5.47e-07) | CP vs f64 2.581e-06, Loop vs f64 9.467e-07, max|ref| 4.794e+00, top-k flips 0, guard flag clear
+   [ablation deepseek N=   1] A 16/64/128     total   2.067 (p10 2.014 p90 2.129) dispatch 1.137 gemm 0.581 guard 266us | slots 96 util 0.062 launches 3 | vs Dyn-Pad 2.969x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=   1] B 16/32/64/128  total   2.060 (p10 1.928 p90 2.169) dispatch 1.136 gemm 0.578 guard 270us | slots 96 util 0.062 launches 3 | vs Dyn-Pad 2.979x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=   1] C 16/32/64      total   2.063 (p10 2.030 p90 2.122) dispatch 1.142 gemm 0.580 guard 266us | slots 96 util 0.062 launches 3 | vs Dyn-Pad 2.974x | f64 PASS dA 0.00e+00 flag 0
+[deepseek zipf     N=   1] max M_p=   1 empty=58 | eager ms CP=2.067 Static-Pad=6.070 Dyn-Pad=6.135 Loop=7.640
+[deepseek zipf     N=   1]   CP stages ms: S1 router 0.153 | S2 dispatch+guard 1.137 | S3a gate 0.265 S3b up 0.161 S4 act 0.007 S5 down 0.155 (S3-S5 0.587) | S6 combine 0.003 | S7 shared 0.181 (isolated 0.200) | f64 ok True
+[deepseek zipf     N=   8] check: CP vs Loop(no-sync) max_abs_diff = 4.292e-06 (< 0.001) -> PASS (relative to max|ref| 5.62e-07) | CP vs f64 4.605e-06, Loop vs f64 3.365e-06, max|ref| 7.640e+00, top-k flips 0, guard flag clear
+   [ablation deepseek N=   8] A 16/64/128     total   3.160 (p10 3.133 p90 3.220) dispatch 1.283 gemm 1.474 guard 269us | slots 272 util 0.176 launches 3 | vs Dyn-Pad 2.505x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=   8] B 16/32/64/128  total   3.182 (p10 3.102 p90 3.262) dispatch 1.290 gemm 1.480 guard 260us | slots 272 util 0.176 launches 3 | vs Dyn-Pad 2.488x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=   8] C 16/32/64      total   3.180 (p10 3.140 p90 3.229) dispatch 1.294 gemm 1.476 guard 268us | slots 272 util 0.176 launches 3 | vs Dyn-Pad 2.490x | f64 PASS dA 0.00e+00 flag 0
+[deepseek zipf     N=   8] max M_p=   8 empty=47 | eager ms CP=3.160 Static-Pad=7.792 Dyn-Pad=7.917 Loop=8.484
+[deepseek zipf     N=   8]   CP stages ms: S1 router 0.209 | S2 dispatch+guard 1.283 | S3a gate 0.577 S3b up 0.449 S4 act 0.008 S5 down 0.449 (S3-S5 1.483) | S6 combine 0.004 | S7 shared 0.188 (isolated 0.209) | f64 ok True
+[deepseek zipf     N=  32] check: CP vs Loop(no-sync) max_abs_diff = 1.049e-05 (< 0.001) -> PASS (relative to max|ref| 4.89e-07) | CP vs f64 1.058e-05, Loop vs f64 4.223e-06, max|ref| 2.147e+01, top-k flips 0, guard flag clear
+   [ablation deepseek N=  32] A 16/64/128     total   5.095 (p10 5.031 p90 5.167) dispatch 1.715 gemm 2.858 guard 286us | slots 624 util 0.308 launches 6 | vs Dyn-Pad 1.310x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=  32] B 16/32/64/128  total   4.781 (p10 4.704 p90 4.852) dispatch 1.687 gemm 2.585 guard 299us | slots 496 util 0.387 launches 6 | vs Dyn-Pad 1.396x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=  32] C 16/32/64      total   4.798 (p10 4.731 p90 4.894) dispatch 1.709 gemm 2.592 guard 293us | slots 496 util 0.387 launches 6 | vs Dyn-Pad 1.391x | f64 PASS dA 0.00e+00 flag 0
+[deepseek zipf     N=  32] max M_p=  31 empty=37 | eager ms CP=5.095 Static-Pad=6.596 Dyn-Pad=6.675 Loop=8.416
+[deepseek zipf     N=  32]   CP stages ms: S1 router 0.309 | S2 dispatch+guard 1.715 | S3a gate 1.078 S3b up 0.925 S4 act 0.013 S5 down 0.855 (S3-S5 2.871) | S6 combine 0.006 | S7 shared 0.192 (isolated 0.215) | f64 ok True
+[deepseek zipf     N= 128] check: CP vs Loop(no-sync) max_abs_diff = 8.583e-06 (< 0.001) -> PASS (relative to max|ref| 4.06e-07) | CP vs f64 1.048e-05, Loop vs f64 9.706e-06, max|ref| 2.113e+01, top-k flips 0, guard flag clear
+   [ablation deepseek N= 128] A 16/64/128     total   7.586 (p10 7.490 p90 7.658) dispatch 2.012 gemm 4.658 guard 313us | slots 1504 util 0.511 launches 9 | vs Dyn-Pad 2.048x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N= 128] B 16/32/64/128  total   8.303 (p10 8.221 p90 8.425) dispatch 2.269 gemm 5.112 guard 329us | slots 1344 util 0.571 launches 12 | vs Dyn-Pad 1.871x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N= 128] C 16/32/64      total   7.679 (p10 7.489 p90 7.786) dispatch 1.996 gemm 4.760 guard 313us | slots 1344 util 0.571 launches 9 | vs Dyn-Pad 2.023x | f64 PASS dA 0.00e+00 flag 0
+[deepseek zipf     N= 128] max M_p= 125 empty=22 | eager ms CP=7.586 Static-Pad=15.554 Dyn-Pad=15.536 Loop=17.788
+[deepseek zipf     N= 128]   CP stages ms: S1 router 0.353 | S2 dispatch+guard 2.012 | S3a gate 1.649 S3b up 1.499 S4 act 0.073 S5 down 1.510 (S3-S5 4.730) | S6 combine 0.019 | S7 shared 0.459 (isolated 0.483) | f64 ok True
+[deepseek zipf     N= 512] check: CP vs Loop(no-sync) max_abs_diff = 9.060e-06 (< 0.001) -> PASS (relative to max|ref| 3.10e-07) | CP vs f64 3.625e-05, Loop vs f64 3.625e-05, max|ref| 2.926e+01, top-k flips 0, guard flag clear
+   [ablation deepseek N= 512] A 16/64/128     total  14.854 (p10 14.773 p90 14.912) dispatch 2.045 gemm 10.359 guard 326us | slots 4528 util 0.678 launches 9 | vs Dyn-Pad 3.960x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N= 512] B 16/32/64/128  total  15.488 (p10 15.379 p90 15.704) dispatch 2.306 gemm 10.746 guard 344us | slots 4336 util 0.708 launches 12 | vs Dyn-Pad 3.798x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N= 512] C 16/32/64      total  14.511 (p10 14.428 p90 14.617) dispatch 2.037 gemm 10.028 guard 330us | slots 4080 util 0.753 launches 9 | vs Dyn-Pad 4.054x | f64 PASS dA 0.00e+00 flag 0
+[deepseek zipf     N= 512] max M_p= 496 empty= 7 | eager ms CP=14.854 Static-Pad=59.029 Dyn-Pad=58.820 Loop=60.416
+[deepseek zipf     N= 512]   CP stages ms: S1 router 0.351 | S2 dispatch+guard 2.045 | S3a gate 3.530 S3b up 3.387 S4 act 0.285 S5 down 3.441 (S3-S5 10.644) | S6 combine 0.071 | S7 shared 1.730 (isolated 1.871) | f64 ok True
+[deepseek uniform  N=   1] check: CP vs Loop(no-sync) max_abs_diff = 1.684e-06 (< 0.001) -> PASS (relative to max|ref| 5.70e-07) | CP vs f64 1.649e-06, Loop vs f64 6.011e-07, max|ref| 2.952e+00, top-k flips 0, guard flag clear
+   [ablation deepseek N=   1] A 16/64/128     total   2.044 (p10 1.976 p90 2.131) dispatch 1.123 gemm 0.576 guard 265us | slots 96 util 0.062 launches 3 | vs Dyn-Pad 3.002x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=   1] B 16/32/64/128  total   2.072 (p10 2.033 p90 2.283) dispatch 1.148 gemm 0.582 guard 269us | slots 96 util 0.062 launches 3 | vs Dyn-Pad 2.960x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=   1] C 16/32/64      total   2.039 (p10 1.950 p90 2.094) dispatch 1.119 gemm 0.575 guard 260us | slots 96 util 0.062 launches 3 | vs Dyn-Pad 3.009x | f64 PASS dA 0.00e+00 flag 0
+[deepseek uniform  N=   1] max M_p=   1 empty=58 | eager ms CP=2.044 Static-Pad=6.049 Dyn-Pad=6.135 Loop=7.575
+[deepseek uniform  N=   1]   CP stages ms: S1 router 0.154 | S2 dispatch+guard 1.123 | S3a gate 0.260 S3b up 0.161 S4 act 0.007 S5 down 0.155 (S3-S5 0.583) | S6 combine 0.003 | S7 shared 0.181 (isolated 0.200) | f64 ok True
+[deepseek uniform  N=   8] check: CP vs Loop(no-sync) max_abs_diff = 1.609e-06 (< 0.001) -> PASS (relative to max|ref| 2.32e-07) | CP vs f64 3.004e-06, Loop vs f64 3.201e-06, max|ref| 6.932e+00, top-k flips 0, guard flag clear
+   [ablation deepseek N=   8] A 16/64/128     total   4.488 (p10 4.429 p90 4.540) dispatch 1.405 gemm 2.585 guard 287us | slots 512 util 0.094 launches 3 | vs Dyn-Pad 1.395x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=   8] B 16/32/64/128  total   4.473 (p10 4.405 p90 4.654) dispatch 1.382 gemm 2.586 guard 293us | slots 512 util 0.094 launches 3 | vs Dyn-Pad 1.400x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=   8] C 16/32/64      total   4.483 (p10 4.428 p90 4.563) dispatch 1.397 gemm 2.584 guard 284us | slots 512 util 0.094 launches 3 | vs Dyn-Pad 1.396x | f64 PASS dA 0.00e+00 flag 0
+[deepseek uniform  N=   8] max M_p=   3 empty=32 | eager ms CP=4.488 Static-Pad=7.850 Dyn-Pad=6.260 Loop=8.504
+[deepseek uniform  N=   8]   CP stages ms: S1 router 0.301 | S2 dispatch+guard 1.405 | S3a gate 0.949 S3b up 0.815 S4 act 0.008 S5 down 0.821 (S3-S5 2.593) | S6 combine 0.004 | S7 shared 0.188 (isolated 0.209) | f64 ok True
+[deepseek uniform  N=  32] check: CP vs Loop(no-sync) max_abs_diff = 3.338e-06 (< 0.001) -> PASS (relative to max|ref| 1.73e-07) | CP vs f64 4.763e-06, Loop vs f64 4.763e-06, max|ref| 1.930e+01, top-k flips 0, guard flag clear
+   [ablation deepseek N=  32] A 16/64/128     total   7.010 (p10 6.961 p90 7.080) dispatch 1.695 gemm 4.757 guard 293us | slots 944 util 0.203 launches 6 | vs Dyn-Pad 1.129x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=  32] B 16/32/64/128  total   6.992 (p10 6.927 p90 7.067) dispatch 1.677 gemm 4.761 guard 293us | slots 944 util 0.203 launches 6 | vs Dyn-Pad 1.132x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N=  32] C 16/32/64      total   7.001 (p10 6.954 p90 7.072) dispatch 1.692 gemm 4.757 guard 287us | slots 944 util 0.203 launches 6 | vs Dyn-Pad 1.131x | f64 PASS dA 0.00e+00 flag 0
+[deepseek uniform  N=  32] max M_p=   7 empty= 5 | eager ms CP=7.010 Static-Pad=6.586 Dyn-Pad=7.916 Loop=8.244
+[deepseek uniform  N=  32]   CP stages ms: S1 router 0.341 | S2 dispatch+guard 1.695 | S3a gate 1.667 S3b up 1.526 S4 act 0.012 S5 down 1.564 (S3-S5 4.769) | S6 combine 0.007 | S7 shared 0.191 (isolated 0.215) | f64 ok True
+[deepseek uniform  N= 128] check: CP vs Loop(no-sync) max_abs_diff = 3.621e-06 (< 0.001) -> PASS (relative to max|ref| 1.99e-07) | CP vs f64 9.251e-06, Loop vs f64 1.020e-05, max|ref| 1.817e+01, top-k flips 0, guard flag clear
+   [ablation deepseek N= 128] A 16/64/128     total   8.970 (p10 8.876 p90 9.034) dispatch 2.039 gemm 6.026 guard 310us | slots 1408 util 0.545 launches 9 | vs Dyn-Pad 0.771x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N= 128] B 16/32/64/128  total   9.096 (p10 9.021 p90 9.175) dispatch 2.285 gemm 5.894 guard 327us | slots 1152 util 0.667 launches 12 | vs Dyn-Pad 0.760x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N= 128] C 16/32/64      total   8.796 (p10 8.744 p90 8.879) dispatch 2.020 gemm 5.869 guard 316us | slots 1152 util 0.667 launches 9 | vs Dyn-Pad 0.786x | f64 PASS dA 0.00e+00 flag 0
+[deepseek uniform  N= 128] max M_p=  22 empty= 0 | eager ms CP=8.970 Static-Pad=15.678 Dyn-Pad=6.912 Loop=17.930
+[deepseek uniform  N= 128]   CP stages ms: S1 router 0.359 | S2 dispatch+guard 2.039 | S3a gate 2.058 S3b up 1.911 S4 act 0.071 S5 down 2.057 (S3-S5 6.096) | S6 combine 0.018 | S7 shared 0.459 (isolated 0.483) | f64 ok True
+[deepseek uniform  N= 512] check: CP vs Loop(no-sync) max_abs_diff = 5.007e-06 (< 0.001) -> PASS (relative to max|ref| 1.70e-07) | CP vs f64 3.441e-05, Loop vs f64 3.441e-05, max|ref| 2.944e+01, top-k flips 0, guard flag clear
+   [ablation deepseek N= 512] A 16/64/128     total  13.552 (p10 13.405 p90 13.654) dispatch 2.018 gemm 9.114 guard 321us | slots 4160 util 0.738 launches 9 | vs Dyn-Pad 1.229x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N= 512] B 16/32/64/128  total  13.945 (p10 13.776 p90 14.119) dispatch 2.281 gemm 9.213 guard 332us | slots 4160 util 0.738 launches 12 | vs Dyn-Pad 1.194x | f64 PASS dA 0.00e+00 flag 0
+   [ablation deepseek N= 512] C 16/32/64      total  13.081 (p10 12.993 p90 13.164) dispatch 2.020 gemm 8.616 guard 315us | slots 4160 util 0.738 launches 9 | vs Dyn-Pad 1.273x | f64 PASS dA 0.00e+00 flag 0
+[deepseek uniform  N= 512] max M_p=  65 empty= 0 | eager ms CP=13.552 Static-Pad=59.194 Dyn-Pad=16.654 Loop=60.544
+[deepseek uniform  N= 512]   CP stages ms: S1 router 0.343 | S2 dispatch+guard 2.018 | S3a gate 3.032 S3b up 2.833 S4 act 0.282 S5 down 3.249 (S3-S5 9.396) | S6 combine 0.071 | S7 shared 1.734 (isolated 1.871) | f64 ok True
+
+====================================================================================================
+# Single MoE FFN layer of two real models (real weights, real routing): CP vs padded cuBLAS vs expert loop
+
+GPU NVIDIA GeForce RTX 2080 SUPER (7.6 GB), torch 2.12.0+cu130 (CUDA 13.0), triton 3.7.0, transformers 5.24.1, safetensors 0.8.0, python 3.13.9, fp32 IEEE (allow_tf32 = False). 6 interleaved rounds x 10 iterations, medians; CUDA events at the stage boundaries. Command: `.venv-moe/bin/python results/block_m_ablation/ablation_block_m_policy.py --out results/block_m_ablation/run1 --tokens 1,8,32,128,512 --rounds 6 --iters 10 --warmup 3 --name table6_policyA --graph-tokens 0`. The kernels' shape is not covered by a record (performance only).
+
+Implementations: CP = ours_nosync (0 host syncs), Static-Pad = B_static (0), Dyn-Pad = B_dynamic (1 readback; under a CUDA graph its capacity is the measured routing's, an oracle), Loop (no-sync) = A_nosync (0).
+
+## 1. Models: fields read from the official config.json, files loaded
+
+| model | repo | block | E | top-k | d_model | d_ff | shared (width) | shared gate | norm_topk_prob | config fields |
+|---|---|---|---|---|---|---|---|---|---|---|
+| qwen | Qwen/Qwen1.5-MoE-A2.7B | model.layers.0.mlp | 60 | 4 | 2048 | 1408 | 1 (5632) | sigmoid(x w) | False | `{"hidden_size": 2048, "num_experts_per_tok": 4, "moe_intermediate_size": 1408, "hidden_act": "silu", "norm_topk_prob": false, "num_experts": 60, "shared_expert_intermediate_size": 5632}` |
+| deepseek | deepseek-ai/deepseek-moe-16b-base | model.layers.1.mlp | 64 | 6 | 2048 | 1408 | 2 (2816) | none | False | `{"hidden_size": 2048, "num_experts_per_tok": 6, "moe_intermediate_size": 1408, "hidden_act": "silu", "norm_topk_prob": false, "n_routed_experts": 64, "n_shared_experts": 2, "scoring_func": "softmax"}` |
+
+| model | file | bytes | sha256 |
+|---|---|---|---|
+| qwen | config.json | 919 | `d0b1cd8f35beccb75211c06940da3274ea986363792ab0ececb60d4ec03dd8c6` |
+| qwen | model-00001-of-00008.safetensors | 3,999,614,664 | `44f12f5b3d4e8eebeb55fa733e9dbbd7e119c9bf1502251638223e0dc2a926f0` |
+| qwen | tokenizer.json | 7,028,015 | `f7c9b2dba4a296b1aa76c16a34b8225c0c118978400d4bb66bff0902d702f5b8` |
+| deepseek | config.json | 1,074 | `96acbeee8968ee87c96a6faf36b1a9f754aaa6f7a1c000d0d2f7b8078f1913b3` |
+| deepseek | model-00001-of-00007.safetensors | 4,996,067,952 | `90b014e0c17f625e69057e97a7e7854e157f5213ba6e422f1bbbb4acf73b6ef1` |
+| deepseek | tokenizer.json | 4,609,778 | `a08b02921f08548065a7b2ec13b2ffeed873231add60f9c3c7b08b04f2cc212a` |
+| deepseek | modeling_deepseek.py | 72,728 | `c21ae68b8466d020cdfaa3a27acbd51acfe6664d8fc1d112902540b964816158` |
+| (corpus) | Salesforce/wikitext: wikitext-2-raw-v1/test-00000-of-00001.parquet | 732,610 | `5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91` |
+
+Real hidden states: the first N tokens of the WikiText-2 raw test text, through the real embedding and the real blocks before the MoE block (fp32, CPU); x = the block's input (post_attention_layernorm output).
+
+- **qwen**: 512 tokens (tokenizer.json, no BOS (tokenizer_config.json has no add_bos_token)); front end: embedding + layers.0 attention + post_attention_layernorm. Cross-checked with transformers 5.24.1 Qwen2MoeModel (Qwen2MoeSparseMoeBlock): max abs difference of the block input 5.25e-06; its block output is the 'official' column.
+- **deepseek**: 512 tokens (tokenizer.json, BOS 100000 prepended (tokenizer_config.json add_bos_token = true, = config.json bos_token_id)); front end: embedding + layers.0 (attention + dense MLP) + layers.1 attention + post_attention_layernorm. Cross-checked with the repository's unmodified modeling_deepseek.py (remote code) under transformers 4.36.2 (DeepseekMoE, DeepseekSdpaAttention): max abs difference of the block input 7.00e-07; its block output is the 'official' column.
+
+## 2. Correctness
+
+CP vs Loop = max abs difference of the two fp32 outputs before timing (required < 1e-3). f64 = the worst implementation against the float64 reference with the same routing; PASS = allclose(rtol 1e-4, atol 1e-4 * max|ref|). official = float64 reference vs the output of the library's own module on the same tokens (wikitext routing, where that module was run).
+
+| model | routing | N | max abs ref | CP vs Loop | check | eager max abs err vs f64 | eager rel err | graph max abs err | top-k flips | f64 vs official | guard flag | f64 verdict |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| qwen | wikitext | 1 | 2.184e+00 | 1.43e-06 | PASS | 9.21e-07 | 4.96e-07 | - | 0 | 2.06e-07 | clear | PASS |
+| qwen | wikitext | 8 | 2.184e+00 | 1.67e-06 | PASS | 1.16e-06 | 7.51e-07 | - | 0 | 8.28e-07 | clear | PASS |
+| qwen | wikitext | 32 | 2.184e+00 | 1.67e-06 | PASS | 1.16e-06 | 7.99e-07 | - | 0 | 8.28e-07 | clear | PASS |
+| qwen | wikitext | 128 | 2.184e+00 | 1.91e-06 | PASS | 1.40e-06 | 8.28e-07 | - | 0 | 1.16e-06 | clear | PASS |
+| qwen | wikitext | 512 | 2.184e+00 | 9.54e-07 | PASS | 1.40e-06 | 8.72e-07 | - | 0 | 1.16e-06 | clear | PASS |
+| qwen | zipf | 1 | 1.491e+00 | 2.68e-07 | PASS | 4.10e-07 | 8.65e-07 | - | 0 | - | clear | PASS |
+| qwen | zipf | 8 | 5.400e+00 | 1.10e-06 | PASS | 2.39e-06 | 5.87e-07 | - | 0 | - | clear | PASS |
+| qwen | zipf | 32 | 4.993e+00 | 7.45e-07 | PASS | 1.47e-06 | 6.32e-07 | - | 0 | - | clear | PASS |
+| qwen | zipf | 128 | 7.026e+00 | 9.83e-07 | PASS | 4.66e-06 | 8.07e-07 | - | 0 | - | clear | PASS |
+| qwen | zipf | 512 | 7.238e+00 | 9.54e-07 | PASS | 5.63e-06 | 8.61e-07 | - | 0 | - | clear | PASS |
+| qwen | uniform | 1 | 1.450e+00 | 2.09e-07 | PASS | 3.91e-07 | 8.49e-07 | - | 0 | - | clear | PASS |
+| qwen | uniform | 8 | 5.083e+00 | 4.77e-07 | PASS | 2.48e-06 | 4.88e-07 | - | 0 | - | clear | PASS |
+| qwen | uniform | 32 | 4.937e+00 | 9.54e-07 | PASS | 1.30e-06 | 5.54e-07 | - | 0 | - | clear | PASS |
+| qwen | uniform | 128 | 6.522e+00 | 4.77e-07 | PASS | 4.51e-06 | 7.58e-07 | - | 0 | - | clear | PASS |
+| qwen | uniform | 512 | 7.128e+00 | 9.54e-07 | PASS | 5.74e-06 | 8.18e-07 | - | 0 | - | clear | PASS |
+| deepseek | wikitext | 1 | 4.547e+02 | 2.44e-04 | PASS | 2.46e-04 | 5.00e-07 | - | 0 | 1.55e-04 | clear | PASS |
+| deepseek | wikitext | 8 | 4.547e+02 | 2.14e-04 | PASS | 1.80e-04 | 3.83e-07 | - | 0 | 1.55e-04 | clear | PASS |
+| deepseek | wikitext | 32 | 4.547e+02 | 2.14e-04 | PASS | 1.80e-04 | 3.84e-07 | - | 0 | 1.55e-04 | clear | PASS |
+| deepseek | wikitext | 128 | 4.547e+02 | 2.14e-04 | PASS | 1.80e-04 | 3.86e-07 | - | 0 | 1.55e-04 | clear | PASS |
+| deepseek | wikitext | 512 | 4.547e+02 | 2.44e-04 | PASS | 1.80e-04 | 3.91e-07 | - | 0 | 1.55e-04 | clear | PASS |
+| deepseek | zipf | 1 | 4.794e+00 | 2.62e-06 | PASS | 2.58e-06 | 1.18e-06 | - | 0 | - | clear | PASS |
+| deepseek | zipf | 8 | 7.640e+00 | 4.29e-06 | PASS | 4.61e-06 | 1.19e-06 | - | 0 | - | clear | PASS |
+| deepseek | zipf | 32 | 2.147e+01 | 1.05e-05 | PASS | 1.06e-05 | 1.13e-06 | - | 0 | - | clear | PASS |
+| deepseek | zipf | 128 | 2.113e+01 | 8.58e-06 | PASS | 1.07e-05 | 1.19e-06 | - | 0 | - | clear | PASS |
+| deepseek | zipf | 512 | 2.926e+01 | 9.06e-06 | PASS | 3.62e-05 | 1.24e-06 | - | 0 | - | clear | PASS |
+| deepseek | uniform | 1 | 2.952e+00 | 1.68e-06 | PASS | 1.65e-06 | 1.18e-06 | - | 0 | - | clear | PASS |
+| deepseek | uniform | 8 | 6.932e+00 | 1.61e-06 | PASS | 3.20e-06 | 1.05e-06 | - | 0 | - | clear | PASS |
+| deepseek | uniform | 32 | 1.930e+01 | 3.34e-06 | PASS | 4.76e-06 | 9.41e-07 | - | 0 | - | clear | PASS |
+| deepseek | uniform | 128 | 1.817e+01 | 3.62e-06 | PASS | 1.02e-05 | 1.06e-06 | - | 0 | - | clear | PASS |
+| deepseek | uniform | 512 | 2.944e+01 | 5.01e-06 | PASS | 3.44e-05 | 1.23e-06 | - | 0 | - | clear | PASS |
+
+CP vs Loop check: **30/30 PASS** (max abs diff < 0.001).
+
+## 3. End-to-end latency, eager (ms, CUDA-event total of the eight stages)
+
+Speedup = baseline / CP.
+
+| model | routing | N | max M_p | empty | CP | Static-Pad | Dyn-Pad | Loop (no-sync) | vs Static-Pad | vs Dyn-Pad | vs Loop |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| qwen | wikitext | 1 | 1 | 56 | 2.480 | 6.008 | 6.077 | 7.163 | 2.42x | 2.45x | 2.89x |
+| qwen | wikitext | 8 | 4 | 39 | 3.689 | 7.501 | 6.111 | 7.632 | 2.03x | 1.66x | 2.07x |
+| qwen | wikitext | 32 | 7 | 12 | 6.292 | 6.407 | 7.657 | 7.967 | 1.02x | 1.22x | 1.27x |
+| qwen | wikitext | 128 | 19 | 0 | 8.921 | 14.975 | 6.938 | 17.024 | 1.68x | 0.78x | 1.91x |
+| qwen | wikitext | 512 | 58 | 0 | 13.467 | 56.324 | 11.682 | 57.604 | 4.18x | 0.87x | 4.28x |
+| qwen | zipf | 1 | 1 | 56 | 2.386 | 5.962 | 6.023 | 7.238 | 2.50x | 2.52x | 3.03x |
+| qwen | zipf | 8 | 7 | 47 | 3.056 | 7.555 | 7.628 | 8.082 | 2.47x | 2.50x | 2.64x |
+| qwen | zipf | 32 | 30 | 42 | 4.393 | 6.426 | 6.496 | 8.156 | 1.46x | 1.48x | 1.86x |
+| qwen | zipf | 128 | 119 | 29 | 7.248 | 15.086 | 14.974 | 17.163 | 2.08x | 2.07x | 2.37x |
+| qwen | zipf | 512 | 470 | 18 | 13.638 | 56.685 | 56.031 | 58.050 | 4.16x | 4.11x | 4.26x |
+| qwen | uniform | 1 | 1 | 56 | 2.159 | 5.894 | 5.986 | 6.856 | 2.73x | 2.77x | 3.18x |
+| qwen | uniform | 8 | 3 | 36 | 3.877 | 7.477 | 6.053 | 7.580 | 1.93x | 1.56x | 1.96x |
+| qwen | uniform | 32 | 6 | 8 | 6.552 | 6.385 | 7.586 | 7.887 | 0.97x | 1.16x | 1.20x |
+| qwen | uniform | 128 | 15 | 0 | 8.496 | 15.078 | 16.605 | 17.225 | 1.77x | 1.95x | 2.03x |
+| qwen | uniform | 512 | 46 | 0 | 13.434 | 56.952 | 11.544 | 58.436 | 4.24x | 0.86x | 4.35x |
+| deepseek | wikitext | 1 | 1 | 58 | 1.974 | 6.036 | 6.115 | 7.296 | 3.06x | 3.10x | 3.70x |
+| deepseek | wikitext | 8 | 4 | 36 | 4.078 | 7.790 | 6.210 | 8.167 | 1.91x | 1.52x | 2.00x |
+| deepseek | wikitext | 32 | 9 | 12 | 6.471 | 6.599 | 8.235 | 8.358 | 1.02x | 1.27x | 1.29x |
+| deepseek | wikitext | 128 | 27 | 0 | 8.974 | 15.483 | 6.970 | 17.621 | 1.73x | 0.78x | 1.96x |
+| deepseek | wikitext | 512 | 92 | 0 | 14.223 | 58.714 | 16.913 | 59.975 | 4.13x | 1.19x | 4.22x |
+| deepseek | zipf | 1 | 1 | 58 | 2.067 | 6.070 | 6.135 | 7.640 | 2.94x | 2.97x | 3.70x |
+| deepseek | zipf | 8 | 8 | 47 | 3.160 | 7.792 | 7.917 | 8.484 | 2.47x | 2.51x | 2.68x |
+| deepseek | zipf | 32 | 31 | 37 | 5.095 | 6.596 | 6.675 | 8.416 | 1.29x | 1.31x | 1.65x |
+| deepseek | zipf | 128 | 125 | 22 | 7.586 | 15.554 | 15.536 | 17.788 | 2.05x | 2.05x | 2.35x |
+| deepseek | zipf | 512 | 496 | 7 | 14.854 | 59.029 | 58.820 | 60.416 | 3.97x | 3.96x | 4.07x |
+| deepseek | uniform | 1 | 1 | 58 | 2.044 | 6.049 | 6.135 | 7.575 | 2.96x | 3.00x | 3.71x |
+| deepseek | uniform | 8 | 3 | 32 | 4.488 | 7.850 | 6.260 | 8.504 | 1.75x | 1.39x | 1.89x |
+| deepseek | uniform | 32 | 7 | 5 | 7.010 | 6.586 | 7.916 | 8.244 | 0.94x | 1.13x | 1.18x |
+| deepseek | uniform | 128 | 22 | 0 | 8.970 | 15.678 | 6.912 | 17.930 | 1.75x | 0.77x | 2.00x |
+| deepseek | uniform | 512 | 65 | 0 | 13.552 | 59.194 | 16.654 | 60.544 | 4.37x | 1.23x | 4.47x |
+
+## 4. Stage breakdown, eager (ms, medians)
+
+S2 includes the guard for CP. S3-S5 = gate_proj + up_proj + SwiGLU act + down_proj. S7 = shared expert (+ sigmoid gate for qwen), the same code in every implementation.
+
+| model | routing | N | impl | S1 router | S2 dispatch+guard | S3a gate | S3b up | S4 act | S5 down | S3-S5 | S6 combine | S7 shared | total |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| qwen | wikitext | 1 | CP | 0.164 | 1.297 | 0.233 | 0.109 | 0.009 | 0.166 | 0.517 | 0.003 | 0.439 | 2.480 |
+| qwen | wikitext | 1 | Static-Pad | 0.355 | 0.744 | 1.554 | 1.481 | 0.008 | 1.485 | 4.528 | 0.012 | 0.345 | 6.008 |
+| qwen | wikitext | 1 | Dyn-Pad | 0.350 | 0.830 | 1.557 | 1.481 | 0.008 | 1.484 | 4.529 | 0.012 | 0.345 | 6.077 |
+| qwen | wikitext | 1 | Loop (no-sync) | 0.185 | 0.116 | 1.667 | 1.612 | 0.576 | 1.738 | 5.593 | 0.773 | 0.446 | 7.163 |
+| qwen | wikitext | 8 | CP | 0.264 | 1.316 | 0.674 | 0.537 | 0.007 | 0.539 | 1.757 | 0.004 | 0.342 | 3.689 |
+| qwen | wikitext | 8 | Static-Pad | 0.341 | 0.728 | 1.972 | 1.816 | 0.025 | 2.282 | 6.095 | 0.011 | 0.343 | 7.501 |
+| qwen | wikitext | 8 | Dyn-Pad | 0.350 | 0.821 | 1.573 | 1.499 | 0.013 | 1.502 | 4.586 | 0.011 | 0.343 | 6.111 |
+| qwen | wikitext | 8 | Loop (no-sync) | 0.186 | 0.114 | 2.066 | 2.009 | 0.203 | 1.988 | 6.266 | 0.624 | 0.413 | 7.632 |
+| qwen | wikitext | 32 | CP | 0.341 | 1.699 | 1.368 | 1.235 | 0.010 | 1.258 | 3.871 | 0.005 | 0.356 | 6.292 |
+| qwen | wikitext | 32 | Static-Pad | 0.359 | 0.734 | 1.649 | 1.581 | 0.127 | 1.583 | 4.939 | 0.018 | 0.359 | 6.407 |
+| qwen | wikitext | 32 | Dyn-Pad | 0.362 | 0.838 | 1.961 | 1.826 | 0.021 | 2.251 | 6.060 | 0.018 | 0.360 | 7.657 |
+| qwen | wikitext | 32 | Loop (no-sync) | 0.192 | 0.115 | 2.303 | 2.247 | 0.246 | 2.230 | 7.026 | 0.156 | 0.408 | 7.967 |
+| qwen | wikitext | 128 | CP | 0.353 | 1.974 | 1.947 | 1.799 | 0.035 | 1.842 | 5.623 | 0.012 | 0.922 | 8.921 |
+| qwen | wikitext | 128 | Static-Pad | 0.348 | 0.762 | 4.171 | 4.127 | 0.505 | 4.047 | 12.850 | 0.071 | 0.926 | 14.975 |
+| qwen | wikitext | 128 | Dyn-Pad | 0.337 | 0.820 | 1.618 | 1.548 | 0.075 | 1.551 | 4.791 | 0.070 | 0.924 | 6.938 |
+| qwen | wikitext | 128 | Loop (no-sync) | 0.368 | 0.148 | 4.980 | 4.914 | 0.473 | 4.933 | 15.299 | 0.282 | 0.943 | 17.024 |
+| qwen | wikitext | 512 | CP | 0.371 | 2.034 | 2.572 | 2.423 | 0.188 | 2.548 | 7.731 | 0.050 | 3.284 | 13.467 |
+| qwen | wikitext | 512 | Static-Pad | 0.368 | 1.292 | 16.447 | 16.446 | 2.017 | 16.145 | 51.056 | 0.277 | 3.314 | 56.324 |
+| qwen | wikitext | 512 | Dyn-Pad | 0.363 | 0.900 | 2.250 | 2.215 | 0.227 | 2.109 | 6.801 | 0.277 | 3.336 | 11.682 |
+| qwen | wikitext | 512 | Loop (no-sync) | 0.368 | 0.150 | 16.863 | 16.693 | 1.798 | 16.496 | 51.849 | 1.864 | 3.355 | 57.604 |
+| qwen | zipf | 1 | CP | 0.178 | 1.263 | 0.236 | 0.109 | 0.008 | 0.164 | 0.516 | 0.003 | 0.431 | 2.386 |
+| qwen | zipf | 1 | Static-Pad | 0.336 | 0.730 | 1.558 | 1.481 | 0.008 | 1.485 | 4.531 | 0.012 | 0.345 | 5.962 |
+| qwen | zipf | 1 | Dyn-Pad | 0.337 | 0.793 | 1.559 | 1.481 | 0.008 | 1.484 | 4.532 | 0.012 | 0.344 | 6.023 |
+| qwen | zipf | 1 | Loop (no-sync) | 0.212 | 0.119 | 1.677 | 1.612 | 0.617 | 1.732 | 5.638 | 0.775 | 0.438 | 7.238 |
+| qwen | zipf | 8 | CP | 0.226 | 1.334 | 0.466 | 0.332 | 0.007 | 0.344 | 1.149 | 0.004 | 0.342 | 3.056 |
+| qwen | zipf | 8 | Static-Pad | 0.344 | 0.769 | 1.984 | 1.818 | 0.025 | 2.218 | 6.045 | 0.011 | 0.344 | 7.555 |
+| qwen | zipf | 8 | Dyn-Pad | 0.351 | 0.835 | 1.984 | 1.823 | 0.021 | 2.215 | 6.043 | 0.011 | 0.344 | 7.628 |
+| qwen | zipf | 8 | Loop (no-sync) | 0.215 | 0.117 | 2.080 | 2.013 | 0.268 | 2.099 | 6.460 | 0.801 | 0.423 | 8.082 |
+| qwen | zipf | 32 | CP | 0.284 | 1.672 | 0.795 | 0.662 | 0.011 | 0.625 | 2.092 | 0.005 | 0.356 | 4.393 |
+| qwen | zipf | 32 | Static-Pad | 0.340 | 0.760 | 1.659 | 1.581 | 0.126 | 1.585 | 4.951 | 0.019 | 0.360 | 6.426 |
+| qwen | zipf | 32 | Dyn-Pad | 0.355 | 0.841 | 1.653 | 1.577 | 0.119 | 1.578 | 4.925 | 0.018 | 0.360 | 6.496 |
+| qwen | zipf | 32 | Loop (no-sync) | 0.221 | 0.117 | 2.323 | 2.251 | 0.248 | 2.234 | 7.056 | 0.251 | 0.429 | 8.156 |
+| qwen | zipf | 128 | CP | 0.357 | 2.055 | 1.445 | 1.305 | 0.037 | 1.098 | 3.884 | 0.012 | 0.928 | 7.248 |
+| qwen | zipf | 128 | Static-Pad | 0.363 | 0.781 | 4.215 | 4.142 | 0.504 | 4.072 | 12.934 | 0.072 | 0.932 | 15.086 |
+| qwen | zipf | 128 | Dyn-Pad | 0.348 | 0.846 | 4.179 | 4.107 | 0.469 | 4.041 | 12.796 | 0.072 | 0.930 | 14.974 |
+| qwen | zipf | 128 | Loop (no-sync) | 0.373 | 0.151 | 5.044 | 4.945 | 0.483 | 4.968 | 15.441 | 0.284 | 0.949 | 17.163 |
+| qwen | zipf | 512 | CP | 0.346 | 1.981 | 2.758 | 2.617 | 0.188 | 2.421 | 7.985 | 0.051 | 3.287 | 13.638 |
+| qwen | zipf | 512 | Static-Pad | 0.345 | 1.277 | 16.564 | 16.560 | 2.017 | 16.255 | 51.396 | 0.279 | 3.337 | 56.685 |
+| qwen | zipf | 512 | Dyn-Pad | 0.354 | 1.319 | 16.375 | 16.378 | 1.851 | 16.105 | 50.709 | 0.279 | 3.337 | 56.031 |
+| qwen | zipf | 512 | Loop (no-sync) | 0.350 | 0.147 | 16.990 | 16.890 | 1.795 | 16.605 | 52.280 | 1.866 | 3.377 | 58.050 |
+| qwen | uniform | 1 | CP | 0.153 | 1.119 | 0.211 | 0.109 | 0.006 | 0.139 | 0.466 | 0.003 | 0.408 | 2.159 |
+| qwen | uniform | 1 | Static-Pad | 0.326 | 0.680 | 1.548 | 1.481 | 0.008 | 1.484 | 4.521 | 0.012 | 0.345 | 5.894 |
+| qwen | uniform | 1 | Dyn-Pad | 0.334 | 0.771 | 1.552 | 1.481 | 0.008 | 1.485 | 4.525 | 0.012 | 0.345 | 5.986 |
+| qwen | uniform | 1 | Loop (no-sync) | 0.193 | 0.114 | 1.669 | 1.613 | 0.445 | 1.703 | 5.430 | 0.672 | 0.420 | 6.856 |
+| qwen | uniform | 8 | CP | 0.254 | 1.309 | 0.740 | 0.606 | 0.007 | 0.614 | 1.967 | 0.004 | 0.343 | 3.877 |
+| qwen | uniform | 8 | Static-Pad | 0.338 | 0.713 | 1.966 | 1.824 | 0.025 | 2.255 | 6.070 | 0.011 | 0.344 | 7.477 |
+| qwen | uniform | 8 | Dyn-Pad | 0.341 | 0.780 | 1.566 | 1.495 | 0.010 | 1.501 | 4.572 | 0.011 | 0.344 | 6.053 |
+| qwen | uniform | 8 | Loop (no-sync) | 0.202 | 0.106 | 2.071 | 2.015 | 0.205 | 1.993 | 6.283 | 0.588 | 0.401 | 7.580 |
+| qwen | uniform | 32 | CP | 0.352 | 1.663 | 1.468 | 1.332 | 0.010 | 1.358 | 4.168 | 0.005 | 0.357 | 6.552 |
+| qwen | uniform | 32 | Static-Pad | 0.339 | 0.723 | 1.650 | 1.582 | 0.126 | 1.583 | 4.942 | 0.019 | 0.360 | 6.385 |
+| qwen | uniform | 32 | Dyn-Pad | 0.347 | 0.805 | 2.075 | 1.904 | 0.019 | 2.014 | 6.011 | 0.019 | 0.360 | 7.586 |
+| qwen | uniform | 32 | Loop (no-sync) | 0.208 | 0.110 | 2.314 | 2.257 | 0.249 | 2.237 | 7.058 | 0.156 | 0.356 | 7.887 |
+| qwen | uniform | 128 | CP | 0.357 | 1.968 | 1.796 | 1.649 | 0.036 | 1.747 | 5.228 | 0.013 | 0.928 | 8.496 |
+| qwen | uniform | 128 | Static-Pad | 0.361 | 0.768 | 4.202 | 4.158 | 0.504 | 4.090 | 12.955 | 0.071 | 0.933 | 15.078 |
+| qwen | uniform | 128 | Dyn-Pad | 0.353 | 0.821 | 4.631 | 4.589 | 0.059 | 5.162 | 14.441 | 0.070 | 0.929 | 16.605 |
+| qwen | uniform | 128 | Loop (no-sync) | 0.360 | 0.151 | 5.054 | 4.958 | 0.484 | 4.984 | 15.480 | 0.284 | 0.951 | 17.225 |
+| qwen | uniform | 512 | CP | 0.349 | 1.956 | 2.612 | 2.415 | 0.188 | 2.539 | 7.753 | 0.050 | 3.328 | 13.434 |
+| qwen | uniform | 512 | Static-Pad | 0.352 | 1.282 | 16.664 | 16.660 | 2.016 | 16.366 | 51.706 | 0.277 | 3.360 | 56.952 |
+| qwen | uniform | 512 | Dyn-Pad | 0.354 | 0.864 | 2.204 | 2.184 | 0.180 | 2.093 | 6.661 | 0.276 | 3.383 | 11.544 |
+| qwen | uniform | 512 | Loop (no-sync) | 0.355 | 0.151 | 17.134 | 16.960 | 1.798 | 16.759 | 52.651 | 1.865 | 3.408 | 58.436 |
+| deepseek | wikitext | 1 | CP | 0.135 | 1.075 | 0.256 | 0.161 | 0.006 | 0.155 | 0.579 | 0.003 | 0.181 | 1.974 |
+| deepseek | wikitext | 1 | Static-Pad | 0.323 | 0.705 | 1.642 | 1.583 | 0.008 | 1.581 | 4.813 | 0.014 | 0.181 | 6.036 |
+| deepseek | wikitext | 1 | Dyn-Pad | 0.324 | 0.774 | 1.644 | 1.582 | 0.008 | 1.581 | 4.815 | 0.014 | 0.181 | 6.115 |
+| deepseek | wikitext | 1 | Loop (no-sync) | 0.177 | 0.106 | 1.764 | 1.718 | 0.655 | 1.830 | 5.967 | 0.779 | 0.241 | 7.296 |
+| deepseek | wikitext | 8 | CP | 0.258 | 1.324 | 0.862 | 0.717 | 0.008 | 0.720 | 2.307 | 0.004 | 0.188 | 4.078 |
+| deepseek | wikitext | 8 | Static-Pad | 0.338 | 0.726 | 2.093 | 1.974 | 0.027 | 2.424 | 6.518 | 0.012 | 0.190 | 7.790 |
+| deepseek | wikitext | 8 | Dyn-Pad | 0.340 | 0.792 | 1.664 | 1.599 | 0.014 | 1.607 | 4.885 | 0.012 | 0.190 | 6.210 |
+| deepseek | wikitext | 8 | Loop (no-sync) | 0.194 | 0.111 | 2.197 | 2.144 | 0.294 | 2.211 | 6.847 | 0.754 | 0.252 | 8.167 |
+| deepseek | wikitext | 32 | CP | 0.344 | 1.691 | 1.489 | 1.347 | 0.012 | 1.389 | 4.238 | 0.006 | 0.191 | 6.471 |
+| deepseek | wikitext | 32 | Static-Pad | 0.349 | 0.748 | 1.752 | 1.690 | 0.134 | 1.705 | 5.282 | 0.025 | 0.195 | 6.599 |
+| deepseek | wikitext | 32 | Dyn-Pad | 0.346 | 0.821 | 2.176 | 2.057 | 0.035 | 2.561 | 6.828 | 0.025 | 0.195 | 8.235 |
+| deepseek | wikitext | 32 | Loop (no-sync) | 0.186 | 0.110 | 2.452 | 2.401 | 0.264 | 2.381 | 7.498 | 0.291 | 0.270 | 8.358 |
+| deepseek | wikitext | 128 | CP | 0.355 | 2.021 | 2.079 | 1.939 | 0.071 | 2.039 | 6.128 | 0.018 | 0.455 | 8.974 |
+| deepseek | wikitext | 128 | Static-Pad | 0.355 | 0.803 | 4.452 | 4.438 | 0.537 | 4.354 | 13.780 | 0.101 | 0.460 | 15.483 |
+| deepseek | wikitext | 128 | Dyn-Pad | 0.356 | 0.828 | 1.743 | 1.676 | 0.113 | 1.694 | 5.225 | 0.100 | 0.457 | 6.970 |
+| deepseek | wikitext | 128 | Loop (no-sync) | 0.352 | 0.148 | 5.317 | 5.243 | 0.514 | 5.267 | 16.340 | 0.301 | 0.469 | 17.621 |
+| deepseek | wikitext | 512 | CP | 0.342 | 2.037 | 3.315 | 3.117 | 0.284 | 3.328 | 10.044 | 0.071 | 1.725 | 14.223 |
+| deepseek | wikitext | 512 | Static-Pad | 0.342 | 1.403 | 17.662 | 17.656 | 2.153 | 17.330 | 54.802 | 0.401 | 1.752 | 58.714 |
+| deepseek | wikitext | 512 | Dyn-Pad | 0.342 | 0.990 | 4.373 | 4.371 | 0.385 | 4.303 | 13.432 | 0.401 | 1.763 | 16.913 |
+| deepseek | wikitext | 512 | Loop (no-sync) | 0.354 | 0.145 | 18.085 | 17.951 | 1.919 | 17.746 | 55.701 | 1.990 | 1.778 | 59.975 |
+| deepseek | zipf | 1 | CP | 0.153 | 1.137 | 0.265 | 0.161 | 0.007 | 0.155 | 0.587 | 0.003 | 0.181 | 2.067 |
+| deepseek | zipf | 1 | Static-Pad | 0.331 | 0.710 | 1.652 | 1.583 | 0.008 | 1.581 | 4.823 | 0.014 | 0.181 | 6.070 |
+| deepseek | zipf | 1 | Dyn-Pad | 0.332 | 0.788 | 1.653 | 1.583 | 0.008 | 1.581 | 4.824 | 0.014 | 0.182 | 6.135 |
+| deepseek | zipf | 1 | Loop (no-sync) | 0.201 | 0.111 | 1.774 | 1.720 | 0.831 | 1.841 | 6.166 | 0.897 | 0.248 | 7.640 |
+| deepseek | zipf | 8 | CP | 0.209 | 1.283 | 0.577 | 0.449 | 0.008 | 0.449 | 1.483 | 0.004 | 0.188 | 3.160 |
+| deepseek | zipf | 8 | Static-Pad | 0.338 | 0.730 | 2.098 | 1.990 | 0.027 | 2.418 | 6.533 | 0.012 | 0.190 | 7.792 |
+| deepseek | zipf | 8 | Dyn-Pad | 0.338 | 0.811 | 2.103 | 1.971 | 0.027 | 2.417 | 6.518 | 0.012 | 0.190 | 7.917 |
+| deepseek | zipf | 8 | Loop (no-sync) | 0.214 | 0.110 | 2.210 | 2.151 | 0.440 | 2.222 | 7.024 | 0.874 | 0.261 | 8.484 |
+| deepseek | zipf | 32 | CP | 0.309 | 1.715 | 1.078 | 0.925 | 0.013 | 0.855 | 2.871 | 0.006 | 0.192 | 5.095 |
+| deepseek | zipf | 32 | Static-Pad | 0.341 | 0.743 | 1.763 | 1.690 | 0.134 | 1.705 | 5.292 | 0.025 | 0.195 | 6.596 |
+| deepseek | zipf | 32 | Dyn-Pad | 0.350 | 0.817 | 1.761 | 1.687 | 0.130 | 1.707 | 5.286 | 0.025 | 0.195 | 6.675 |
+| deepseek | zipf | 32 | Loop (no-sync) | 0.213 | 0.112 | 2.465 | 2.409 | 0.265 | 2.386 | 7.524 | 0.297 | 0.275 | 8.416 |
+| deepseek | zipf | 128 | CP | 0.353 | 2.012 | 1.649 | 1.499 | 0.073 | 1.510 | 4.730 | 0.019 | 0.459 | 7.586 |
+| deepseek | zipf | 128 | Static-Pad | 0.360 | 0.803 | 4.469 | 4.446 | 0.537 | 4.373 | 13.825 | 0.100 | 0.462 | 15.554 |
+| deepseek | zipf | 128 | Dyn-Pad | 0.352 | 0.864 | 4.452 | 4.418 | 0.524 | 4.357 | 13.751 | 0.100 | 0.462 | 15.536 |
+| deepseek | zipf | 128 | Loop (no-sync) | 0.362 | 0.147 | 5.387 | 5.297 | 0.516 | 5.317 | 16.517 | 0.302 | 0.473 | 17.788 |
+| deepseek | zipf | 512 | CP | 0.351 | 2.045 | 3.530 | 3.387 | 0.285 | 3.441 | 10.644 | 0.071 | 1.730 | 14.854 |
+| deepseek | zipf | 512 | Static-Pad | 0.349 | 1.405 | 17.765 | 17.688 | 2.152 | 17.490 | 55.095 | 0.405 | 1.766 | 59.029 |
+| deepseek | zipf | 512 | Dyn-Pad | 0.344 | 1.467 | 17.710 | 17.629 | 2.084 | 17.404 | 54.828 | 0.404 | 1.765 | 58.820 |
+| deepseek | zipf | 512 | Loop (no-sync) | 0.349 | 0.146 | 18.196 | 18.065 | 1.916 | 17.866 | 56.042 | 1.989 | 1.789 | 60.416 |
+| deepseek | uniform | 1 | CP | 0.154 | 1.123 | 0.260 | 0.161 | 0.007 | 0.155 | 0.583 | 0.003 | 0.181 | 2.044 |
+| deepseek | uniform | 1 | Static-Pad | 0.323 | 0.705 | 1.650 | 1.583 | 0.008 | 1.581 | 4.822 | 0.014 | 0.182 | 6.049 |
+| deepseek | uniform | 1 | Dyn-Pad | 0.328 | 0.792 | 1.654 | 1.583 | 0.008 | 1.581 | 4.825 | 0.014 | 0.182 | 6.135 |
+| deepseek | uniform | 1 | Loop (no-sync) | 0.205 | 0.111 | 1.775 | 1.720 | 0.798 | 1.840 | 6.134 | 0.863 | 0.249 | 7.575 |
+| deepseek | uniform | 8 | CP | 0.301 | 1.405 | 0.949 | 0.815 | 0.008 | 0.821 | 2.593 | 0.004 | 0.188 | 4.488 |
+| deepseek | uniform | 8 | Static-Pad | 0.346 | 0.746 | 2.115 | 1.976 | 0.027 | 2.442 | 6.560 | 0.012 | 0.190 | 7.850 |
+| deepseek | uniform | 8 | Dyn-Pad | 0.350 | 0.822 | 1.673 | 1.597 | 0.011 | 1.606 | 4.887 | 0.012 | 0.190 | 6.260 |
+| deepseek | uniform | 8 | Loop (no-sync) | 0.222 | 0.115 | 2.216 | 2.152 | 0.447 | 2.226 | 7.040 | 0.876 | 0.263 | 8.504 |
+| deepseek | uniform | 32 | CP | 0.341 | 1.695 | 1.667 | 1.526 | 0.012 | 1.564 | 4.769 | 0.007 | 0.191 | 7.010 |
+| deepseek | uniform | 32 | Static-Pad | 0.342 | 0.735 | 1.762 | 1.691 | 0.134 | 1.706 | 5.293 | 0.025 | 0.195 | 6.586 |
+| deepseek | uniform | 32 | Dyn-Pad | 0.342 | 0.806 | 2.085 | 1.985 | 0.023 | 2.454 | 6.547 | 0.024 | 0.195 | 7.916 |
+| deepseek | uniform | 32 | Loop (no-sync) | 0.206 | 0.109 | 2.464 | 2.409 | 0.264 | 2.386 | 7.523 | 0.167 | 0.234 | 8.244 |
+| deepseek | uniform | 128 | CP | 0.359 | 2.039 | 2.058 | 1.911 | 0.071 | 2.057 | 6.096 | 0.018 | 0.459 | 8.970 |
+| deepseek | uniform | 128 | Static-Pad | 0.358 | 0.804 | 4.519 | 4.498 | 0.537 | 4.408 | 13.961 | 0.101 | 0.466 | 15.678 |
+| deepseek | uniform | 128 | Dyn-Pad | 0.351 | 0.826 | 1.736 | 1.663 | 0.092 | 1.681 | 5.172 | 0.100 | 0.462 | 6.912 |
+| deepseek | uniform | 128 | Loop (no-sync) | 0.356 | 0.147 | 5.433 | 5.339 | 0.518 | 5.360 | 16.651 | 0.304 | 0.477 | 17.930 |
+| deepseek | uniform | 512 | CP | 0.343 | 2.018 | 3.032 | 2.833 | 0.282 | 3.249 | 9.396 | 0.071 | 1.734 | 13.552 |
+| deepseek | uniform | 512 | Static-Pad | 0.344 | 1.396 | 17.846 | 17.715 | 2.152 | 17.563 | 55.277 | 0.401 | 1.776 | 59.194 |
+| deepseek | uniform | 512 | Dyn-Pad | 0.344 | 0.963 | 4.313 | 4.312 | 0.272 | 4.271 | 13.168 | 0.401 | 1.777 | 16.654 |
+| deepseek | uniform | 512 | Loop (no-sync) | 0.344 | 0.147 | 18.280 | 18.172 | 1.918 | 17.884 | 56.255 | 1.990 | 1.801 | 60.544 |
+
+## 5. Shared expert (+ gate) latency
+
+in-layer = stage S7 of CP; isolated = the shared expert alone between two CUDA events; guard = CP's deferred guard alone.
+
+| model | routing | N | S7 in-layer (ms) | isolated (ms) | share of CP total | CP guard (us) |
+|---|---|---|---|---|---|---|
+| qwen | wikitext | 1 | 0.439 | 0.367 | 17.7% | 301.3 |
+| qwen | wikitext | 8 | 0.342 | 0.364 | 9.3% | 280.9 |
+| qwen | wikitext | 32 | 0.356 | 0.378 | 5.7% | 319.6 |
+| qwen | wikitext | 128 | 0.922 | 0.988 | 10.3% | 337.2 |
+| qwen | wikitext | 512 | 3.284 | 3.546 | 24.4% | 338.0 |
+| qwen | zipf | 1 | 0.431 | 0.367 | 18.1% | 328.2 |
+| qwen | zipf | 8 | 0.342 | 0.364 | 11.2% | 299.4 |
+| qwen | zipf | 32 | 0.356 | 0.379 | 8.1% | 340.8 |
+| qwen | zipf | 128 | 0.928 | 1.000 | 12.8% | 352.5 |
+| qwen | zipf | 512 | 3.287 | 3.570 | 24.1% | 306.3 |
+| qwen | uniform | 1 | 0.408 | 0.365 | 18.9% | 257.8 |
+| qwen | uniform | 8 | 0.343 | 0.363 | 8.8% | 254.9 |
+| qwen | uniform | 32 | 0.357 | 0.378 | 5.4% | 284.8 |
+| qwen | uniform | 128 | 0.928 | 0.987 | 10.9% | 301.2 |
+| qwen | uniform | 512 | 3.328 | 3.601 | 24.8% | 333.6 |
+| deepseek | wikitext | 1 | 0.181 | 0.198 | 9.2% | 248.3 |
+| deepseek | wikitext | 8 | 0.188 | 0.208 | 4.6% | 247.5 |
+| deepseek | wikitext | 32 | 0.191 | 0.215 | 3.0% | 267.6 |
+| deepseek | wikitext | 128 | 0.455 | 0.480 | 5.1% | 311.2 |
+| deepseek | wikitext | 512 | 1.725 | 1.849 | 12.1% | 322.6 |
+| deepseek | zipf | 1 | 0.181 | 0.200 | 8.8% | 266.3 |
+| deepseek | zipf | 8 | 0.188 | 0.209 | 6.0% | 269.7 |
+| deepseek | zipf | 32 | 0.192 | 0.215 | 3.8% | 298.7 |
+| deepseek | zipf | 128 | 0.459 | 0.483 | 6.1% | 303.2 |
+| deepseek | zipf | 512 | 1.730 | 1.871 | 11.6% | 320.4 |
+| deepseek | uniform | 1 | 0.181 | 0.200 | 8.9% | 270.4 |
+| deepseek | uniform | 8 | 0.188 | 0.209 | 4.2% | 264.2 |
+| deepseek | uniform | 32 | 0.191 | 0.215 | 2.7% | 295.2 |
+| deepseek | uniform | 128 | 0.459 | 0.483 | 5.1% | 313.9 |
+| deepseek | uniform | 512 | 1.734 | 1.871 | 12.8% | 319.2 |
+
+## 6. CUDA-graph replay (ms, CUDA events around replay)
+
+| model | routing | N | CP | Static-Pad | Dyn-Pad (oracle capacity) | Loop (no-sync) | vs Static-Pad | vs Dyn-Pad | vs Loop | CP eager / graph |
+|---|---|---|---|---|---|---|---|---|---|---|
+
+SUMMARY: CP vs Loop(no-sync) check 30/30 PASS (max abs diff < 0.001); float64 reference 120/120 runs PASS; guard flags set: 0
+wrote results/block_m_ablation/run1/table6_policyA.csv, .md; kernels in results/block_m_ablation/run1/table6_policyA_generated
+# finished 2026-11-29 15:13:24 +0800, elapsed 368.5 s

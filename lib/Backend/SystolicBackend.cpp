@@ -7,11 +7,14 @@
 // project's own gate, which runs again there.
 //
 // What is refused here is what that gate refuses of a record by itself
-// (GemmOpt/NestRecordGate.h, checkRecordAtNest): a status other than VERIFIED, a refusal
-// in the record, a scope, a domain that is no box, a guard. One case that gate takes is
-// not taken here: a record that is VERIFIED_NOT_MAPPED only for views without a closed
-// form (its tables). It is refused, which is the safe side; the other project can still
-// be run on such a record directly.
+// (GemmOpt/NestRecordGate.h, checkRecordAtNest with unmappedViews): a status other than
+// VERIFIED, a refusal in the record, a scope, a domain that is no box, a guard. As that
+// gate does, a record that is VERIFIED_NOT_MAPPED is taken when its every refusal says
+// only that a view has no affine closed form (isUnmappedViewRefusal): the other project
+// then reads those views off the nest by tables of its addresses, within its own budget of
+// iterations, and the hand-off says so. The other project's gate takes further records by
+// way of experiment (a pointwise family, outputs that may share a cell, a gathered
+// output); those are refused here.
 //
 //===----------------------------------------------------------------------===//
 #include "GemmOpt/Backend/GemmBackend.h"
@@ -25,11 +28,14 @@ public:
 
   Refusals checkStatic(const GemmContract &contract) const override {
     Refusals out = commonStaticRefusals(contract);
-    if (contract.status == "VERIFIED_NOT_MAPPED")
-      out.push_back("the record is VERIFIED_NOT_MAPPED" +
-                    (contract.refusals.empty() ? std::string() : ": " + contract.refusals.front()));
-    else if (!contract.refusals.empty())
+    if (contract.status == "VERIFIED_NOT_MAPPED" && !contract.notMappedOnlyForViews) {
+      // The record's first refusal, as the gate prints it.
+      std::string first = contract.refusals.empty() ? std::string() : contract.refusals.front();
+      out.push_back("the record is VERIFIED_NOT_MAPPED, and not only for views without a closed form" +
+                    (first.empty() ? std::string() : ": " + first));
+    } else if (contract.status == "VERIFIED" && !contract.refusals.empty()) {
       out.push_back("the record has refusals: " + contract.refusals.front());
+    }
     if (!contract.scope.empty())
       out.push_back("the contract's claims hold for a range of arguments only, and this lowering is for every value");
     if (contract.distinctIsPremise && !contract.distinct.empty())
@@ -63,6 +69,10 @@ public:
     artifact = "handoff: " + contract.where() + ", binding sha256 " + contract.bindingSha256 + "\n" +
                "extents: M " + std::to_string((*contract.extents)[0]) + ", N " +
                std::to_string((*contract.extents)[1]) + ", K " + std::to_string((*contract.extents)[2]) + "\n" +
+               (contract.notMappedOnlyForViews
+                    ? "operands: tables of the nest's addresses (views without a closed form), within the "
+                      "lowering's record-table-budget\n"
+                    : "operands: the record's closed forms of the views\n") +
                "records: " + options.recordsPath + "\n" +
                "command: systolic-opt " + options.inputPath +
                " --systolic-declare-fpga-fleet --affine-matmul-to-systolic=\"nest-records=" + options.recordsPath +

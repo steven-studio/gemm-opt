@@ -35,6 +35,7 @@ RUN: %gemm-opt %S/Inputs/gemms.mlir --target=systolic --records=%t.json --functi
 SYSTOLIC: nest 0 of strict: target systolic: accepted
 SYSTOLIC-NEXT: handoff: nest 0 of strict, binding sha256 {{[0-9a-f]+$}}
 SYSTOLIC-NEXT: extents: M 16, N 8, K 12
+SYSTOLIC-NEXT: operands: the record's closed forms of the views
 SYSTOLIC-NEXT: records: {{.*}}.json
 SYSTOLIC-NEXT: command: systolic-opt {{.*}}gemms.mlir --systolic-declare-fpga-fleet --affine-matmul-to-systolic="nest-records={{.*}}.json record-driven=true"
 SYSTOLIC: // 1 accepted, 0 refused

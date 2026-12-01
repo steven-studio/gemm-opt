@@ -182,7 +182,18 @@ void targets() {
                                 triton = createBackend("triton");
   check(abstract->checkStatic(moe).empty() && abstract->checkStatic(box).empty(), "abstract takes both contracts");
   check(systolic->checkStatic(box).empty(), "systolic takes the dense box");
-  check(mentions(systolic->checkStatic(moe), "VERIFIED_NOT_MAPPED"), "systolic refuses the grouped nest");
+  check(mentions(systolic->checkStatic(moe), "not only for views without a closed form"),
+        "systolic refuses the grouped nest");
+  // A box that is not mapped only because a view has no closed form: taken, as the other
+  // project's gate takes it for its tables, and the hand-off says which way the operands go.
+  GemmContract tables = box;
+  tables.status = "VERIFIED_NOT_MAPPED";
+  tables.refusals = {"the view of A has no proposed closed form"};
+  tables.notMappedOnlyForViews = true;
+  check(systolic->checkStatic(tables).empty(), "systolic takes a box whose views have no closed form");
+  tables.notMappedOnlyForViews = false;
+  check(mentions(systolic->checkStatic(tables), "VERIFIED_NOT_MAPPED"),
+        "systolic refuses a box that is not mapped for another reason");
   check(triton->checkStatic(moe).empty(), "triton takes the grouped nest");
   check(mentions(triton->checkStatic(box), "group axis"), "triton refuses the dense box");
 
@@ -193,8 +204,13 @@ void targets() {
   options.recordsPath = "r.json";
   options.inputPath = "in.mlir";
   check(systolic->handoff(box, options, artifact).empty() &&
-            artifact.find("nest-records=r.json record-driven=true") != std::string::npos,
+            artifact.find("nest-records=r.json record-driven=true") != std::string::npos &&
+            artifact.find("operands: the record's closed forms") != std::string::npos,
         "systolic: the hand-off names the records file");
+  tables.notMappedOnlyForViews = true;
+  check(systolic->handoff(tables, options, artifact).empty() &&
+            artifact.find("operands: tables of the nest's addresses") != std::string::npos,
+        "systolic: the hand-off of a tables record says so");
 
   // What triton refuses of a contract.
   auto refuses = [&](const char *what, const char *text, void (*change)(GemmContract &)) {

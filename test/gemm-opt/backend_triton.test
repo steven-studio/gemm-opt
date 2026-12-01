@@ -73,5 +73,5 @@ ABSTRACT: parametric extent: M_p on role I (level 1), affine, uniform over group
 ABSTRACT: premise: argument 3 in [0, 128]
 ABSTRACT: epilogue: none
 RUN: %gemm-opt %{moe} --target=systolic | FileCheck %s --check-prefix=SYSTOLIC
-SYSTOLIC: nest 0 of moe_grouped: target systolic: refused: the record is VERIFIED_NOT_MAPPED
+SYSTOLIC: nest 0 of moe_grouped: target systolic: refused: the record is VERIFIED_NOT_MAPPED, and not only for views without a closed form
 SYSTOLIC: // 0 accepted, 1 refused

@@ -132,6 +132,10 @@ struct GemmContract {
   // What the record claims.
   std::string status;                // "VERIFIED" or "VERIFIED_NOT_MAPPED".
   std::vector<std::string> refusals; // The record's own: why the nest is not mapped.
+  /// The status is VERIFIED_NOT_MAPPED and every refusal says only that a view has no affine
+  /// closed form (GemmOpt/NestRecordGate.h, isUnmappedViewRefusal): the record a lowering by
+  /// tables of the nest's addresses reads.
+  bool notMappedOnlyForViews = false;
   bool orderedFoldVerified = false;
   bool computationSymbolicVerified = false;
   std::string holdsFor; // Theorem 13's: which runs the claim is about.

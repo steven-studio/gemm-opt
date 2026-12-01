@@ -1,0 +1,148 @@
+# bench_moe_real.py  started 2026-11-29 15:03:25 +0800
+# command: .venv-moe/bin/python results/block_m_ablation/ablation_block_m_policy.py --out results/block_m_ablation/smoke --models qwen --tokens 128 --rounds 2 --iters 5 --name table6_policyA --graph-tokens 0
+GPU NVIDIA GeForce RTX 2080 SUPER (7.6 GB), torch 2.12.0+cu130 (CUDA 13.0), triton 3.7.0, transformers 5.24.1, safetensors 0.8.0, python 3.13.9 (/home/steven-studio/work/gemm-opt-mlir/.venv-moe/bin/python)
+fp32 IEEE: torch.backends.cuda.matmul.allow_tf32 = False
+timing: 2 interleaved rounds x 5 iterations, medians; CUDA events; warmup 3
+
+== corpus Salesforce/wikitext wikitext-2-raw-v1/test-00000-of-00001.parquet
+   file /home/steven-studio/.cache/huggingface/hub/datasets--Salesforce--wikitext/snapshots/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1/test-00000-of-00001.parquet
+   732,610 bytes, sha256 5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91
+   4358 rows, 1,294,336 characters (rows joined with two newlines)
+
+====================================================================================================
+== model qwen: Qwen/Qwen1.5-MoE-A2.7B, block model.layers.0.mlp
+   file config.json: 919 bytes, sha256 d0b1cd8f35beccb75211c06940da3274ea986363792ab0ececb60d4ec03dd8c6
+        /home/steven-studio/.cache/huggingface/hub/models--Qwen--Qwen1.5-MoE-A2.7B/snapshots/1a758c50ecb6350748b9ce0a99d2352fd9fc11c9/config.json
+   file model-00001-of-00008.safetensors: 3,999,614,664 bytes, sha256 44f12f5b3d4e8eebeb55fa733e9dbbd7e119c9bf1502251638223e0dc2a926f0
+        /home/steven-studio/.cache/huggingface/hub/models--Qwen--Qwen1.5-MoE-A2.7B/snapshots/1a758c50ecb6350748b9ce0a99d2352fd9fc11c9/model-00001-of-00008.safetensors
+   file tokenizer.json: 7,028,015 bytes, sha256 f7c9b2dba4a296b1aa76c16a34b8225c0c118978400d4bb66bff0902d702f5b8
+        /home/steven-studio/.cache/huggingface/hub/models--Qwen--Qwen1.5-MoE-A2.7B/snapshots/1a758c50ecb6350748b9ce0a99d2352fd9fc11c9/tokenizer.json
+   config.json fields read: {"hidden_size": 2048, "num_experts_per_tok": 4, "moe_intermediate_size": 1408, "hidden_act": "silu", "norm_topk_prob": false, "num_experts": 60, "shared_expert_intermediate_size": 5632}
+   -> E = 60 routed experts, top-k = 4, d_model = 2048, d_ff = 1408; shared: 1 expert(s) as one SwiGLU MLP of width 5632 ('shared_expert'), shared gate: sigmoid(x @ shared_expert_gate); router: softmax over all 60, top-4, norm_topk_prob = False
+   tensors read from model-00001-of-00008.safetensors: 195 keys (578 in the shard), 1,763,450,880 bytes as stored
+     model.embed_tokens.weight                                  x1   BF16 [151936, 2048]
+     model.layers.0.input_layernorm.weight                      x1   BF16 [2048]
+     model.layers.0.mlp.experts.<e>.down_proj.weight            x60  BF16 [2048, 1408]
+     model.layers.0.mlp.experts.<e>.gate_proj.weight            x60  BF16 [1408, 2048]
+     model.layers.0.mlp.experts.<e>.up_proj.weight              x60  BF16 [1408, 2048]
+     model.layers.0.mlp.gate.weight                             x1   BF16 [60, 2048]
+     model.layers.0.mlp.shared_expert.down_proj.weight          x1   BF16 [2048, 5632]
+     model.layers.0.mlp.shared_expert.gate_proj.weight          x1   BF16 [5632, 2048]
+     model.layers.0.mlp.shared_expert.up_proj.weight            x1   BF16 [5632, 2048]
+     model.layers.0.mlp.shared_expert_gate.weight               x1   BF16 [1, 2048]
+     model.layers.0.post_attention_layernorm.weight             x1   BF16 [2048]
+     model.layers.0.self_attn.k_proj.bias                       x1   BF16 [2048]
+     model.layers.0.self_attn.k_proj.weight                     x1   BF16 [2048, 2048]
+     model.layers.0.self_attn.o_proj.weight                     x1   BF16 [2048, 2048]
+     model.layers.0.self_attn.q_proj.bias                       x1   BF16 [2048]
+     model.layers.0.self_attn.q_proj.weight                     x1   BF16 [2048, 2048]
+     model.layers.0.self_attn.v_proj.bias                       x1   BF16 [2048]
+     model.layers.0.self_attn.v_proj.weight                     x1   BF16 [2048, 2048]
+   tokens: tokenizer.json via tokenizers 0.23.3, no BOS (tokenizer_config.json has no add_bos_token); first 128 ids of the corpus; first 12: [271, 284, 8397, 425, 10965, 465, 284, 76325, 8397, 425, 10965, 465] = ['\n\n', ' =', ' Robert', ' B', 'oul', 'ter', ' =', ' \n\n\n\n\n', ' Robert', ' B', 'oul', 'ter']
+   real hidden states: x = input of model.layers.0.mlp for 128 tokens, shape [128, 2048], 3.4 s on CPU; |x| mean 0.2744, max 5.5284, row norm min 10.595 / max 24.173; finite: True
+   official cross-check (transformers 5.24.1 Qwen2MoeModel, 1 layer(s), block class Qwen2MoeSparseMoeBlock): state dict missing ['norm.weight'], unexpected []; 59.2 s
+     max |x(this script) - input of the official block| = 5.960e-06  (max |x| 5.528e+00)
+   block weights on cuda as fp32: gate_proj [60, 2048, 1408], up_proj [60, 2048, 1408], down_proj [60, 1408, 2048], router [2048, 60], shared [2048, 5632] / [5632, 2048], shared gate [2048, 1]: 2.063 GiB, 8.5 s; cuda allocated 2.06 GiB
+   kernels: gate/up N=1408 K=2048, down N=2048 K=1408; buckets [(1, 16, 16), (17, 64, 64), (65, 128, 128)] (M_p lo, hi, BLOCK_M), scope (0, 128)
+[qwen wikitext N= 128] check: CP vs Loop(no-sync) max_abs_diff = 1.431e-06 (< 0.001) -> PASS (relative to max|ref| 6.55e-07) | CP vs f64 9.199e-07, Loop vs f64 5.106e-07, max|ref| 2.184e+00, top-k flips 0, guard flag clear, f64 vs official block 7.523e-07
+   [ablation qwen N= 128] A 16/64/128     total   9.162 (p10 9.068 p90 9.406) dispatch 2.143 gemm 5.622 guard 364us | slots 1008 util 0.508 launches 9 | vs Dyn-Pad 0.778x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 128] B 16/32/64/128  total   9.594 (p10 9.264 p90 12.715) dispatch 2.667 gemm 5.486 guard 370us | slots 976 util 0.525 launches 12 | vs Dyn-Pad 0.743x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 128] C 16/32/64      total   9.041 (p10 8.856 p90 9.290) dispatch 2.187 gemm 5.449 guard 369us | slots 976 util 0.525 launches 9 | vs Dyn-Pad 0.788x | f64 PASS dA 0.00e+00 flag 0
+[qwen wikitext N= 128] max M_p=  19 empty= 0 | eager ms CP=9.162 Static-Pad=15.395 Dyn-Pad=7.126 Loop=17.022
+[qwen wikitext N= 128]   CP stages ms: S1 router 0.391 | S2 dispatch+guard 2.143 | S3a gate 1.979 S3b up 1.798 S4 act 0.035 S5 down 1.845 (S3-S5 5.657) | S6 combine 0.013 | S7 shared+gate 0.943 (isolated 0.976) | f64 ok True
+[qwen zipf     N= 128] check: CP vs Loop(no-sync) max_abs_diff = 9.835e-07 (< 0.001) -> PASS (relative to max|ref| 1.40e-07) | CP vs f64 4.664e-06, Loop vs f64 4.664e-06, max|ref| 7.026e+00, top-k flips 0, guard flag clear
+   [ablation qwen N= 128] A 16/64/128     total   7.317 (p10 7.234 p90 7.467) dispatch 2.122 gemm 3.844 guard 339us | slots 1072 util 0.478 launches 9 | vs Dyn-Pad 2.041x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 128] B 16/32/64/128  total   7.980 (p10 7.795 p90 8.116) dispatch 2.334 gemm 4.234 guard 381us | slots 976 util 0.525 launches 12 | vs Dyn-Pad 1.871x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 128] C 16/32/64      total   7.112 (p10 7.025 p90 7.259) dispatch 2.087 gemm 3.661 guard 357us | slots 976 util 0.525 launches 9 | vs Dyn-Pad 2.099x | f64 PASS dA 0.00e+00 flag 0
+[qwen zipf     N= 128] max M_p= 119 empty=29 | eager ms CP=7.317 Static-Pad=14.988 Dyn-Pad=14.931 Loop=16.951
+[qwen zipf     N= 128]   CP stages ms: S1 router 0.379 | S2 dispatch+guard 2.122 | S3a gate 1.451 S3b up 1.300 S4 act 0.037 S5 down 1.094 (S3-S5 3.881) | S6 combine 0.012 | S7 shared+gate 0.923 (isolated 0.970) | f64 ok True
+[qwen uniform  N= 128] check: CP vs Loop(no-sync) max_abs_diff = 4.768e-07 (< 0.001) -> PASS (relative to max|ref| 7.31e-08) | CP vs f64 4.509e-06, Loop vs f64 4.509e-06, max|ref| 6.522e+00, top-k flips 0, guard flag clear
+   [ablation qwen N= 128] A 16/64/128     total   8.661 (p10 8.552 p90 8.734) dispatch 2.085 gemm 5.215 guard 373us | slots 960 util 0.533 launches 9 | vs Dyn-Pad 1.908x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 128] B 16/32/64/128  total   8.951 (p10 8.915 p90 9.091) dispatch 2.366 gemm 5.227 guard 366us | slots 960 util 0.533 launches 12 | vs Dyn-Pad 1.847x | f64 PASS dA 0.00e+00 flag 0
+   [ablation qwen N= 128] C 16/32/64      total   8.688 (p10 8.624 p90 8.821) dispatch 2.117 gemm 5.221 guard 353us | slots 960 util 0.533 launches 9 | vs Dyn-Pad 1.903x | f64 PASS dA 0.00e+00 flag 0
+[qwen uniform  N= 128] max M_p=  15 empty= 0 | eager ms CP=8.661 Static-Pad=15.008 Dyn-Pad=16.530 Loop=16.960
+[qwen uniform  N= 128]   CP stages ms: S1 router 0.378 | S2 dispatch+guard 2.085 | S3a gate 1.815 S3b up 1.651 S4 act 0.036 S5 down 1.748 (S3-S5 5.251) | S6 combine 0.013 | S7 shared+gate 0.922 (isolated 0.973) | f64 ok True
+
+====================================================================================================
+# Single MoE FFN layer of two real models (real weights, real routing): CP vs padded cuBLAS vs expert loop
+
+GPU NVIDIA GeForce RTX 2080 SUPER (7.6 GB), torch 2.12.0+cu130 (CUDA 13.0), triton 3.7.0, transformers 5.24.1, safetensors 0.8.0, python 3.13.9, fp32 IEEE (allow_tf32 = False). 2 interleaved rounds x 5 iterations, medians; CUDA events at the stage boundaries. Command: `.venv-moe/bin/python results/block_m_ablation/ablation_block_m_policy.py --out results/block_m_ablation/smoke --models qwen --tokens 128 --rounds 2 --iters 5 --name table6_policyA --graph-tokens 0`. The kernels' shape is not covered by a record (performance only).
+
+Implementations: CP = ours_nosync (0 host syncs), Static-Pad = B_static (0), Dyn-Pad = B_dynamic (1 readback; under a CUDA graph its capacity is the measured routing's, an oracle), Loop (no-sync) = A_nosync (0).
+
+## 1. Models: fields read from the official config.json, files loaded
+
+| model | repo | block | E | top-k | d_model | d_ff | shared (width) | shared gate | norm_topk_prob | config fields |
+|---|---|---|---|---|---|---|---|---|---|---|
+| qwen | Qwen/Qwen1.5-MoE-A2.7B | model.layers.0.mlp | 60 | 4 | 2048 | 1408 | 1 (5632) | sigmoid(x w) | False | `{"hidden_size": 2048, "num_experts_per_tok": 4, "moe_intermediate_size": 1408, "hidden_act": "silu", "norm_topk_prob": false, "num_experts": 60, "shared_expert_intermediate_size": 5632}` |
+
+| model | file | bytes | sha256 |
+|---|---|---|---|
+| qwen | config.json | 919 | `d0b1cd8f35beccb75211c06940da3274ea986363792ab0ececb60d4ec03dd8c6` |
+| qwen | model-00001-of-00008.safetensors | 3,999,614,664 | `44f12f5b3d4e8eebeb55fa733e9dbbd7e119c9bf1502251638223e0dc2a926f0` |
+| qwen | tokenizer.json | 7,028,015 | `f7c9b2dba4a296b1aa76c16a34b8225c0c118978400d4bb66bff0902d702f5b8` |
+| (corpus) | Salesforce/wikitext: wikitext-2-raw-v1/test-00000-of-00001.parquet | 732,610 | `5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91` |
+
+Real hidden states: the first N tokens of the WikiText-2 raw test text, through the real embedding and the real blocks before the MoE block (fp32, CPU); x = the block's input (post_attention_layernorm output).
+
+- **qwen**: 128 tokens (tokenizer.json, no BOS (tokenizer_config.json has no add_bos_token)); front end: embedding + layers.0 attention + post_attention_layernorm. Cross-checked with transformers 5.24.1 Qwen2MoeModel (Qwen2MoeSparseMoeBlock): max abs difference of the block input 5.96e-06; its block output is the 'official' column.
+
+## 2. Correctness
+
+CP vs Loop = max abs difference of the two fp32 outputs before timing (required < 1e-3). f64 = the worst implementation against the float64 reference with the same routing; PASS = allclose(rtol 1e-4, atol 1e-4 * max|ref|). official = float64 reference vs the output of the library's own module on the same tokens (wikitext routing, where that module was run).
+
+| model | routing | N | max abs ref | CP vs Loop | check | eager max abs err vs f64 | eager rel err | graph max abs err | top-k flips | f64 vs official | guard flag | f64 verdict |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| qwen | wikitext | 128 | 2.184e+00 | 1.43e-06 | PASS | 9.20e-07 | 8.32e-07 | - | 0 | 7.52e-07 | clear | PASS |
+| qwen | zipf | 128 | 7.026e+00 | 9.83e-07 | PASS | 4.66e-06 | 8.07e-07 | - | 0 | - | clear | PASS |
+| qwen | uniform | 128 | 6.522e+00 | 4.77e-07 | PASS | 4.51e-06 | 7.58e-07 | - | 0 | - | clear | PASS |
+
+CP vs Loop check: **3/3 PASS** (max abs diff < 0.001).
+
+## 3. End-to-end latency, eager (ms, CUDA-event total of the eight stages)
+
+Speedup = baseline / CP.
+
+| model | routing | N | max M_p | empty | CP | Static-Pad | Dyn-Pad | Loop (no-sync) | vs Static-Pad | vs Dyn-Pad | vs Loop |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| qwen | wikitext | 128 | 19 | 0 | 9.162 | 15.395 | 7.126 | 17.022 | 1.68x | 0.78x | 1.86x |
+| qwen | zipf | 128 | 119 | 29 | 7.317 | 14.988 | 14.931 | 16.951 | 2.05x | 2.04x | 2.32x |
+| qwen | uniform | 128 | 15 | 0 | 8.661 | 15.008 | 16.530 | 16.960 | 1.73x | 1.91x | 1.96x |
+
+## 4. Stage breakdown, eager (ms, medians)
+
+S2 includes the guard for CP. S3-S5 = gate_proj + up_proj + SwiGLU act + down_proj. S7 = shared expert (+ sigmoid gate for qwen), the same code in every implementation.
+
+| model | routing | N | impl | S1 router | S2 dispatch+guard | S3a gate | S3b up | S4 act | S5 down | S3-S5 | S6 combine | S7 shared | total |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| qwen | wikitext | 128 | CP | 0.391 | 2.143 | 1.979 | 1.798 | 0.035 | 1.845 | 5.657 | 0.013 | 0.943 | 9.162 |
+| qwen | wikitext | 128 | Static-Pad | 0.400 | 0.824 | 4.285 | 4.213 | 0.504 | 4.135 | 13.137 | 0.072 | 0.941 | 15.395 |
+| qwen | wikitext | 128 | Dyn-Pad | 0.367 | 0.884 | 1.629 | 1.551 | 0.075 | 1.552 | 4.807 | 0.072 | 0.942 | 7.126 |
+| qwen | wikitext | 128 | Loop (no-sync) | 0.436 | 0.166 | 4.946 | 4.867 | 0.473 | 4.918 | 15.204 | 0.282 | 0.938 | 17.022 |
+| qwen | zipf | 128 | CP | 0.379 | 2.122 | 1.451 | 1.300 | 0.037 | 1.094 | 3.881 | 0.012 | 0.923 | 7.317 |
+| qwen | zipf | 128 | Static-Pad | 0.361 | 0.813 | 4.184 | 4.111 | 0.504 | 4.031 | 12.830 | 0.072 | 0.921 | 14.988 |
+| qwen | zipf | 128 | Dyn-Pad | 0.369 | 0.870 | 4.151 | 4.073 | 0.469 | 4.000 | 12.693 | 0.072 | 0.920 | 14.931 |
+| qwen | zipf | 128 | Loop (no-sync) | 0.363 | 0.159 | 4.960 | 4.869 | 0.473 | 4.904 | 15.206 | 0.282 | 0.938 | 16.951 |
+| qwen | uniform | 128 | CP | 0.378 | 2.085 | 1.815 | 1.651 | 0.036 | 1.748 | 5.251 | 0.013 | 0.922 | 8.661 |
+| qwen | uniform | 128 | Static-Pad | 0.376 | 0.819 | 4.193 | 4.109 | 0.505 | 4.033 | 12.840 | 0.073 | 0.922 | 15.008 |
+| qwen | uniform | 128 | Dyn-Pad | 0.362 | 0.884 | 4.625 | 4.552 | 0.058 | 5.092 | 14.328 | 0.072 | 0.919 | 16.530 |
+| qwen | uniform | 128 | Loop (no-sync) | 0.386 | 0.159 | 4.959 | 4.872 | 0.473 | 4.913 | 15.217 | 0.282 | 0.939 | 16.960 |
+
+## 5. Shared expert (+ gate) latency
+
+in-layer = stage S7 of CP; isolated = the shared expert alone between two CUDA events; guard = CP's deferred guard alone.
+
+| model | routing | N | S7 in-layer (ms) | isolated (ms) | share of CP total | CP guard (us) |
+|---|---|---|---|---|---|---|
+| qwen | wikitext | 128 | 0.943 | 0.976 | 10.3% | 347.2 |
+| qwen | zipf | 128 | 0.923 | 0.970 | 12.6% | 363.9 |
+| qwen | uniform | 128 | 0.922 | 0.973 | 10.6% | 381.0 |
+
+## 6. CUDA-graph replay (ms, CUDA events around replay)
+
+| model | routing | N | CP | Static-Pad | Dyn-Pad (oracle capacity) | Loop (no-sync) | vs Static-Pad | vs Dyn-Pad | vs Loop | CP eager / graph |
+|---|---|---|---|---|---|---|---|---|---|---|
+
+SUMMARY: CP vs Loop(no-sync) check 3/3 PASS (max abs diff < 0.001); float64 reference 12/12 runs PASS; guard flags set: 0
+wrote results/block_m_ablation/smoke/table6_policyA.csv, .md; kernels in results/block_m_ablation/smoke/table6_policyA_generated
+# finished 2026-11-29 15:06:14 +0800, elapsed 177.5 s

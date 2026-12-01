@@ -13,6 +13,9 @@ CHECK: ok: systolic: an epilogue is refused statically
 CHECK: ok: systolic: an epilogue is handed nowhere
 CHECK: ok: triton: an epilogue is refused statically
 CHECK: ok: triton: an epilogue is handed nowhere
+CHECK: ok: systolic takes a box whose views have no closed form
+CHECK: ok: systolic refuses a box that is not mapped for another reason
+CHECK: ok: systolic: the hand-off of a tables record says so
 CHECK: ok: an argument outside the scope
 CHECK: gemm-opt-triton-manifest/1
 CHECK: ok: the manifest reads back as written

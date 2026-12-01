@@ -131,6 +131,8 @@ std::string printContract(const GemmContract &contract) {
      << " at the symbolic tier; holds for " << contract.holdsFor << "\n";
   for (const std::string &refusal : contract.refusals)
     os << "not mapped: " << refusal << "\n";
+  if (contract.notMappedOnlyForViews)
+    os << "not mapped for views without a closed form only\n";
   for (size_t l = 0; l < contract.levels.size(); ++l) {
     const ContractLevel &level = contract.levels[l];
     os << "level " << l << ": role " << level.axis << (level.descending ? ", descending" : ", ascending") << ", ["

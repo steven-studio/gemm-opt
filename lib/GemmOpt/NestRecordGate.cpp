@@ -38,29 +38,6 @@ std::string elementName(Type type) {
   return "?";
 }
 
-/// The research tool's refusals (NestRecord.cpp, mappingRefusals) that say only that a view
-/// has no affine closed form: none was proposed, or a dimension of the one proposed is not
-/// affine. Stage 3's tables read such views off the nest itself. Every other refusal about a
-/// view (no root, not proved, a parameter, a coordinate that is no role) is no such refusal.
-bool isUnmappedViewRefusal(StringRef text) {
-  for (StringRef name : {"A", "B", "C"}) {
-    if (text == ("the view of " + name + " has no proposed closed form").str())
-      return true;
-    StringRef rest = text;
-    if (!rest.consume_front("dimension "))
-      continue;
-    size_t digits = 0;
-    while (digits < rest.size() && llvm::isDigit(rest[digits]))
-      ++digits;
-    if (digits == 0)
-      continue;
-    rest = rest.drop_front(digits);
-    if (rest.consume_front((" of the view of " + name + " is not affine: ").str()))
-      return true;
-  }
-  return false;
-}
-
 /// The research tool's names of the fast-math flags, in its order.
 std::vector<std::string> flagNames(arith::FastMathFlags flags) {
   static const std::pair<arith::FastMathFlags, const char *> names[] = {
@@ -95,6 +72,29 @@ std::string joined(const std::vector<std::string> &names) {
 } // namespace
 
 namespace mlir::gemm_opt {
+
+/// The research tool's refusals (NestRecord.cpp, mappingRefusals) that say only that a view
+/// has no affine closed form: none was proposed, or a dimension of the one proposed is not
+/// affine. Stage 3's tables read such views off the nest itself. Every other refusal about a
+/// view (no root, not proved, a parameter, a coordinate that is no role) is no such refusal.
+bool isUnmappedViewRefusal(StringRef text) {
+  for (StringRef name : {"A", "B", "C"}) {
+    if (text == ("the view of " + name + " has no proposed closed form").str())
+      return true;
+    StringRef rest = text;
+    if (!rest.consume_front("dimension "))
+      continue;
+    size_t digits = 0;
+    while (digits < rest.size() && llvm::isDigit(rest[digits]))
+      ++digits;
+    if (digits == 0)
+      continue;
+    rest = rest.drop_front(digits);
+    if (rest.consume_front((" of the view of " + name + " is not affine: ").str()))
+      return true;
+  }
+  return false;
+}
 
 FailureOr<NestRecordFile> NestRecordFile::load(StringRef path, std::string &error) {
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> buffer = llvm::MemoryBuffer::getFile(path, /*IsText=*/true);

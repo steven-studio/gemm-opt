@@ -151,6 +151,12 @@ struct RecordAtNest {
   bool viewsUnmapped = false;
 };
 
+/// Whether a refusal of a record says only that a view has no affine closed form: none was
+/// proposed, or a dimension of the one proposed is not affine. A record that is
+/// VERIFIED_NOT_MAPPED for such refusals alone is the one stage 3's tables read (unmappedViews
+/// below), and the one a backend's hand-off may take on the same terms.
+bool isUnmappedViewRefusal(StringRef text);
+
 /// The record of the nest whose outermost loop is `anchor`, and the checks of the record by
 /// itself: `anchor` is an outermost loop of its function as the pass received it, with a
 /// binding; the file has a record of that nest; the function's roots are the record's; no
