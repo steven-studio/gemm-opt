@@ -282,6 +282,17 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
       c.status == "VERIFIED_NOT_MAPPED" && !c.refusals.empty() &&
       llvm::all_of(c.refusals, [](const std::string &text) { return isBatchRefusal(text); }) &&
       levelsOf("P") >= 1 && levelsOf("I") == 1 && levelsOf("J") == 1 && levelsOf("K") == 1;
+  {
+    bool only = true, any = false;
+    for (const std::string &text : c.refusals) {
+      if (isSplitAxisRefusal(text))
+        any = true;
+      else if (!StringRef(text).starts_with("two logical outputs may share a cell of C"))
+        only = false;
+    }
+    c.notMappedOnlyForSplitAxes = c.status == "VERIFIED_NOT_MAPPED" && only && any && levelsOf("P") == 0 &&
+                                  levelsOf("I") >= 1 && levelsOf("J") >= 1 && levelsOf("K") >= 1;
+  }
   for (const json::Value &value : *scope) {
     const json::Object *entry = value.getAsObject();
     std::optional<int64_t> argument = entry ? entry->getInteger("argument") : std::nullopt;

@@ -15,7 +15,9 @@
 // then reads those views off the nest by tables of its addresses, within its own budget of
 // iterations, and the hand-off says so. And one whose every refusal says only that the
 // family has a batch coordinate (isBatchRefusal): the other project keeps the batch loops,
-// the nest's outermost, and lowers the GEMM of each of their iterations. The other project's gate takes further records by
+// the nest's outermost, and lowers the GEMM of each of their iterations. And one whose every
+// refusal says only that an axis has more than one level (isSplitAxisRefusal): what the
+// further levels are is read there, from the nest, and that reading may still refuse. The other project's gate takes further records by
 // way of experiment (a pointwise family, outputs that may share a cell, a gathered
 // output); those are refused here.
 //
@@ -48,11 +50,12 @@ public:
   Refusals checkStatic(const GemmContract &contract) const override {
     Refusals out = commonStaticRefusals(contract);
     const bool tables = contract.notMappedOnlyForViews, batched = contract.notMappedOnlyForBatch;
-    if (contract.status == "VERIFIED_NOT_MAPPED" && !tables && !batched) {
+    const bool splitAxes = contract.notMappedOnlyForSplitAxes;
+    if (contract.status == "VERIFIED_NOT_MAPPED" && !tables && !batched && !splitAxes) {
       // The record's first refusal, as the gate prints it.
       std::string first = contract.refusals.empty() ? std::string() : contract.refusals.front();
-      out.push_back("the record is VERIFIED_NOT_MAPPED, and not only for views without a closed form or for "
-                    "a batch coordinate" +
+      out.push_back("the record is VERIFIED_NOT_MAPPED, and not only for views without a closed form, for "
+                    "a batch coordinate or for an axis of more than one level" +
                     (first.empty() ? std::string() : ": " + first));
     } else if (contract.status == "VERIFIED" && !contract.refusals.empty()) {
       out.push_back("the record has refusals: " + contract.refusals.front());
@@ -85,6 +88,14 @@ public:
       if (!constant || contract.levels.size() != batchLevels + 3)
         out.push_back("the contract's levels are not ascending loops of constant bounds, three inside the batch "
                       "levels");
+    } else if (splitAxes) {
+      // The other project reads from the nest what each further level is, and takes ascending
+      // loops of constant bounds only.
+      for (const ContractLevel &level : contract.levels)
+        if (!level.extent || level.descending) {
+          out.push_back("the contract's levels are not all ascending loops of constant bounds");
+          break;
+        }
     } else {
       if (!contract.box)
         out.push_back("the contract's domain is no box");
@@ -114,7 +125,11 @@ public:
     if (!out.empty())
       return out;
     artifact = "handoff: " + contract.where() + ", binding sha256 " + contract.bindingSha256 + "\n" +
-               extentsLine(contract) +
+               (contract.notMappedOnlyForSplitAxes ? std::string() : extentsLine(contract)) +
+               (contract.notMappedOnlyForSplitAxes
+                    ? "levels: an axis has more than one level; the lowering reads from the nest whether a further "
+                      "loop is the second digit of a coordinate or repeats the GEMM, and may refuse there\n"
+                    : "") +
                (contract.notMappedOnlyForBatch
                     ? "batch: the batch loops are kept around the tiles, one GEMM per iteration of theirs\n"
                     : "") +

@@ -226,6 +226,28 @@ void targets() {
   ranged.scope = {{3, 0, 128}};
   check(mentions(systolic->checkStatic(ranged), "range of arguments"), "systolic refuses a batched GEMM with a scope");
 
+  // An axis of more than one level, and nothing else: taken, with the note that the lowering
+  // reads the nest. With a level that is no constant loop it is refused.
+  GemmContract splitAxes = box;
+  splitAxes.status = "VERIFIED_NOT_MAPPED";
+  splitAxes.refusals = {"axis K has 2 levels, and a box has one"};
+  splitAxes.notMappedOnlyForSplitAxes = true;
+  splitAxes.box = false;
+  splitAxes.extents.reset();
+  splitAxes.levels.push_back(splitAxes.levels.back());
+  {
+    BackendOptions named;
+    named.recordsPath = "r.json";
+    named.inputPath = "in.mlir";
+    std::string handoff;
+    check(systolic->handoff(splitAxes, named, handoff).empty() &&
+              handoff.find("levels: an axis has more than one level") != std::string::npos,
+          "systolic takes an axis of more than one level and says the nest is read");
+  }
+  splitAxes.levels.back().extent.reset();
+  check(mentions(systolic->checkStatic(splitAxes), "ascending loops of constant bounds"),
+        "systolic refuses an axis of more than one level with a level that is no constant loop");
+
   // The systolic hand-off names files; without them it refuses.
   std::string artifact;
   BackendOptions options;

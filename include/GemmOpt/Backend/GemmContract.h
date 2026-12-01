@@ -140,6 +140,11 @@ struct GemmContract {
   /// batch coordinate (axis P) or that a view reads it (isBatchRefusal): a batched GEMM,
   /// with one level each for I, J and K and at least one for P.
   bool notMappedOnlyForBatch = false;
+  /// The status is VERIFIED_NOT_MAPPED and every refusal says only that an axis of I, J or K
+  /// has more than one level (isSplitAxisRefusal), or with such a refusal that two logical
+  /// outputs may share a cell of C: a coordinate counted over two loops, or a loop that
+  /// repeats the GEMM. Which, the contract does not say: it is read from the nest.
+  bool notMappedOnlyForSplitAxes = false;
   bool orderedFoldVerified = false;
   bool computationSymbolicVerified = false;
   std::string holdsFor; // Theorem 13's: which runs the claim is about.

@@ -73,6 +73,20 @@ std::string joined(const std::vector<std::string> &names) {
 
 namespace mlir::gemm_opt {
 
+bool isSplitAxisRefusal(StringRef text) {
+  StringRef rest = text;
+  if (!rest.consume_front("axis ") || rest.empty() || !StringRef("IJK").contains(rest.front()))
+    return false;
+  rest = rest.drop_front();
+  if (!rest.consume_front(" has "))
+    return false;
+  StringRef digits = rest.take_while(llvm::isDigit);
+  unsigned levels = 0;
+  if (digits.empty() || digits.getAsInteger(10, levels) || levels < 2)
+    return false;
+  return rest.drop_front(digits.size()) == " levels, and a box has one";
+}
+
 bool isBatchRefusal(StringRef text) {
   if (text == "the family has a batch coordinate (axis P), and batches are not mapped")
     return true;

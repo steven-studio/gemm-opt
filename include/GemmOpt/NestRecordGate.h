@@ -162,6 +162,10 @@ bool isUnmappedViewRefusal(StringRef text);
 /// for such refusals alone is one a backend that keeps the batch loops may take.
 bool isBatchRefusal(StringRef text);
 
+/// Whether a refusal of a record says only that an axis of I, J or K has two or more levels:
+/// "axis X has N levels, and a box has one".
+bool isSplitAxisRefusal(StringRef text);
+
 /// The record of the nest whose outermost loop is `anchor`, and the checks of the record by
 /// itself: `anchor` is an outermost loop of its function as the pass received it, with a
 /// binding; the file has a record of that nest; the function's roots are the record's; no
