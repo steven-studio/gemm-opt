@@ -37,7 +37,7 @@ SYSTOLIC-NEXT: handoff: nest 0 of strict, binding sha256 {{[0-9a-f]+$}}
 SYSTOLIC-NEXT: extents: M 16, N 8, K 12
 SYSTOLIC-NEXT: operands: the record's closed forms of the views
 SYSTOLIC-NEXT: records: {{.*}}.json
-SYSTOLIC-NEXT: command: systolic-opt {{.*}}gemms.mlir --systolic-declare-fpga-fleet --affine-matmul-to-systolic="nest-records={{.*}}.json record-driven=true"
+SYSTOLIC-NEXT: command: systolic-opt {{.*}}gemms.mlir --systolic-declare-fpga-fleet --systolic-lower-from-records="nest-records={{.*}}.json"
 SYSTOLIC: // 1 accepted, 0 refused
 
 # triton: a dense box has no group axis, and a fold that may not be reordered is refused.

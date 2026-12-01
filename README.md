@@ -10,7 +10,7 @@ and the order of the reduction. It writes **one verified record per loop nest**.
 nothing in the input and lowers nothing: a backend reads the records and decides.
 
 The first backend is systolic-mlir, whose
-`--affine-matmul-to-systolic="nest-records=FILE"` reads the file `gemm-opt` writes.
+`--systolic-lower-from-records="nest-records=FILE"` reads the file `gemm-opt` writes.
 
 ## Layout
 
@@ -64,7 +64,7 @@ gemm-opt input.mlir --check-nest-records=input.records.json
 
 # Handing the records to systolic-mlir:
 systolic-opt input.mlir --systolic-declare-fpga-fleet \
-  --affine-matmul-to-systolic="nest-records=input.records.json record-driven=true"
+  --systolic-lower-from-records="nest-records=input.records.json"
 ```
 
 The claims are made at `--index-bit-width`, or else at the module's data-layout index width

@@ -3,8 +3,9 @@
 // The hand-off is between processes: this file names no header, library, dialect or
 // operation of the other project (test/gemm-opt/no_backend_dependency.test), and nothing
 // here lowers. It says which records file and which command line the other project's
-// driver takes, as README.md gives them, and leaves every decision of the lowering to that
-// project's own gate, which runs again there.
+// driver takes (its pass that lowers from records alone and runs no recognizer of its own),
+// and leaves every decision of the lowering to that project's own gate, which runs again
+// there.
 //
 // What is refused here is what that gate refuses of a record by itself
 // (GemmOpt/NestRecordGate.h, checkRecordAtNest with unmappedViews): a status other than
@@ -12,7 +13,9 @@
 // gate does, a record that is VERIFIED_NOT_MAPPED is taken when its every refusal says
 // only that a view has no affine closed form (isUnmappedViewRefusal): the other project
 // then reads those views off the nest by tables of its addresses, within its own budget of
-// iterations, and the hand-off says so. The other project's gate takes further records by
+// iterations, and the hand-off says so. And one whose every refusal says only that the
+// family has a batch coordinate (isBatchRefusal): the other project keeps the batch loops,
+// the nest's outermost, and lowers the GEMM of each of their iterations. The other project's gate takes further records by
 // way of experiment (a pointwise family, outputs that may share a cell, a gathered
 // output); those are refused here.
 //
@@ -22,16 +25,34 @@
 namespace mlir::gemm_opt::backend {
 namespace {
 
+/// M, N and K: the box's extents, or for a batched contract the extents of its levels of I, J
+/// and K.
+std::string extentsLine(const GemmContract &contract) {
+  std::array<uint64_t, 3> extents{0, 0, 0};
+  if (contract.extents) {
+    extents = *contract.extents;
+  } else {
+    const char axes[3] = {'I', 'J', 'K'};
+    for (unsigned a = 0; a < 3; ++a)
+      if (std::optional<unsigned> level = contract.levelOf(axes[a]); level && contract.levels[*level].extent)
+        extents[a] = *contract.levels[*level].extent;
+  }
+  return "extents: M " + std::to_string(extents[0]) + ", N " + std::to_string(extents[1]) + ", K " +
+         std::to_string(extents[2]) + "\n";
+}
+
 class SystolicBackend final : public IGemmBackend {
 public:
   const char *name() const override { return "systolic"; }
 
   Refusals checkStatic(const GemmContract &contract) const override {
     Refusals out = commonStaticRefusals(contract);
-    if (contract.status == "VERIFIED_NOT_MAPPED" && !contract.notMappedOnlyForViews) {
+    const bool tables = contract.notMappedOnlyForViews, batched = contract.notMappedOnlyForBatch;
+    if (contract.status == "VERIFIED_NOT_MAPPED" && !tables && !batched) {
       // The record's first refusal, as the gate prints it.
       std::string first = contract.refusals.empty() ? std::string() : contract.refusals.front();
-      out.push_back("the record is VERIFIED_NOT_MAPPED, and not only for views without a closed form" +
+      out.push_back("the record is VERIFIED_NOT_MAPPED, and not only for views without a closed form or for "
+                    "a batch coordinate" +
                     (first.empty() ? std::string() : ": " + first));
     } else if (contract.status == "VERIFIED" && !contract.refusals.empty()) {
       out.push_back("the record has refusals: " + contract.refusals.front());
@@ -40,12 +61,38 @@ public:
       out.push_back("the contract's claims hold for a range of arguments only, and this lowering is for every value");
     if (contract.distinctIsPremise && !contract.distinct.empty())
       out.push_back("the contract assumes arguments pairwise distinct, and this lowering checks no such premise");
-    if (!contract.box || contract.guard != "true")
-      out.push_back("the contract's domain is no box");
-    if (!contract.extents)
-      out.push_back("the extents M, N and K are not constants");
-    if (contract.groupAxis)
-      out.push_back("the contract has a group axis, and batches are not mapped");
+    if (contract.guard != "true")
+      out.push_back("the contract's domain has a guard");
+    if (batched) {
+      // The other project keeps one or two batch loops, the nest's outermost, ascending and of
+      // constant bounds, around a band of three loops of constant bounds.
+      size_t batchLevels = 0;
+      bool prefix = true, constant = true;
+      for (size_t l = 0; l < contract.levels.size(); ++l) {
+        const ContractLevel &level = contract.levels[l];
+        if (level.axis == 'P') {
+          prefix = prefix && l == batchLevels;
+          ++batchLevels;
+        }
+        constant = constant && level.extent && !level.descending;
+      }
+      if (batchLevels > 2)
+        out.push_back("the contract has " + std::to_string(batchLevels) +
+                      " batch levels, and the lowering keeps one or two batch loops");
+      if (!prefix)
+        out.push_back("a batch level of the contract is not among its outermost levels, and the lowering keeps "
+                      "the batch loops outermost");
+      if (!constant || contract.levels.size() != batchLevels + 3)
+        out.push_back("the contract's levels are not ascending loops of constant bounds, three inside the batch "
+                      "levels");
+    } else {
+      if (!contract.box)
+        out.push_back("the contract's domain is no box");
+      if (!contract.extents)
+        out.push_back("the extents M, N and K are not constants");
+      if (contract.groupAxis)
+        out.push_back("the contract has a group axis, and it is not mapped only for that");
+    }
     return out;
   }
 
@@ -67,16 +114,18 @@ public:
     if (!out.empty())
       return out;
     artifact = "handoff: " + contract.where() + ", binding sha256 " + contract.bindingSha256 + "\n" +
-               "extents: M " + std::to_string((*contract.extents)[0]) + ", N " +
-               std::to_string((*contract.extents)[1]) + ", K " + std::to_string((*contract.extents)[2]) + "\n" +
+               extentsLine(contract) +
+               (contract.notMappedOnlyForBatch
+                    ? "batch: the batch loops are kept around the tiles, one GEMM per iteration of theirs\n"
+                    : "") +
                (contract.notMappedOnlyForViews
                     ? "operands: tables of the nest's addresses (views without a closed form), within the "
                       "lowering's record-table-budget\n"
                     : "operands: the record's closed forms of the views\n") +
                "records: " + options.recordsPath + "\n" +
                "command: systolic-opt " + options.inputPath +
-               " --systolic-declare-fpga-fleet --affine-matmul-to-systolic=\"nest-records=" + options.recordsPath +
-               " record-driven=true\"\n" +
+               " --systolic-declare-fpga-fleet --systolic-lower-from-records=\"nest-records=" + options.recordsPath +
+               "\"\n" +
                "note: the lowering's own records gate, alias gate and floating-point policy run there\n";
     return out;
   }

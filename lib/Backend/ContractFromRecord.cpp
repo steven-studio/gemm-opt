@@ -273,6 +273,15 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
       c.computationSymbolicVerified = symbolic->getString("status") == std::optional<StringRef>("VERIFIED");
 
   // The premises.
+  auto levelsOf = [&](StringRef axis) -> size_t {
+    const json::Object *axes = gemm->getObject("axes");
+    const json::Array *list = axes ? axes->getArray(axis) : nullptr;
+    return list ? list->size() : 0;
+  };
+  c.notMappedOnlyForBatch =
+      c.status == "VERIFIED_NOT_MAPPED" && !c.refusals.empty() &&
+      llvm::all_of(c.refusals, [](const std::string &text) { return isBatchRefusal(text); }) &&
+      levelsOf("P") >= 1 && levelsOf("I") == 1 && levelsOf("J") == 1 && levelsOf("K") == 1;
   for (const json::Value &value : *scope) {
     const json::Object *entry = value.getAsObject();
     std::optional<int64_t> argument = entry ? entry->getInteger("argument") : std::nullopt;

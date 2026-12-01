@@ -197,6 +197,35 @@ void targets() {
   check(triton->checkStatic(moe).empty(), "triton takes the grouped nest");
   check(mentions(triton->checkStatic(box), "group axis"), "triton refuses the dense box");
 
+  // A batched GEMM, not mapped only for its batch coordinate: one batch level outermost and a
+  // band of three constant levels. Taken, and the hand-off says the batch loops are kept.
+  GemmContract batched = moe;
+  batched.refusals = {"the family has a batch coordinate (axis P), and batches are not mapped"};
+  batched.notMappedOnlyForBatch = true;
+  batched.levels[1].upper = 16;
+  batched.levels[1].extent = 16;
+  batched.levels[1].upperText.clear();
+  batched.parametricExtents.clear();
+  batched.scope.clear();
+  check(systolic->checkStatic(batched).empty(), "systolic takes a batched GEMM of constant levels");
+  {
+    BackendOptions named;
+    named.recordsPath = "r.json";
+    named.inputPath = "in.mlir";
+    std::string handoff;
+    check(systolic->handoff(batched, named, handoff).empty() &&
+              handoff.find("batch: the batch loops are kept around the tiles") != std::string::npos &&
+              handoff.find("extents: M 16, N 8, K 4") != std::string::npos,
+          "systolic: the hand-off of a batched GEMM says so");
+  }
+  GemmContract inner = batched;
+  std::swap(inner.levels[0], inner.levels[1]);
+  check(mentions(systolic->checkStatic(inner), "not among its outermost levels"),
+        "systolic refuses a batch level inside the band");
+  GemmContract ranged = batched;
+  ranged.scope = {{3, 0, 128}};
+  check(mentions(systolic->checkStatic(ranged), "range of arguments"), "systolic refuses a batched GEMM with a scope");
+
   // The systolic hand-off names files; without them it refuses.
   std::string artifact;
   BackendOptions options;
@@ -204,7 +233,7 @@ void targets() {
   options.recordsPath = "r.json";
   options.inputPath = "in.mlir";
   check(systolic->handoff(box, options, artifact).empty() &&
-            artifact.find("nest-records=r.json record-driven=true") != std::string::npos &&
+            artifact.find("--systolic-lower-from-records=\"nest-records=r.json\"") != std::string::npos &&
             artifact.find("operands: the record's closed forms") != std::string::npos,
         "systolic: the hand-off names the records file");
   tables.notMappedOnlyForViews = true;

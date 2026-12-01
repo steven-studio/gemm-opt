@@ -73,6 +73,24 @@ std::string joined(const std::vector<std::string> &names) {
 
 namespace mlir::gemm_opt {
 
+bool isBatchRefusal(StringRef text) {
+  if (text == "the family has a batch coordinate (axis P), and batches are not mapped")
+    return true;
+  // "dimension D of the view of X reads level L (axis P), which is no role of X"
+  StringRef rest = text;
+  if (!rest.consume_front("dimension "))
+    return false;
+  rest = rest.drop_while(llvm::isDigit);
+  if (!rest.consume_front(" of the view of ") || rest.empty() || !StringRef("ABC").contains(rest.front()))
+    return false;
+  const char operand = rest.front();
+  rest = rest.drop_front();
+  if (!rest.consume_front(" reads level "))
+    return false;
+  rest = rest.drop_while(llvm::isDigit);
+  return rest == (StringRef(" (axis P), which is no role of ") + StringRef(&operand, 1)).str();
+}
+
 /// The research tool's refusals (NestRecord.cpp, mappingRefusals) that say only that a view
 /// has no affine closed form: none was proposed, or a dimension of the one proposed is not
 /// affine. Stage 3's tables read such views off the nest itself. Every other refusal about a

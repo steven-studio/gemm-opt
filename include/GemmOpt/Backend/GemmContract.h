@@ -136,6 +136,10 @@ struct GemmContract {
   /// closed form (GemmOpt/NestRecordGate.h, isUnmappedViewRefusal): the record a lowering by
   /// tables of the nest's addresses reads.
   bool notMappedOnlyForViews = false;
+  /// The status is VERIFIED_NOT_MAPPED and every refusal says only that the family has a
+  /// batch coordinate (axis P) or that a view reads it (isBatchRefusal): a batched GEMM,
+  /// with one level each for I, J and K and at least one for P.
+  bool notMappedOnlyForBatch = false;
   bool orderedFoldVerified = false;
   bool computationSymbolicVerified = false;
   std::string holdsFor; // Theorem 13's: which runs the claim is about.

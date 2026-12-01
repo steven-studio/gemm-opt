@@ -746,6 +746,15 @@ NestRecord analyzeNest(const OutlinedNest &nest, const NestAnalysisOptions &opti
                                               {"reason", domain.reason()}}}}},
       {"coordinate", json::Object{{"finite", stringifyEvidenceTier(v.coordinateFinite().tier())},
                                   {"symbolic", stringifyEvidenceTier(v.coordinateSymbolic().tier())}}},
+      // Additive under generalized-gemm-nest/2: what the coordinate checker itself said at
+      // each tier (its status and its reason), so that a reader of a record whose logical
+      // tier is PROPOSED can tell which obligation was not discharged. No reader's decision
+      // reads it.
+      {"coordinate_detail",
+       json::Object{{"finite", json::Object{{"status", stringifyFamilyStatus(v.coordinateFinite().status())},
+                                            {"reason", v.coordinateFinite().reason()}}},
+                    {"symbolic", json::Object{{"status", stringifyFamilyStatus(v.coordinateSymbolic().status())},
+                                              {"reason", v.coordinateSymbolic().reason()}}}}},
       {"facts", json::Object{{"cell_key", factJSON(domain.cellKey())},
                              {"output_injective", factJSON(domain.outputInjective())},
                              {"single_contribution", factJSON(domain.singleContribution())}}}};

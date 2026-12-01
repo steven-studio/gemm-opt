@@ -157,6 +157,11 @@ struct RecordAtNest {
 /// below), and the one a backend's hand-off may take on the same terms.
 bool isUnmappedViewRefusal(StringRef text);
 
+/// Whether a refusal of a record says only that the family has a batch coordinate (axis P),
+/// or that a dimension of a view reads a level of it. A record that is VERIFIED_NOT_MAPPED
+/// for such refusals alone is one a backend that keeps the batch loops may take.
+bool isBatchRefusal(StringRef text);
+
 /// The record of the nest whose outermost loop is `anchor`, and the checks of the record by
 /// itself: `anchor` is an outermost loop of its function as the pass received it, with a
 /// binding; the file has a record of that nest; the function's roots are the record's; no
