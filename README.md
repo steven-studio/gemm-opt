@@ -20,6 +20,9 @@ include/GeneralizedGemm/   lib/GeneralizedGemm/   the Generalized GEMM analyses 
 include/GemmOpt/           lib/GemmOpt/           shared with a backend: the nest binding, the affine
                                                   GEMM recognizer, the records gate
                            lib/GemmOpt/Analysis/  polynomial summation and termination analyses
+include/GemmOpt/Backend/   lib/Backend/           the backend layer: the contract a backend is told of a
+                                                  verified nest, the interface of a backend, the targets
+                                                  of `gemm-opt --target`, the triton target's host shim
 tools/gemm-opt/                                   the command-line tool
 research/generalized-gemm/                        the analyses' drivers, unit tests, oracles, lit suite
 research/polynomial-*/                            the polynomial analyses' drivers and lit suites
@@ -81,6 +84,50 @@ time limit, decides each query, so the records are the same on a loaded machine.
   project's copy of the gate.
 * No record authorizes a lowering (`"authorizes_lowering": false`): the backend still runs every
   check of its own.
+
+## The backend layer
+
+`gemm-opt --target=NAME` makes a *contract* of each nest's record and hands it to a backend.
+A contract (`GemmOpt/Backend/GemmContract.h`) is the part of the record a backend reads, as
+plain data: the roles of the levels, the extents, the views, the update, the premises (scope,
+distinct groups, separations) and the binding. It is made only when the record's binding is
+the one recomputed of the nest in the input, the record authorizes nothing, and the ordered
+fold is verified at the symbolic tier (`ContractFromRecord.h`).
+
+A backend (`IGemmBackend`, `GemmBackend.h`) can only refuse: `checkStatic` reads the
+contract, `checkRuntime` reads the contract and the values of a run, and each returns reasons
+to refuse. The contract has a reserved `epilogue` slot with no semantics defined; no record
+sets it and every target refuses a contract in which it is set.
+
+```
+gemm-opt input.mlir -o input.records.json                       # the records, once
+gemm-opt input.mlir --target=abstract --records=input.records.json
+gemm-opt input.mlir --target=systolic --records=input.records.json
+gemm-opt input.mlir --target=triton   --records=input.records.json \
+         --triton-artifacts=DIR --function=F --artifact-only -o F.manifest
+```
+
+| Target | What it takes | What it writes |
+|---|---|---|
+| `abstract` | any contract | the contract as text |
+| `systolic` | a `VERIFIED` box with no scope | the records file and the `systolic-opt` command line; nothing is linked or lowered here |
+| `triton` | a grouped f32 nest (one level each for P, I, J, K; rows of a group one scoped argument; a fold that may be reordered) | the manifest of the host shim: buckets of the row count and, with `--triton-artifacts`, each kernel's file, SHA-256 and parameters |
+
+The triton target's host shim (`TritonHostShim.h`, built with `-DGEMM_OPT_ENABLE_CUDA=ON`) is
+C++ on the CUDA driver API: it loads each kernel with `cuModuleLoadData` after comparing the
+manifest's binding with the caller's and the file's SHA-256 with the manifest's, runs the
+host guards (row counts inside the scope, disjoint rows of C, ids that are rows of X, C
+disjoint from what is read, the buffers and strides the kernel was compiled for), and
+launches with `cuLaunchKernel`. The kernels themselves are compiled once, outside the
+pipeline, by `tools/grouped-gemm-triton/export_artifacts.py` (Triton 3.7.0; another release
+is refused). The shim cannot check that a file is the kernel of this contract compiled with
+the manifest's N, K and block sizes: the SHA-256 says only that the file is the one the
+manifest was written with.
+
+Neither `gemm-opt` nor the backend layer runs or links Python
+(`test/gemm-opt/backend_no_python.test`). With `-DGEMM_OPT_ENABLE_TESTS=OFF`, CMake looks for
+no interpreter and `ninja` builds `gemm-opt` and the backend layer alone; the tests (lit, the
+oracles) are the only users of Python.
 
 ## Origin
 

@@ -7,7 +7,11 @@ enable_testing()
 get_filename_component(P2B_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 find_package(LLVM REQUIRED CONFIG)
 find_package(MLIR REQUIRED CONFIG)
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
+# Python runs the oracles and generators of the tests only. A build that includes this
+# directory with GEMM_OPT_ENABLE_TESTS off looks for no interpreter.
+if(NOT DEFINED GEMM_OPT_ENABLE_TESTS OR GEMM_OPT_ENABLE_TESTS)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+endif()
 # This project is never added by the production build. P2a's build and APIs
 # remain unchanged; its regression targets are reused as a subdirectory.
 if(NOT TARGET polynomial-cfg)

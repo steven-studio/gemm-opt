@@ -1,0 +1,2 @@
+e8_n2048_k2048 small_1_16         pad=19.7x ok=True multi=439 fixed64=637 B0_bmm=1130 B0max_bmm=681 B0_tri64=1263 B0_same64=1266 B2=fixed16:435us (e2e_unchecked, us)
+e8_n2048_k2048 mid_17_64          pad=4.1x ok=True multi=649 fixed64=651 B0_bmm=1152 B0max_bmm=867 B0_tri64=1285 B0_same64=1288 B2=fixed32:637us (e2e_unchecked, us)

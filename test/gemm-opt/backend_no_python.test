@@ -1,0 +1,11 @@
+# The pipeline runs no Python: the backend layer (the contract, the targets, the host shim)
+# includes no interpreter's header, starts no process, and the gemm-opt tool and the
+# backend's tests link no interpreter. Python is used by the tests' own tools only (lit,
+# the oracles), which CMake looks for only with GEMM_OPT_ENABLE_TESTS.
+RUN: not grep -rnE "Python\.h|PyObject|Py_Initialize|popen *\(|system *\(|execv|fork *\(|posix_spawn" %src_root/lib/Backend %src_root/include/GemmOpt/Backend
+RUN: grep -E "^build bin/(gemm-opt|gemm-opt-backend-test|gemm-opt-triton-host-test):" -A8 %obj_root/build.ninja > %t.link
+RUN: grep -c "LINK_LIBRARIES" %t.link
+RUN: not grep -iE "python|libpy" %t.link
+RUN: ldd %obj_root/bin/gemm-opt > %t.ldd
+RUN: ldd %obj_root/bin/gemm-opt-backend-test >> %t.ldd
+RUN: not grep -i python %t.ldd

@@ -99,16 +99,16 @@ TableRewrite readTablesAsParameters(func::FuncOp function, llvm::ArrayRef<TableS
       b.setInsertionPointAfter(load);
       Location loc = load.getLoc();
       // The linear index, row-major.
-      Value linear = b.create<arith::ConstantIndexOp>(loc, 0);
+      Value linear = arith::ConstantIndexOp::create(b, loc, 0);
       for (unsigned d = 0; d < shape.size(); ++d) {
-        Value extent = b.create<arith::ConstantIndexOp>(loc, shape[d]);
-        linear = b.create<arith::AddIOp>(loc, b.create<arith::MulIOp>(loc, linear, extent), load.getIndices()[d]);
+        Value extent = arith::ConstantIndexOp::create(b, loc, shape[d]);
+        linear = arith::AddIOp::create(b, loc, arith::MulIOp::create(b, loc, linear, extent), load.getIndices()[d]);
       }
       Value value = cellArgs.back();
       for (int64_t j = cells - 1; j-- > 0;) {
-        Value at = b.create<arith::ConstantIndexOp>(loc, j);
-        Value is = b.create<arith::CmpIOp>(loc, arith::CmpIPredicate::eq, linear, at);
-        value = b.create<arith::SelectOp>(loc, is, cellArgs[j], value);
+        Value at = arith::ConstantIndexOp::create(b, loc, j);
+        Value is = arith::CmpIOp::create(b, loc, arith::CmpIPredicate::eq, linear, at);
+        value = arith::SelectOp::create(b, loc, is, cellArgs[j], value);
       }
       // Every use of the loaded value reads the select; the load stays, unused, so that
       // an index outside the table stops the run as before.

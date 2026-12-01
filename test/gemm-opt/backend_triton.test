@@ -1,0 +1,77 @@
+# gemm-opt --target=triton: the contract of a grouped nest as the manifest the host shim
+# reads (GemmOpt/Backend/TritonHostShim.h). The record is the fixture of
+# tools/grouped-gemm-triton (a grouped f32 nest, rows of a group a scoped argument); the
+# kernels in Inputs/triton-artifacts were compiled from it once, outside the pipeline, by
+# tools/grouped-gemm-triton/export_artifacts.py.
+DEFINE: %{moe} = %src_root/tools/grouped-gemm-triton/test/moe_grouped.mlir --index-bit-width=16 --records=%src_root/tools/grouped-gemm-triton/test/moe_grouped.record.json
+
+# Without artifacts: the launch plan. The binding is the fixture's, recomputed of the input.
+RUN: %gemm-opt %{moe} --target=triton | FileCheck %s --check-prefix=PLAN
+PLAN: nest 0 of moe_grouped: target triton: accepted
+PLAN-NEXT: gemm-opt-triton-manifest/1
+PLAN-NEXT: binding generalized-gemm-nest-binding/1 3363a8609b666e44e3eac095e46728db1a3a682bf89618e2f7e6d53ae6eb87fd
+PLAN-NEXT: nest moe_grouped 0
+PLAN-NEXT: element f32
+PLAN-NEXT: shape groups 4 n 8 k 4
+PLAN-NEXT: rows argument 3 scope 0 128
+PLAN-NEXT: bucket m1_16 lo 1 hi 16 block_m 16 block_n 16 block_k 16 num_warps 4
+PLAN-NEXT: bucket m17_64 lo 17 hi 64 block_m 64 block_n 16 block_k 16 num_warps 4
+PLAN-NEXT: bucket m65_128 lo 65 hi 128 block_m 128 block_n 16 block_k 16 num_warps 8
+PLAN-NEXT: kernel m1_16 symbol grouped_gemm_m1_16 file - sha256 - shared 0 params -
+PLAN-NEXT: kernel m17_64 symbol grouped_gemm_m17_64 file - sha256 - shared 0 params -
+PLAN-NEXT: kernel m65_128 symbol grouped_gemm_m65_128 file - sha256 - shared 0 params -
+PLAN-NEXT: // 1 accepted, 0 refused
+
+RUN: %gemm-opt %{moe} --target=triton --triton-fixed-block-m=32 | FileCheck %s --check-prefix=FIXED
+FIXED: bucket m1_128_bm32 lo 1 hi 128 block_m 32 block_n 16 block_k 16 num_warps 4
+FIXED-NEXT: kernel m1_128_bm32 symbol grouped_gemm_m1_128_bm32
+
+# With artifacts: each kernel's file, its SHA-256 (the one sha256sum gives), the shared
+# memory of its metadata, and its parameters by name with the divisibility it was compiled
+# for. The strides that were 1 at compile time are no parameters.
+RUN: %gemm-opt %{moe} --target=triton --triton-artifacts=%S/Inputs/triton-artifacts --artifact-only -o %t.manifest
+RUN: FileCheck %s --check-prefix=KERNELS < %t.manifest
+KERNELS: gemm-opt-triton-manifest/1
+KERNELS: kernel m1_16 symbol grouped_gemm_m1_16 file grouped_gemm_m1_16.ptx sha256 [[SHA:[0-9a-f]+]] shared 2048 params x_ptr:ptr:16,w_ptr:ptr:16,c_ptr:ptr:16,sorted_token_ids_ptr:ptr:16,group_offsets_ptr:ptr:16,work_group_ptr:ptr:16,work_row_ptr:ptr:16,group_rows_ptr:ptr:16,stride_xt:i32:1,stride_we:i32:16,stride_wk:i32:1,stride_cr:i32:1{{$}}
+KERNELS-NEXT: kernel m17_64 symbol grouped_gemm_m17_64 file grouped_gemm_m17_64.ptx
+KERNELS-NEXT: kernel m65_128 symbol grouped_gemm_m65_128 file grouped_gemm_m65_128.ptx
+RUN: sha256sum %S/Inputs/triton-artifacts/grouped_gemm_m1_16.ptx > %t.sum
+RUN: cat %t.manifest >> %t.sum
+RUN: FileCheck %s --check-prefix=SUM < %t.sum
+SUM: {{^}}[[SHA:[0-9a-f]+]] {{.*}}grouped_gemm_m1_16.ptx
+SUM: kernel m1_16 symbol grouped_gemm_m1_16 file grouped_gemm_m1_16.ptx sha256 [[SHA]] shared
+
+# What the artifacts must say. Metadata of another launch, of another release of the
+# compiler, a parameter list that is not the PTX entry's, and a missing file are refused.
+RUN: rm -rf %t.warps && mkdir %t.warps && cp %S/Inputs/triton-artifacts/* %t.warps/
+RUN: sed -i "s/\"num_warps\": 4/\"num_warps\": 2/" %t.warps/grouped_gemm_m1_16.json
+RUN: %gemm-opt %{moe} --target=triton --triton-artifacts=%t.warps | FileCheck %s --check-prefix=WARPS
+WARPS: target triton: refused: kernel grouped_gemm_m1_16: the metadata's num_warps is 2, and the bucket is launched with 4
+WARPS: // 0 accepted, 1 refused
+
+RUN: rm -rf %t.release && mkdir %t.release && cp %S/Inputs/triton-artifacts/* %t.release/
+RUN: sed -i "s/\"triton_version\": \"3.7.0\"/\"triton_version\": \"3.8.0\"/" %t.release/grouped_gemm_m17_64.json
+RUN: %gemm-opt %{moe} --target=triton --triton-artifacts=%t.release | FileCheck %s --check-prefix=RELEASE
+RELEASE: target triton: refused: kernel grouped_gemm_m17_64: the metadata's triton_version is 3.8.0, and the order of a kernel's parameters was checked for release 3.7.0
+
+RUN: rm -rf %t.params && mkdir %t.params && cp %S/Inputs/triton-artifacts/* %t.params/
+RUN: sed -i "s/%%stride_cr: i32/%%stride_cr: !tt.ptr<i32>/" %t.params/grouped_gemm_m65_128.ttir
+RUN: %gemm-opt %{moe} --target=triton --triton-artifacts=%t.params | FileCheck %s --check-prefix=PARAMS
+PARAMS: target triton: refused: kernel grouped_gemm_m65_128: the PTX entry's parameters are not the .ttir's followed by two pointers
+
+RUN: rm -rf %t.gone && mkdir %t.gone && cp %S/Inputs/triton-artifacts/* %t.gone/ && rm %t.gone/grouped_gemm_m1_16.ptx
+RUN: %gemm-opt %{moe} --target=triton --triton-artifacts=%t.gone | FileCheck %s --check-prefix=GONE
+GONE: target triton: refused: kernel grouped_gemm_m1_16: the artifacts directory has no grouped_gemm_m1_16.ptx, .json and .ttir
+
+# The other targets on the same contract: the abstract one prints it with its premises,
+# and the systolic one refuses a grouped nest.
+RUN: %gemm-opt %{moe} --target=abstract | FileCheck %s --check-prefix=ABSTRACT
+ABSTRACT: status: VERIFIED_NOT_MAPPED; ordered fold verified
+ABSTRACT: level 0: role P, ascending, [0, 4), extent 4
+ABSTRACT: group axis: level 0, extent 4
+ABSTRACT: parametric extent: M_p on role I (level 1), affine, uniform over groups; upper reads argument 3 * 1 in [0, 128]
+ABSTRACT: premise: argument 3 in [0, 128]
+ABSTRACT: epilogue: none
+RUN: %gemm-opt %{moe} --target=systolic | FileCheck %s --check-prefix=SYSTOLIC
+SYSTOLIC: nest 0 of moe_grouped: target systolic: refused: the record is VERIFIED_NOT_MAPPED
+SYSTOLIC: // 0 accepted, 1 refused

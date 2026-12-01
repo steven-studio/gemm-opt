@@ -1088,6 +1088,13 @@ json::Object toJSON(const NestRecord &r, const std::vector<FunctionRoot> &roots)
       reductionFlags.push_back(name);
     for (const std::string &name : flagNames(r.multiplyFlags, isFloat))
       multiplyFlags.push_back(name);
+    // Named, and not written inside the initializer below: GCC's -Wdangling-pointer takes a
+    // json::Object built in one arm of a conditional there for a temporary that is used
+    // after its end.
+    json::Value extentsValue(nullptr);
+    if (r.extents)
+      extentsValue = json::Object{
+          {"M", (int64_t)(*r.extents)[0]}, {"N", (int64_t)(*r.extents)[1]}, {"K", (int64_t)(*r.extents)[2]}};
     json::Object gemm{
         {"group", (int64_t)*r.group},
         {"candidate", (int64_t)*r.candidate},
@@ -1095,10 +1102,7 @@ json::Object toJSON(const NestRecord &r, const std::vector<FunctionRoot> &roots)
         {"axes", std::move(axes)},
         {"guard", r.guard},
         {"box", r.box},
-        {"extents", r.extents ? json::Value(json::Object{{"M", (int64_t)(*r.extents)[0]},
-                                                         {"N", (int64_t)(*r.extents)[1]},
-                                                         {"K", (int64_t)(*r.extents)[2]}})
-                              : json::Value(nullptr)},
+        {"extents", std::move(extentsValue)},
         {"views", std::move(views)},
         {"accumulation",
          json::Object{{"statement", r.accumulatorFirst ? "C[h] := C[h] + A[f] * B[g]" : "C[h] := A[f] * B[g] + C[h]"},
@@ -1151,7 +1155,15 @@ json::Object toJSON(const NestRecord &r, const std::vector<FunctionRoot> &roots)
       return out;
     };
     json::Array extents;
-    for (const NestParametricExtent &extent : r.parametricExtents)
+    for (const NestParametricExtent &extent : r.parametricExtents) {
+      // Named for the same reason as extentsValue above.
+      json::Value lowerForm(nullptr), upperForm(nullptr);
+      if (extent.affine) {
+        lowerForm = json::Object{{"constant", extent.lowerConstant},
+                                 {"parameters", parametersJSON(extent.lowerParameters)}};
+        upperForm = json::Object{{"constant", extent.upperConstant},
+                                 {"parameters", parametersJSON(extent.upperParameters)}};
+      }
       extents.push_back(json::Object{
           {"level", (int64_t)extent.level},
           {"axis", axisName(extent.axis)},
@@ -1159,13 +1171,10 @@ json::Object toJSON(const NestRecord &r, const std::vector<FunctionRoot> &roots)
           {"lower", extent.lower ? json::Value(*extent.lower) : json::Value(extent.lowerText)},
           {"upper", extent.upper ? json::Value(*extent.upper) : json::Value(extent.upperText)},
           {"affine", extent.affine},
-          {"lower_form", extent.affine ? json::Value(json::Object{{"constant", extent.lowerConstant},
-                                                                  {"parameters", parametersJSON(extent.lowerParameters)}})
-                                       : json::Value(nullptr)},
-          {"upper_form", extent.affine ? json::Value(json::Object{{"constant", extent.upperConstant},
-                                                                  {"parameters", parametersJSON(extent.upperParameters)}})
-                                       : json::Value(nullptr)},
+          {"lower_form", std::move(lowerForm)},
+          {"upper_form", std::move(upperForm)},
           {"uniform_over_groups", !extent.readsLevels}});
+    }
     gemm["parametric_extents"] = std::move(extents);
     out["gemm"] = std::move(gemm);
   } else {

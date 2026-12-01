@@ -18,12 +18,18 @@ set(GEMM_OPT_LIT_SUITES
   "${PROJECT_BINARY_DIR}/research/polynomial-summation-mlir/p2a-lit"
   "${PROJECT_BINARY_DIR}/research/polynomial-termination/lit")
 
+# The device test of the triton target's host shim, when the shim is built.
+set(GEMM_OPT_CUDA_TEST_TARGETS)
+if(GEMM_OPT_ENABLE_CUDA)
+  set(GEMM_OPT_CUDA_TEST_TARGETS gemm-opt-triton-host-test)
+endif()
+
 set(GEMM_OPT_LIT_ARGS "-sv" CACHE STRING "Arguments of lit in check-gemm-opt")
 separate_arguments(GEMM_OPT_LIT_ARGS_LIST UNIX_COMMAND "${GEMM_OPT_LIT_ARGS}")
 
 add_custom_target(check-gemm-opt
   COMMAND "${GEMM_OPT_LIT}" ${GEMM_OPT_LIT_ARGS_LIST} ${GEMM_OPT_LIT_SUITES}
-  DEPENDS gemm-opt
+  DEPENDS gemm-opt gemm-opt-backend-test ${GEMM_OPT_CUDA_TEST_TARGETS}
     generalized-gemm-report generalized-gemm-termination-report generalized-gemm-coordinate-report
     generalized-gemm-synthesis-report generalized-gemm-computation-report
     generalized-gemm-domain-report generalized-gemm-nest-report

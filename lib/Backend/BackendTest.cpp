@@ -1,0 +1,346 @@
+//===- BackendTest.cpp - The backend layer without a device or a record ---===//
+//
+// Prints one line per check, `ok: ...` or `FAILED: ...`, and exits with 1 when any failed.
+// test/gemm-opt/backend_host.test runs it. The contracts here are built by hand, which is
+// what lets the reserved epilogue be set: no record can set it.
+//
+//===----------------------------------------------------------------------===//
+#include "GemmOpt/Backend/GemmBackend.h"
+#include "GemmOpt/Backend/TritonHostShim.h"
+
+#include <iostream>
+
+using namespace mlir::gemm_opt::backend;
+
+namespace {
+
+int failures = 0;
+
+void check(bool condition, const std::string &what) {
+  std::cout << (condition ? "ok: " : "FAILED: ") << what << "\n";
+  failures += !condition;
+}
+
+bool mentions(const std::vector<std::string> &refusals, const std::string &text) {
+  for (const std::string &refusal : refusals)
+    if (refusal.find(text) != std::string::npos)
+      return true;
+  return false;
+}
+
+ContractView view(int root, unsigned first, unsigned second, unsigned third) {
+  ContractView out;
+  out.root.id = root;
+  out.root.argument = true;
+  out.root.argNumber = unsigned(root);
+  out.root.type = "memref";
+  out.proposed = out.affine = out.proved = true;
+  for (unsigned level : {first, second, third}) {
+    ContractViewDimension dimension;
+    dimension.affine = true;
+    dimension.levels = {{level, 1}};
+    dimension.form = "level" + std::to_string(level);
+    out.dimensions.push_back(dimension);
+  }
+  return out;
+}
+
+/// A grouped nest as the triton target takes it: P, I, J, K at levels 0 to 3, four groups,
+/// N = 8, K = 4, and the rows of a group argument 3 in [0, 128].
+GemmContract grouped() {
+  GemmContract c;
+  c.function = "moe";
+  c.loop = "scf.for";
+  c.bindingScheme = "generalized-gemm-nest-binding/1";
+  c.bindingSha256 = std::string(64, 'a');
+  c.indexWidth = 64;
+  c.status = "VERIFIED_NOT_MAPPED";
+  c.refusals = {"the family has a batch coordinate (axis P), and batches are not mapped"};
+  c.orderedFoldVerified = c.computationSymbolicVerified = true;
+  c.holdsFor = "runs that complete";
+  auto level = [](char axis, std::optional<uint64_t> extent) {
+    ContractLevel l;
+    l.axis = axis;
+    l.lower = 0;
+    if (extent) {
+      l.upper = int64_t(*extent);
+      l.extent = extent;
+    } else {
+      l.upperText = "(param 0)";
+    }
+    return l;
+  };
+  c.levels = {level('P', 4), level('I', std::nullopt), level('J', 8), level('K', 4)};
+  c.guard = "true";
+  ContractGroupAxis group;
+  group.lower = 0;
+  group.extent = 4;
+  c.groupAxis = group;
+  ContractParametricExtent rows;
+  rows.level = 1;
+  rows.axis = 'I';
+  rows.symbol = "M_p";
+  rows.affine = rows.uniformOverGroups = true;
+  ContractBoundParameter parameter;
+  parameter.coefficient = 1;
+  parameter.source = "argument";
+  parameter.argument = 3;
+  parameter.scope = std::make_pair<int64_t, int64_t>(0, 128);
+  rows.upperParameters = {parameter};
+  c.parametricExtents = {rows};
+  c.a = view(0, 0, 1, 3);
+  c.b = view(1, 0, 3, 2);
+  c.c = view(2, 0, 1, 2);
+  c.update.element = "f32";
+  c.update.reduction = "fadd";
+  c.update.multiply = "fmul";
+  c.update.fold = "ORDERED_FLOAT";
+  c.update.statement = "C[h] := C[h] + A[f] * B[g]";
+  c.update.accumulatorFirst = c.update.sitesAgree = true;
+  c.update.reductionFlags = {"reassoc"};
+  c.update.otherWrites = 0;
+  c.reassociation.permitted = true;
+  c.reassociation.basis = "source flag";
+  c.scope = {{3, 0, 128}};
+  c.separations = {{0, 2, true, "assumption", true}, {1, 2, true, "assumption", true}};
+  return c;
+}
+
+/// A dense box as the systolic target takes it: I, J, K at levels 0 to 2.
+GemmContract dense() {
+  GemmContract c = grouped();
+  c.status = "VERIFIED";
+  c.refusals.clear();
+  c.levels.erase(c.levels.begin());
+  c.levels[0].upper = 16;
+  c.levels[0].extent = 16;
+  c.levels[0].upperText.clear();
+  c.box = true;
+  c.extents = std::array<uint64_t, 3>{16, 8, 4};
+  c.groupAxis.reset();
+  c.parametricExtents.clear();
+  c.scope.clear();
+  return c;
+}
+
+void sha256() {
+  // FIPS 180-4's examples: the empty message, "abc", and the 56-byte message of two blocks.
+  check(sha256Hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "sha256 of the empty message");
+  check(sha256Hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256 of abc");
+  check(sha256Hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+        "sha256 of a message of two blocks");
+}
+
+void csr() {
+  // REPRODUCE.md, "Record and CSR": 8 tokens, top-2, 4 experts; every token chooses expert
+  // 0, tokens 0 to 4 also expert 1 and tokens 5 to 7 expert 2.
+  std::vector<int32_t> experts;
+  for (int t = 0; t < 8; ++t) {
+    experts.push_back(0);
+    experts.push_back(t < 5 ? 1 : 2);
+  }
+  TwoLevelCsr out;
+  std::string error;
+  check(buildTwoLevelCsr(experts, 2, 4, out, error), "the two CSR layers of the documented routing");
+  check(out.groupRows == std::vector<int32_t>{8, 5, 3, 0}, "group_rows = [8, 5, 3, 0]");
+  check(out.groupOffsets == std::vector<int32_t>{0, 8, 13, 16}, "group_offsets = [0, 8, 13, 16]");
+  check(out.sortedTokenIds == std::vector<int32_t>{0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7},
+        "sorted_token_ids as documented");
+  check(out.source == std::vector<int32_t>{0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15},
+        "src as documented");
+  check(!buildTwoLevelCsr({0, 4}, 2, 4, out, error), "an expert outside the groups is refused");
+  check(!buildTwoLevelCsr({0, 1, 2}, 2, 4, out, error), "a routing that is no whole number of tokens is refused");
+}
+
+void targets() {
+  const GemmContract moe = grouped(), box = dense();
+  for (const std::string &name : backendNames()) {
+    std::unique_ptr<IGemmBackend> backend = createBackend(name);
+    check(backend && name == backend->name(), "target " + name + " exists");
+    // The reserved epilogue: refused by every target, statically and at run time.
+    GemmContract withEpilogue = name == "systolic" ? box : moe;
+    check(!mentions(backend->checkStatic(withEpilogue), "epilogue"), name + ": no epilogue, no such refusal");
+    withEpilogue.epilogue = ContractEpilogue{"J += f(x)", ""};
+    std::string artifact = "stale";
+    check(mentions(backend->checkStatic(withEpilogue), "epilogue"), name + ": an epilogue is refused statically");
+    check(mentions(backend->checkRuntime(withEpilogue, RuntimeBindings()), "epilogue"),
+          name + ": an epilogue is refused at run time");
+    check(!backend->handoff(withEpilogue, BackendOptions(), artifact).empty() && artifact.empty(),
+          name + ": an epilogue is handed nowhere");
+    // An unverified contract.
+    GemmContract unverified = moe;
+    unverified.orderedFoldVerified = false;
+    check(mentions(backend->checkStatic(unverified), "ordered fold"), name + ": an unverified fold is refused");
+    GemmContract unbound = moe;
+    unbound.bindingSha256.clear();
+    check(mentions(backend->checkStatic(unbound), "binding"), name + ": a contract with no binding is refused");
+  }
+  check(!createBackend("fpga"), "an unknown target has no backend");
+
+  std::unique_ptr<IGemmBackend> abstract = createBackend("abstract"), systolic = createBackend("systolic"),
+                                triton = createBackend("triton");
+  check(abstract->checkStatic(moe).empty() && abstract->checkStatic(box).empty(), "abstract takes both contracts");
+  check(systolic->checkStatic(box).empty(), "systolic takes the dense box");
+  check(mentions(systolic->checkStatic(moe), "VERIFIED_NOT_MAPPED"), "systolic refuses the grouped nest");
+  check(triton->checkStatic(moe).empty(), "triton takes the grouped nest");
+  check(mentions(triton->checkStatic(box), "group axis"), "triton refuses the dense box");
+
+  // The systolic hand-off names files; without them it refuses.
+  std::string artifact;
+  BackendOptions options;
+  check(mentions(systolic->handoff(box, options, artifact), "--records"), "systolic: no records file, no hand-off");
+  options.recordsPath = "r.json";
+  options.inputPath = "in.mlir";
+  check(systolic->handoff(box, options, artifact).empty() &&
+            artifact.find("nest-records=r.json record-driven=true") != std::string::npos,
+        "systolic: the hand-off names the records file");
+
+  // What triton refuses of a contract.
+  auto refuses = [&](const char *what, const char *text, void (*change)(GemmContract &)) {
+    GemmContract changed = grouped();
+    change(changed);
+    check(mentions(triton->checkStatic(changed), text), std::string("triton refuses ") + what);
+  };
+  refuses("a fold that may not be reordered", "reordered", [](GemmContract &c) { c.reassociation.permitted = false; });
+  refuses("an integer element", "f32", [](GemmContract &c) { c.update.element = "bv32"; });
+  refuses("a guard", "guard", [](GemmContract &c) { c.guard = "(i < j)"; });
+  refuses("a view that is not proved", "view of A", [](GemmContract &c) { c.a.proved = false; });
+  refuses("a view with a scaled index", "dimension 1 of the view of C",
+          [](GemmContract &c) { c.c.dimensions[1].levels[0].second = 2; });
+  refuses("a row count with no scope", "scoped argument",
+          [](GemmContract &c) { c.parametricExtents[0].upperParameters[0].scope.reset(); });
+  refuses("a scope over another argument", "scope", [](GemmContract &c) { c.scope.push_back({1, 0, 9}); });
+  refuses("a premise of distinct arguments", "pairwise distinct", [](GemmContract &c) {
+    c.distinct = {{0, 1}};
+    c.distinctIsPremise = true;
+  });
+  refuses("a write outside the update", "outside the multiply-accumulate",
+          [](GemmContract &c) { c.update.otherWrites = 1; });
+}
+
+void premises() {
+  std::unique_ptr<IGemmBackend> abstract = createBackend("abstract");
+  GemmContract c = grouped();
+  RuntimeBindings run;
+  run.arguments = {{3, 64}};
+  run.roots = {{0, 0x1000, 0x100}, {1, 0x2000, 0x100}, {2, 0x3000, 0x100}};
+  check(abstract->checkRuntime(c, run).empty(), "a run inside the premises is not refused");
+  run.arguments = {{3, 129}};
+  check(mentions(abstract->checkRuntime(c, run), "outside the contract's scope"), "an argument outside the scope");
+  run.arguments.clear();
+  check(mentions(abstract->checkRuntime(c, run), "no value in this run"), "a scoped argument with no value");
+  run.arguments = {{3, 64}};
+  run.roots[2].address = 0x1080;
+  check(mentions(abstract->checkRuntime(c, run), "share memory"), "two roots assumed apart that overlap");
+  run.roots.pop_back();
+  check(mentions(abstract->checkRuntime(c, run), "does not say where"), "a root assumed apart with no span");
+  c.distinct = {{3, 4}};
+  c.distinctIsPremise = true;
+  run.roots = {{0, 0x1000, 0x100}, {1, 0x2000, 0x100}, {2, 0x3000, 0x100}};
+  run.arguments = {{3, 7}, {4, 7}};
+  check(mentions(abstract->checkRuntime(c, run), "assumes them distinct"), "two arguments assumed distinct are equal");
+}
+
+void manifestAndGuards() {
+  std::unique_ptr<IGemmBackend> triton = createBackend("triton");
+  std::string text, error;
+  check(triton->handoff(grouped(), BackendOptions(), text).empty(), "triton: a launch plan with no artifacts");
+  std::cout << text;
+  TritonManifest manifest;
+  check(parseTritonManifest(text, manifest, error) && printTritonManifest(manifest) == text,
+        "the manifest reads back as written");
+  check(manifest.buckets.size() == 3 && manifest.kernels[0].file.empty(), "three buckets, no compiled kernel");
+  check(!parseTritonManifest("gemm-opt-triton-manifest/0\n", manifest, error), "another format is no manifest");
+  std::string truncated = text.substr(0, text.rfind("kernel "));
+  check(!parseTritonManifest(truncated, manifest, error), "a manifest with a kernel missing is refused");
+  check(parseTritonManifest(text, manifest, error), "the manifest again");
+
+  BackendOptions fixed;
+  fixed.fixedBlockM = 32;
+  std::string one;
+  check(triton->handoff(grouped(), fixed, one).empty() && one.find("bucket m1_128_bm32 ") != std::string::npos,
+        "triton: one bucket with a fixed BLOCK_M");
+  fixed.fixedBlockM = 48;
+  check(mentions(triton->handoff(grouped(), fixed, one), "fixed BLOCK_M"), "triton: a BLOCK_M that is none of them");
+  BackendOptions missing;
+  missing.artifactsDir = "/nonexistent-artifacts";
+  check(mentions(triton->handoff(grouped(), missing, one), "has no grouped_gemm_m1_16.ptx") && one.empty(),
+        "triton: an artifacts directory without the kernels");
+
+  // The worklists: 8 rows in the first bucket, 40 in the second (one item of 64), 100 in
+  // the third (one item of 128), and an empty group.
+  std::vector<TritonWorklist> lists;
+  check(buildTritonWorklists(manifest, {8, 40, 100, 0}, lists).empty() && lists.size() == 3 &&
+            lists[0].group == std::vector<int32_t>{0} && lists[1].group == std::vector<int32_t>{1} &&
+            lists[2].group == std::vector<int32_t>{2} && lists[2].row == std::vector<int32_t>{0},
+        "one item per group with rows, in its bucket");
+  check(mentions(buildTritonWorklists(manifest, {8, 129, 0, 0}, lists), "outside the contract's scope") &&
+            lists[0].group.empty(),
+        "a row count outside the scope launches nothing");
+  check(mentions(buildTritonWorklists(manifest, {8, 8}, lists), "row counts for 4 groups"), "a count per group");
+
+  check(checkTritonGroupRows({0, 8, 48, 148}, {8, 40, 100, 0}, 148, 148).empty(), "disjoint rows inside C");
+  check(mentions(checkTritonGroupRows({0, 7, 48, 0}, {8, 40, 100, 0}, 148, 148), "same rows of C"),
+        "two groups on the same rows");
+  check(mentions(checkTritonGroupRows({0, 8, 48, 0}, {8, 40, 100, 0}, 147, 148), "fall outside"),
+        "rows past the end of C");
+  check(checkTritonTokenIds({0, 1, 99, 2}, {0, 3}, {2, 1}, 3).empty(), "an id outside every group is not read");
+  check(mentions(checkTritonTokenIds({0, 3, 0, 2}, {0, 3}, {2, 1}, 3), "read row 3 of X"), "an id that is no row of X");
+  check(mentions(checkTritonTokenIds({0, -1, 0, 2}, {0, 3}, {2, 1}, 3), "read row -1"), "a negative id");
+  check(checkTritonDisjoint({"C", 0x1000, 0x100}, {{"X", 0x1100, 0x100}}).empty(), "C next to X");
+  check(mentions(checkTritonDisjoint({"C", 0x1000, 0x100}, {{"X", 0x10ff, 0x100}}), "C overlaps X"), "C over X");
+
+  // A kernel compiled with stride_xk, stride_wn and stride_cn equal to 1, and pointers and
+  // one stride that were multiples of 16.
+  TritonKernel kernel;
+  kernel.bucket = "m1_16";
+  kernel.symbol = "grouped_gemm_m1_16";
+  kernel.file = "grouped_gemm_m1_16.ptx";
+  for (const char *name : {"x_ptr", "w_ptr", "c_ptr", "sorted_token_ids_ptr", "group_offsets_ptr", "work_group_ptr",
+                           "work_row_ptr", "group_rows_ptr"})
+    kernel.parameters.push_back({name, true, 16});
+  kernel.parameters.push_back({"stride_xt", false, 1});
+  kernel.parameters.push_back({"stride_we", false, 16});
+  kernel.parameters.push_back({"stride_wk", false, 1});
+  kernel.parameters.push_back({"stride_cr", false, 1});
+  TritonLaunch launch;
+  launch.x = 0x10000;
+  launch.w = 0x20000;
+  launch.c = 0x30000;
+  launch.sortedTokenIds = 0x40000;
+  launch.groupOffsets = 0x50000;
+  launch.groupRows = 0x60000;
+  launch.strideXt = 4;
+  launch.strideWe = 32;
+  launch.strideWk = 8;
+  launch.strideCr = 8;
+  check(checkTritonKernelAbi(kernel, launch).empty(), "a run the kernel was compiled for");
+  TritonLaunch other = launch;
+  other.strideXk = 2;
+  check(mentions(checkTritonKernelAbi(kernel, other), "stride_xk is 2, and the kernel has no parameter for it"),
+        "a stride the kernel was compiled as 1");
+  other = launch;
+  other.strideWe = 40;
+  check(mentions(checkTritonKernelAbi(kernel, other), "stride_we is 40"), "a stride that is no multiple of 16");
+  other = launch;
+  other.c = 0x30004;
+  check(mentions(checkTritonKernelAbi(kernel, other), "c_ptr is not aligned"), "a pointer that is not aligned");
+  other = launch;
+  other.w = 0;
+  check(mentions(checkTritonKernelAbi(kernel, other), "w_ptr is a null pointer"), "a null pointer");
+  kernel.parameters.erase(kernel.parameters.begin());
+  check(mentions(checkTritonKernelAbi(kernel, launch), "no parameter x_ptr"), "a kernel without a pointer it needs");
+}
+
+} // namespace
+
+int main() {
+  sha256();
+  csr();
+  targets();
+  premises();
+  manifestAndGuards();
+  std::cout << (failures ? "FAILED: " : "passed: ") << failures << " failures\n";
+  return failures ? 1 : 0;
+}

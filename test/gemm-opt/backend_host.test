@@ -1,0 +1,22 @@
+# The backend layer without a device and without a record (lib/Backend/BackendTest.cpp):
+# SHA-256 against FIPS 180-4's examples, the two CSR layers of the documented routing, what
+# each target refuses of a contract built by hand (the reserved epilogue among it), the
+# premises a run is held to, the triton manifest, and the host guards.
+RUN: %backend-test | FileCheck %s
+CHECK-NOT: FAILED
+CHECK: ok: sha256 of abc
+CHECK: ok: group_offsets = [0, 8, 13, 16]
+CHECK: ok: abstract: an epilogue is refused statically
+CHECK: ok: abstract: an epilogue is refused at run time
+CHECK: ok: abstract: an epilogue is handed nowhere
+CHECK: ok: systolic: an epilogue is refused statically
+CHECK: ok: systolic: an epilogue is handed nowhere
+CHECK: ok: triton: an epilogue is refused statically
+CHECK: ok: triton: an epilogue is handed nowhere
+CHECK: ok: an argument outside the scope
+CHECK: gemm-opt-triton-manifest/1
+CHECK: ok: the manifest reads back as written
+CHECK: ok: a row count outside the scope launches nothing
+CHECK: ok: a stride the kernel was compiled as 1
+CHECK-NOT: FAILED
+CHECK: passed: 0 failures

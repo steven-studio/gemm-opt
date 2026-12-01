@@ -46,7 +46,7 @@ def load(path, name):
     return mod
 
 
-def make_variants(record, outdir, emit=None):
+def make_variants(record, outdir, emit=None, fixed=(128, 64, 16)):
     """All variants from the generator itself: multi (default buckets) and
     --fixed-block-m 16/64/128 (native, no patching). One harness-composed control,
     split<n>_128: the native fixed128 kernel launched once per multi bucket (same work
@@ -58,7 +58,7 @@ def make_variants(record, outdir, emit=None):
     p_multi = os.path.join(outdir, "kernels_multi.py")
     assert emit(p_multi, []) == 0
     v["multi"] = load(p_multi, "k_multi")
-    for bm in (128, 64, 16):
+    for bm in fixed:
         path = os.path.join(outdir, f"kernels_fixed{bm}.py")
         assert emit(path, ["--fixed-block-m", str(bm)]) == 0
         v[f"fixed{bm}"] = load(path, f"k_fixed{bm}")

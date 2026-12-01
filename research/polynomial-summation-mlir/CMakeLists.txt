@@ -8,7 +8,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 get_filename_component(P1_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 find_package(LLVM REQUIRED CONFIG)
 find_package(MLIR REQUIRED CONFIG)
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
+# Python runs the oracles and generators of the tests only. A build that includes this
+# directory with GEMM_OPT_ENABLE_TESTS off looks for no interpreter.
+if(NOT DEFINED GEMM_OPT_ENABLE_TESTS OR GEMM_OPT_ENABLE_TESTS)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+endif()
 enable_testing()
 if(NOT TARGET polynomial-summation)
   add_subdirectory("${P1_ROOT}/research/polynomial-summation" p0)

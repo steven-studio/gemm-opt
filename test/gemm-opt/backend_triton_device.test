@@ -1,0 +1,29 @@
+# The triton target's host shim on a CUDA device (lib/Backend/TritonHostTest.cpp): the
+# kernels of the manifest are loaded with cuModuleLoadData after their SHA-256 is compared,
+# launched with cuLaunchKernel, and C is compared with the loop nest computed on the host.
+# Every refusal launches nothing. Needs -DGEMM_OPT_ENABLE_CUDA=ON and a device (the kernels
+# in Inputs/triton-artifacts are compiled for sm_75).
+REQUIRES: cuda-host
+DEFINE: %{moe} = %src_root/tools/grouped-gemm-triton/test/moe_grouped.mlir --index-bit-width=16 --records=%src_root/tools/grouped-gemm-triton/test/moe_grouped.record.json
+RUN: %gemm-opt %{moe} --target=triton --triton-artifacts=%S/Inputs/triton-artifacts --artifact-only -o %t.manifest
+RUN: %triton-host-test %t.manifest %S/Inputs/triton-artifacts | FileCheck %s
+CHECK-NOT: FAILED
+CHECK: ok: a manifest of another binding is not loaded
+CHECK: ok: the kernels load after their SHA-256 is compared
+CHECK: ok: a row count outside the scope launches nothing
+CHECK: ok: two groups on the same rows of C launches nothing
+CHECK: ok: an id that is no row of X launches nothing
+CHECK: ok: C aliased with X launches nothing
+CHECK: ok: a stride the kernels were not compiled for launches nothing
+CHECK: ok: the run inside the contract is launched
+CHECK: ok: C is the loop nest's result to a relative error of 1e-5
+CHECK: passed: 0 failures
+
+# A kernel file changed after the manifest was written is not loaded.
+RUN: rm -rf %t.tampered && mkdir %t.tampered && cp %S/Inputs/triton-artifacts/* %t.tampered/
+RUN: echo "// changed" >> %t.tampered/grouped_gemm_m17_64.ptx
+RUN: %triton-host-test %t.manifest %t.tampered tampered | FileCheck %s --check-prefix=TAMPERED
+TAMPERED-NOT: FAILED
+TAMPERED: ok: a kernel file with another SHA-256 is not loaded
+TAMPERED: ok: and nothing can be launched
+TAMPERED: passed: 0 failures

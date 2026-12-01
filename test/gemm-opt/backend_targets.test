@@ -1,0 +1,82 @@
+# gemm-opt --target: each nest's contract (GemmOpt/Backend/GemmContract.h), made of its
+# record only when the record is about this nest, and handed to a backend that can only
+# refuse (GemmOpt/Backend/GemmBackend.h). The records are computed once and read by each
+# target, as a backend reads them.
+RUN: %gemm-opt %S/Inputs/gemms.mlir "--authorize=roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=1 --timeout-ms=120000 --rlimit=20000000 -o %t.json
+
+# abstract: the contract as text. A nest whose record verifies no GEMM has no contract.
+RUN: %gemm-opt %S/Inputs/gemms.mlir --target=abstract --records=%t.json | FileCheck %s --check-prefix=ABSTRACT
+ABSTRACT: // gemm-opt: target abstract on {{.*}} at a 64-bit index
+ABSTRACT: nest 0 of single: target abstract: accepted
+ABSTRACT-NEXT: contract: nest 0 of single (affine.for)
+ABSTRACT-NEXT: binding: generalized-gemm-nest-binding/1 sha256 {{[0-9a-f]+}} at a 64-bit index
+ABSTRACT-NEXT: status: VERIFIED; ordered fold verified; computation verified at the symbolic tier; holds for runs that complete
+ABSTRACT-NEXT: level 0: role I, ascending, [0, 16), extent 16
+ABSTRACT-NEXT: level 1: role J, ascending, [0, 8), extent 8
+ABSTRACT-NEXT: level 2: role K, ascending, [0, 12), extent 12
+ABSTRACT-NEXT: domain: box, guard true
+ABSTRACT-NEXT: extents: M 16, N 8, K 12
+ABSTRACT-NEXT: view C: root 2 (argument 2, memref<16x8xf32>), affine, proved: [level0, level1]
+ABSTRACT-NEXT: view A: root 0 (argument 0, memref<16x12xf32>), affine, proved: [level0, level2]
+ABSTRACT-NEXT: view B: root 1 (argument 1, memref<12x8xf32>), affine, proved: [level2, level1]
+ABSTRACT-NEXT: update: C[h] := C[h] + A[f] * B[g]; element f32; fadd [reassoc] of fmul []; fold ORDERED_FLOAT; accumulator first; other writes 0
+ABSTRACT-NEXT: reassociation: permitted (basis: source flag)
+ABSTRACT: premise: roots 0 and 2 apart (assumption, used)
+ABSTRACT-NEXT: premise: roots 1 and 2 apart (assumption, used)
+ABSTRACT-NEXT: epilogue: none
+ABSTRACT: nest 0 of strict: target abstract: accepted
+ABSTRACT: reassociation: not permitted (basis: none)
+ABSTRACT: nest 0 of zero: no contract: the record's status is NO_GEMM
+ABSTRACT: // 3 accepted, 1 refused
+
+# systolic: the hand-off names the records file and the other project's command line, and
+# nothing is lowered here.
+RUN: %gemm-opt %S/Inputs/gemms.mlir --target=systolic --records=%t.json --function=strict | FileCheck %s --check-prefix=SYSTOLIC
+SYSTOLIC: nest 0 of strict: target systolic: accepted
+SYSTOLIC-NEXT: handoff: nest 0 of strict, binding sha256 {{[0-9a-f]+$}}
+SYSTOLIC-NEXT: extents: M 16, N 8, K 12
+SYSTOLIC-NEXT: records: {{.*}}.json
+SYSTOLIC-NEXT: command: systolic-opt {{.*}}gemms.mlir --systolic-declare-fpga-fleet --affine-matmul-to-systolic="nest-records={{.*}}.json record-driven=true"
+SYSTOLIC: // 1 accepted, 0 refused
+
+# triton: a dense box has no group axis, and a fold that may not be reordered is refused.
+# Every reason is given.
+RUN: %gemm-opt %S/Inputs/gemms.mlir --target=triton --records=%t.json --function=strict | FileCheck %s --check-prefix=TRITON
+TRITON: nest 0 of strict: target triton: refused: the fold may not be reordered, and the kernels reorder it
+TRITON-NEXT: nest 0 of strict: target triton: refused: no group axis (role P) in the contract
+TRITON: // 0 accepted, 1 refused
+
+# The records of this run, when no file is given: the same contract.
+RUN: %gemm-opt %S/Inputs/gemms.mlir --target=abstract --records=%t.json --function=single --artifact-only -o %t.file.txt
+RUN: %gemm-opt %S/Inputs/gemms.mlir --target=abstract --function=single --artifact-only "--authorize=roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=1 --timeout-ms=120000 --rlimit=20000000 | diff %t.file.txt -
+# The systolic hand-off names a records file, and a run without one has none to name.
+RUN: %gemm-opt %S/Inputs/gemms.mlir --target=systolic --function=single "--authorize=roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=1 --timeout-ms=120000 --rlimit=20000000 | FileCheck %s --check-prefix=NOFILE
+NOFILE: nest 0 of single: target systolic: refused: the hand-off names a records file: give --records=FILE
+
+# A record of another version of the nest makes no contract: the binding is recomputed of
+# the input (here one bound is changed), and at another index width neither.
+RUN: sed "s/0 to 16/0 to 15/" %S/Inputs/gemms.mlir > %t.changed.mlir
+RUN: %gemm-opt %t.changed.mlir --target=abstract --records=%t.json --function=strict | FileCheck %s --check-prefix=STALE
+STALE: nest 0 of strict: no contract: the record's binding is not this nest's
+STALE: // 0 accepted, 1 refused
+RUN: %gemm-opt %S/Inputs/gemms.mlir --target=abstract --records=%t.json --function=strict --index-bit-width=32 | FileCheck %s --check-prefix=WIDTH
+WIDTH: nest 0 of strict: no contract: the record's claims are about index values of 64 bits, and this program's index has 32
+
+# A record that claims to authorize a lowering makes no contract.
+RUN: sed "s/\"authorizes_lowering\":false/\"authorizes_lowering\":true/g" %t.json > %t.auth.json
+RUN: %gemm-opt %S/Inputs/gemms.mlir --target=abstract --records=%t.auth.json --function=strict | FileCheck %s --check-prefix=AUTH
+AUTH: nest 0 of strict: no contract: the record claims to authorize a lowering, and no record does
+
+# --artifact-only writes the artifact of exactly one nest, or fails.
+RUN: not %gemm-opt %S/Inputs/gemms.mlir --target=abstract --records=%t.json --artifact-only 2>&1 | FileCheck %s --check-prefix=ONE
+ONE: gemm-opt: --artifact-only: 3 accepted and 1 refused, and it writes the artifact of exactly one nest
+
+# The command line.
+RUN: not %gemm-opt %S/Inputs/gemms.mlir --target=fpga 2>&1 | FileCheck %s --check-prefix=UNKNOWN
+UNKNOWN: gemm-opt: --target=fpga: the targets are abstract, systolic, triton
+RUN: not %gemm-opt %S/Inputs/gemms.mlir --records=%t.json 2>&1 | FileCheck %s --check-prefix=ALONE
+ALONE: gemm-opt: --records, --nest, --artifact-only and the --triton options go with --target
+RUN: not %gemm-opt %S/Inputs/gemms.mlir --target=abstract --nest-report 2>&1 | FileCheck %s --check-prefix=MODE
+MODE: gemm-opt: --target takes none of --nest-records, --nest-report, --outline-only and --check-nest-records
+RUN: not %gemm-opt %S/Inputs/gemms.mlir --target=abstract --records=%t.missing.json 2>&1 | FileCheck %s --check-prefix=MISSING
+MISSING: gemm-opt: --target:

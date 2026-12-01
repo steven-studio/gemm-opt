@@ -15,6 +15,11 @@ config.excludes = ["Inputs", "CMakeLists.txt", "lit.cfg.py", "lit.site.cfg.py.in
                    "polynomial-summation-p2a", "polynomial-termination"]
 
 config.substitutions.append(("%gemm-opt", os.path.join(config.gemm_opt_tools_dir, "gemm-opt")))
+config.substitutions.append(("%backend-test", os.path.join(config.gemm_opt_tools_dir, "gemm-opt-backend-test")))
+config.substitutions.append(("%triton-host-test", os.path.join(config.gemm_opt_tools_dir, "gemm-opt-triton-host-test")))
+# The triton target's host shim is built, and its device test may run.
+if config.gemm_opt_cuda:
+    config.available_features.add("cuda-host")
 config.substitutions.append(("%nestreport", os.path.join(config.research_dir, "generalized-gemm-nest-report")))
 config.substitutions.append(("%obj_root", config.gemm_opt_obj_root))
 config.substitutions.append(("%python", '"%s"' % config.python))

@@ -1463,12 +1463,17 @@ static void testWitnesses(const std::string &text) {
   // configuration must be compared.
   Configuration a, b;
   a.location = b.location = 1;
-  a.state = {APInt(8, 3), std::nullopt};
+  // Pushed, and not assigned from a braced list: GCC's -Wfree-nonheap-object takes the
+  // list's temporary APInt for one that frees its inline word.
+  a.state.clear();
+  a.state.emplace_back(APInt(8, 3));
+  a.state.emplace_back(std::nullopt);
   b.state = a.state;
   a.shadow = b.shadow = {false, false};
   RootData data;
   data.shape = {1};
-  data.cells = {APInt(8, 1)};
+  data.cells.clear();
+  data.cells.emplace_back(APInt(8, 1));
   a.memory = b.memory = {data};
   CHECK(sameConfiguration(a, b));
   auto differs = [&](auto change) {

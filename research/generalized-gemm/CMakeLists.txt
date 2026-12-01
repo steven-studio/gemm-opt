@@ -12,7 +12,11 @@ get_filename_component(GG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(GG_LIB_DIR "${GG_ROOT}/lib/GeneralizedGemm" CACHE PATH "Library sources")
 find_package(LLVM REQUIRED CONFIG)
 find_package(MLIR REQUIRED CONFIG)
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
+# Python runs the oracles and generators of the tests only. A build that includes this
+# directory with GEMM_OPT_ENABLE_TESTS off looks for no interpreter.
+if(NOT DEFINED GEMM_OPT_ENABLE_TESTS OR GEMM_OPT_ENABLE_TESTS)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+endif()
 find_path(GG_Z3_INCLUDE z3++.h REQUIRED)
 find_library(GG_Z3_LIBRARY NAMES z3 REQUIRED)
 

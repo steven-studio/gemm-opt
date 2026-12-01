@@ -1,0 +1,180 @@
+//===- GemmContract.h - What a backend is told of a verified nest -*- C++ -*-===//
+//
+// A contract is the part of one nest record (GeneralizedGemm/NestRecord.h, schema
+// generalized-gemm-nest/2) that a backend reads, as plain data: the roles of the nest's
+// levels, the extents, the views of C, A and B, the update, the premises (scope, distinct
+// groups, separations), and the binding of the nest the record is about.
+//
+// In the gemm-opt tool a contract is made by contractFromRecord (ContractFromRecord.h) and
+// by nothing else: only for a nest of the input whose binding, recomputed from the input,
+// is the record's, and whose record verifies the ordered fold at the symbolic tier. The
+// type itself is a plain struct, so a test can build one by hand; a backend must therefore
+// never treat a contract as more than what its fields say.
+//
+// This header and everything a backend's checks need are free of LLVM and MLIR, so the
+// host shim of a backend can use them without linking either.
+//
+// The epilogue: the record schema has no field for one, and no semantics of an epilogue is
+// defined yet. The field is a reserved slot. contractFromRecord leaves it empty, and every
+// backend refuses a contract in which it is set.
+//
+//===----------------------------------------------------------------------===//
+#ifndef GEMMOPT_BACKEND_GEMMCONTRACT_H
+#define GEMMOPT_BACKEND_GEMMCONTRACT_H
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace mlir::gemm_opt::backend {
+
+/// One level of the nest's order, outermost first: lower <= value < upper.
+struct ContractLevel {
+  char axis = '?'; // 'P', 'I', 'J', 'K', or 'R' for a level that is no coordinate.
+  bool descending = false, isSigned = false;
+  std::optional<int64_t> lower, upper; // Set when the bound is a constant.
+  std::optional<uint64_t> extent;      // Set when both are.
+  std::string lowerText, upperText;    // The bound as the record prints it, when no constant.
+};
+
+/// One dimension of a view: constant + the sum of coefficient * level value.
+struct ContractViewDimension {
+  bool affine = false;
+  int64_t constant = 0;
+  std::vector<std::pair<unsigned, int64_t>> levels; // Level, coefficient.
+  unsigned parameters = 0;                          // How many parameters the form reads.
+  std::string form;
+};
+
+/// A memory root of the function, as the record names it.
+struct ContractRoot {
+  int id = -1;
+  bool argument = false; // An argument of the function, or an allocation.
+  unsigned argNumber = 0;
+  bool noalias = false;
+  std::string type;
+};
+
+struct ContractView {
+  ContractRoot root;
+  bool proposed = false, affine = false;
+  bool proved = false; // The closed forms are proven at the symbolic tier.
+  std::vector<ContractViewDimension> dimensions;
+};
+
+struct ContractGroupAxis {
+  unsigned level = 0;
+  bool descending = false;
+  std::optional<int64_t> lower;
+  std::optional<uint64_t> extent;
+};
+
+/// A parameter a bound reads, in the function's terms.
+struct ContractBoundParameter {
+  int64_t coefficient = 0;
+  std::string source; // "argument", "extent" or "value".
+  std::optional<unsigned> argument;
+  std::optional<std::pair<int64_t, int64_t>> scope; // Inclusive, when the record has one.
+};
+
+/// A level of axis I, J or K whose bound is no constant.
+struct ContractParametricExtent {
+  unsigned level = 0;
+  char axis = '?';
+  std::string symbol;
+  bool affine = false, uniformOverGroups = false;
+  int64_t lowerConstant = 0, upperConstant = 0;
+  std::vector<ContractBoundParameter> lowerParameters, upperParameters;
+};
+
+struct ContractUpdate {
+  std::string element, reduction, multiply, fold, statement;
+  bool accumulatorFirst = false, sitesAgree = false;
+  std::vector<std::string> reductionFlags, multiplyFlags;
+  int64_t otherWrites = -1; // Writes of the nest outside the multiply-accumulate.
+};
+
+/// Whether the fold's order may change, and on what basis.
+struct ContractReassociation {
+  bool permitted = false;
+  std::string basis; // "proof", "source flag" or "none".
+  bool integerReorderProven = false, floatReorderProven = false;
+};
+
+/// A premise: the claims hold for lower <= argument <= upper only.
+struct ContractScopeEntry {
+  unsigned argument = 0;
+  int64_t lower = 0, upper = 0;
+};
+
+struct ContractSeparation {
+  int first = -1, second = -1; // Root ids.
+  bool apart = false;
+  std::string kind; // "proof", "assumption" or "unknown".
+  bool used = false; // A claim of the record rests on the pair.
+};
+
+/// Reserved. No semantics is defined; see the file comment.
+struct ContractEpilogue {
+  std::string kind, text;
+};
+
+struct GemmContract {
+  // Which nest, and the binding the record carries (GemmOpt/NestBinding.h).
+  std::string function, loop, location;
+  unsigned nest = 0;
+  std::string bindingScheme, bindingSha256;
+  unsigned indexWidth = 0;
+
+  // What the record claims.
+  std::string status;                // "VERIFIED" or "VERIFIED_NOT_MAPPED".
+  std::vector<std::string> refusals; // The record's own: why the nest is not mapped.
+  bool orderedFoldVerified = false;
+  bool computationSymbolicVerified = false;
+  std::string holdsFor; // Theorem 13's: which runs the claim is about.
+
+  // The domain.
+  std::vector<ContractLevel> levels;
+  std::string guard; // "true", or the guard's text.
+  bool box = false;
+  std::optional<std::array<uint64_t, 3>> extents; // M, N, K: set when the box is constant.
+  std::optional<ContractGroupAxis> groupAxis;
+  std::vector<ContractParametricExtent> parametricExtents;
+
+  // The operands and the update.
+  ContractView c, a, b;
+  ContractUpdate update;
+  ContractReassociation reassociation;
+
+  // The premises.
+  std::vector<ContractScopeEntry> scope;
+  std::vector<std::vector<unsigned>> distinct; // Arguments said to be pairwise distinct.
+  bool distinctIsPremise = false;              // False: the groups steered the search only.
+  std::vector<ContractSeparation> separations;
+
+  std::optional<ContractEpilogue> epilogue;
+
+  /// The level of an axis, when exactly one level has it.
+  std::optional<unsigned> levelOf(char axis) const {
+    std::optional<unsigned> found;
+    for (unsigned l = 0; l < levels.size(); ++l)
+      if (levels[l].axis == axis) {
+        if (found)
+          return std::nullopt;
+        found = l;
+      }
+    return found;
+  }
+  std::string where() const { return "nest " + std::to_string(nest) + " of " + function; }
+};
+
+/// The contract as text, one field a line, in a fixed order: what the abstract target
+/// prints, and what a test compares.
+std::string printContract(const GemmContract &contract);
+
+} // namespace mlir::gemm_opt::backend
+
+#endif // GEMMOPT_BACKEND_GEMMCONTRACT_H

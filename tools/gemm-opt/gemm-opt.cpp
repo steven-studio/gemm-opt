@@ -17,11 +17,22 @@
 //                             against this input: for each outermost loop, whether the
 //                             record would be used, or the first check that fails.
 //
+//   --target=NAME             Hand each nest's contract to a backend (GemmOpt/Backend/
+//                             GemmBackend.h): `abstract` prints the contract, `systolic`
+//                             the hand-off to systolic-mlir's lowering, `triton` the manifest
+//                             of the grouped-GEMM host shim. The records are --records=FILE,
+//                             or else the ones this run computes. A contract is made only of
+//                             a record whose binding is this input's nest's, and a backend
+//                             can only refuse: each nest is `accepted`, with what the next
+//                             stage reads, or `refused`, with every reason.
+//
 // The index width of the claims is --index-bit-width, or else the module's data layout
 // (64 bits without one), which is the width a backend compares a record with.
 //
 //===----------------------------------------------------------------------===//
 #include "GemmOpt/AffineMatmulAnalysis.h"
+#include "GemmOpt/Backend/ContractFromRecord.h"
+#include "GemmOpt/Backend/GemmBackend.h"
 #include "GemmOpt/NestBinding.h"
 #include "GemmOpt/NestRecordGate.h"
 #include "GeneralizedGemm/NestRecord.h"
@@ -38,7 +49,9 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/Interfaces/DataLayoutInterfaces.h"
 #include "mlir/Parser/Parser.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Support/FileUtilities.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/ToolOutputFile.h"
@@ -50,6 +63,7 @@ namespace cl = llvm::cl;
 
 static cl::OptionCategory modeCategory("Modes");
 static cl::OptionCategory analysisCategory("Analysis limits");
+static cl::OptionCategory backendCategory("Backends (--target)");
 
 static cl::opt<std::string> input(cl::Positional, cl::init("-"), cl::desc("<input.mlir>"));
 static cl::opt<std::string> outputFile("o", cl::init("-"), cl::desc("Output file (default: stdout)"),
@@ -65,6 +79,29 @@ static cl::opt<bool> outlineOnly("outline-only", cl::init(false), cl::cat(modeCa
 static cl::opt<std::string> checkRecords(
     "check-nest-records", cl::init(""), cl::cat(modeCategory), cl::value_desc("file"),
     cl::desc("Run the backend's records gate on FILE against the input, nest by nest"));
+
+static cl::opt<std::string> target(
+    "target", cl::init(""), cl::cat(modeCategory), cl::value_desc("abstract|systolic|triton"),
+    cl::desc("Hand each nest's contract to this backend: accepted with what the next stage reads, or refused"));
+static cl::opt<std::string> recordsFile(
+    "records", cl::init(""), cl::cat(backendCategory), cl::value_desc("file"),
+    cl::desc("With --target: the records file to make contracts of (default: the records of this run)"));
+static cl::opt<int> onlyNest("nest", cl::init(-1), cl::cat(backendCategory),
+                             cl::desc("With --target: this outermost loop of each function only, by number"));
+static cl::opt<bool> artifactOnly(
+    "artifact-only", cl::init(false), cl::cat(backendCategory),
+    cl::desc("With --target: write what the next stage reads and nothing else, for exactly one nest "
+             "(--function, --nest); a refusal goes to the standard error and the exit code is 3"));
+static cl::opt<std::string> tritonArtifacts(
+    "triton-artifacts", cl::init(""), cl::cat(backendCategory), cl::value_desc("dir"),
+    cl::desc("With --target=triton: the directory of the kernels compiled outside the pipeline "
+             "(NAME.ptx, NAME.json, NAME.ttir each); without it the manifest is a launch plan only"));
+static cl::opt<std::string> tritonThresholds(
+    "triton-thresholds", cl::init("16,64"), cl::cat(backendCategory),
+    cl::desc("With --target=triton: where the scope of the row count is cut into buckets"));
+static cl::opt<int> tritonFixedBlockM(
+    "triton-fixed-block-m", cl::init(0), cl::cat(backendCategory),
+    cl::desc("With --target=triton: one bucket with this BLOCK_M (16, 32, 64, 128 or 256)"));
 
 static cl::opt<std::string> onlyFunction("function", cl::init(""), cl::desc("Analyse this function only"));
 static cl::opt<unsigned> indexWidth(
@@ -178,43 +215,11 @@ static int checkNestRecords(ModuleOp module, llvm::raw_ostream &os) {
   return 0;
 }
 
-int main(int argc, char **argv) {
-  cl::ParseCommandLineOptions(argc, argv,
-                              "gemm-opt: Generalized GEMM recognition, one verified record per loop nest\n");
-  if (unsigned(nestRecords) + unsigned(nestReport) + unsigned(outlineOnly) + unsigned(!checkRecords.empty()) >
-      1) {
-    llvm::errs() << "gemm-opt: give one of --nest-records, --nest-report, --outline-only and "
-                    "--check-nest-records\n";
-    return 2;
-  }
-
-  DialectRegistry registry;
-  registry.insert<affine::AffineDialect, arith::ArithDialect, cf::ControlFlowDialect, DLTIDialect,
-                  func::FuncDialect, LLVM::LLVMDialect, memref::MemRefDialect, scf::SCFDialect>();
-  MLIRContext context(registry);
-  context.allowUnregisteredDialects();
-  context.loadAllAvailableDialects();
-  OwningOpRef<ModuleOp> module = parseSourceFile<ModuleOp>(input, &context);
-  if (!module)
-    return 2;
-
-  std::error_code error;
-  auto output = std::make_unique<llvm::ToolOutputFile>(outputFile, error, llvm::sys::fs::OF_Text);
-  if (error) {
-    llvm::errs() << "gemm-opt: " << outputFile << ": " << error.message() << "\n";
-    return 2;
-  }
-  llvm::raw_ostream &os = output->os();
-
-  if (!checkRecords.empty()) {
-    int status = checkNestRecords(*module, os);
-    if (status == 0)
-      output->keep();
-    return status;
-  }
-
+/// The records of the module's functions, or (--outline-only) each nest's copy: what the
+/// modes other than the gate and the backends write. 2 for an option that does not parse.
+static int writeRecords(ModuleOp module, llvm::raw_ostream &os) {
   NestAnalysisOptions options;
-  options.indexBitWidth = claimsIndexWidth(*module);
+  options.indexBitWidth = claimsIndexWidth(module);
   options.timeoutMs = timeoutMs;
   options.resourceLimit = resourceLimit;
   options.maxPoints = maxPoints;
@@ -253,7 +258,7 @@ int main(int argc, char **argv) {
 
   Z3Backend backend;
   std::vector<llvm::json::Value> functions;
-  for (auto function : module->getOps<func::FuncOp>()) {
+  for (auto function : module.getOps<func::FuncOp>()) {
     if (function.isExternal())
       continue;
     if (!onlyFunction.empty() && function.getSymName() != onlyFunction)
@@ -293,6 +298,162 @@ int main(int argc, char **argv) {
       os << functions[i] << (i + 1 < functions.size() ? ",\n" : "\n");
     os << "]\n";
   }
-  output->keep();
   return 0;
+}
+
+/// --target: the contract of each outermost loop, handed to the backend. A nest with no
+/// contract, and a contract the backend refuses, are results and not errors.
+static int runTarget(ModuleOp module, llvm::raw_ostream &os) {
+  namespace backend = gemm_opt::backend;
+  std::unique_ptr<backend::IGemmBackend> chosen = backend::createBackend(target);
+  if (!chosen) {
+    llvm::errs() << "gemm-opt: --target=" << target << ": the targets are " << llvm::join(backend::backendNames(), ", ")
+                 << "\n";
+    return 2;
+  }
+  backend::BackendOptions options;
+  options.inputPath = input;
+  options.recordsPath = recordsFile;
+  options.artifactsDir = tritonArtifacts;
+  options.thresholds.clear();
+  {
+    llvm::SmallVector<llvm::StringRef> items;
+    llvm::StringRef(tritonThresholds).split(items, ',', -1, /*KeepEmpty=*/false);
+    for (llvm::StringRef item : items) {
+      int64_t threshold = 0;
+      if (item.trim().getAsInteger(10, threshold) || threshold < 1) {
+        llvm::errs() << "gemm-opt: malformed --triton-thresholds\n";
+        return 2;
+      }
+      options.thresholds.push_back(threshold);
+    }
+  }
+  if (tritonFixedBlockM != 0)
+    options.fixedBlockM = tritonFixedBlockM;
+
+  // The records: the file given, or the ones of this run, written to a file of their own
+  // and read back as any reader reads them.
+  std::string path = recordsFile;
+  std::optional<llvm::FileRemover> temporary;
+  if (path.empty()) {
+    llvm::SmallString<128> name;
+    int descriptor = -1;
+    if (std::error_code error = llvm::sys::fs::createTemporaryFile("gemm-opt-records", "json", descriptor, name)) {
+      llvm::errs() << "gemm-opt: --target: no temporary file for the records: " << error.message() << "\n";
+      return 2;
+    }
+    temporary.emplace(name);
+    llvm::raw_fd_ostream records(descriptor, /*shouldClose=*/true);
+    if (int status = writeRecords(module, records))
+      return status;
+    path = name.str().str();
+  }
+  std::string error;
+  FailureOr<gemm_opt::NestRecordFile> records = gemm_opt::NestRecordFile::load(path, error);
+  if (failed(records)) {
+    llvm::errs() << "gemm-opt: --target: " << error << "\n";
+    return 2;
+  }
+  const unsigned width = claimsIndexWidth(module);
+  const gemm_opt::BoundNests bound(module);
+
+  // --artifact-only: the report goes to the standard error, the artifact to the output.
+  std::string artifacts;
+  llvm::raw_ostream &report = artifactOnly ? llvm::errs() : os;
+  if (!artifactOnly)
+    os << "// gemm-opt: target " << chosen->name() << " on "
+       << (recordsFile.empty() ? std::string("the records of this run") : std::string(recordsFile)) << " at a "
+       << width << "-bit index\n";
+  unsigned accepted = 0, refused = 0;
+  for (auto function : module.getOps<func::FuncOp>()) {
+    if (function.isExternal() || (!onlyFunction.empty() && function.getSymName() != onlyFunction))
+      continue;
+    for (auto [ordinal, loop] : llvm::enumerate(gemm_opt::outermostLoops(function))) {
+      if (onlyNest >= 0 && ordinal != size_t(onlyNest))
+        continue;
+      std::string where = llvm::formatv("nest {0} of {1}", ordinal, function.getSymName()).str();
+      backend::ContractAtNest at = backend::contractFromRecord(*records, bound, loop, width);
+      if (!at.made) {
+        report << where << ": no contract: " << at.why << "\n";
+        ++refused;
+        continue;
+      }
+      std::string artifact;
+      backend::Refusals refusals = chosen->handoff(at.contract, options, artifact);
+      if (refusals.empty()) {
+        if (artifactOnly)
+          artifacts += artifact;
+        else
+          os << where << ": target " << chosen->name() << ": accepted\n" << artifact;
+        ++accepted;
+        continue;
+      }
+      for (const std::string &refusal : refusals)
+        report << where << ": target " << chosen->name() << ": refused: " << refusal << "\n";
+      ++refused;
+    }
+  }
+  if (artifactOnly) {
+    if (accepted != 1 || refused != 0) {
+      llvm::errs() << "gemm-opt: --artifact-only: " << accepted << " accepted and " << refused
+                   << " refused, and it writes the artifact of exactly one nest\n";
+      return 3;
+    }
+    os << artifacts;
+    return 0;
+  }
+  os << "// " << accepted << " accepted, " << refused << " refused\n";
+  return 0;
+}
+
+int main(int argc, char **argv) {
+  cl::ParseCommandLineOptions(argc, argv,
+                              "gemm-opt: Generalized GEMM recognition, one verified record per loop nest\n");
+  if (unsigned(nestRecords) + unsigned(nestReport) + unsigned(outlineOnly) + unsigned(!checkRecords.empty()) >
+      1) {
+    llvm::errs() << "gemm-opt: give one of --nest-records, --nest-report, --outline-only and "
+                    "--check-nest-records\n";
+    return 2;
+  }
+  const bool backendOption = artifactOnly || !recordsFile.empty() || onlyNest >= 0 || !tritonArtifacts.empty() ||
+                             tritonFixedBlockM != 0 || tritonThresholds.getNumOccurrences() != 0;
+  if (!target.empty() && (nestRecords || nestReport || outlineOnly || !checkRecords.empty())) {
+    llvm::errs() << "gemm-opt: --target takes none of --nest-records, --nest-report, --outline-only and "
+                    "--check-nest-records\n";
+    return 2;
+  }
+  if (target.empty() && backendOption) {
+    llvm::errs() << "gemm-opt: --records, --nest, --artifact-only and the --triton options go with --target\n";
+    return 2;
+  }
+
+  DialectRegistry registry;
+  registry.insert<affine::AffineDialect, arith::ArithDialect, cf::ControlFlowDialect, DLTIDialect,
+                  func::FuncDialect, LLVM::LLVMDialect, memref::MemRefDialect, scf::SCFDialect>();
+  MLIRContext context(registry);
+  context.allowUnregisteredDialects();
+  context.loadAllAvailableDialects();
+  OwningOpRef<ModuleOp> module = parseSourceFile<ModuleOp>(input, &context);
+  if (!module)
+    return 2;
+
+  std::error_code error;
+  auto output = std::make_unique<llvm::ToolOutputFile>(outputFile, error, llvm::sys::fs::OF_Text);
+  if (error) {
+    llvm::errs() << "gemm-opt: " << outputFile << ": " << error.message() << "\n";
+    return 2;
+  }
+  llvm::raw_ostream &os = output->os();
+
+  if (!checkRecords.empty() || !target.empty()) {
+    int status = target.empty() ? checkNestRecords(*module, os) : runTarget(*module, os);
+    if (status == 0)
+      output->keep();
+    return status;
+  }
+
+  int status = writeRecords(*module, os);
+  if (status == 0)
+    output->keep();
+  return status;
 }
