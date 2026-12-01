@@ -103,6 +103,33 @@ std::optional<Affine> decompose(Term term) {
   }
 }
 
+/// The affine forms a bound is the least (`least`) or the greatest of: a signed comparison that
+/// chooses one of its two operands (ite(x < y, x, y) is the least of x and y, ite(x < y, y, x)
+/// the greatest, and so with >), at any depth, down to affine forms; or the bound itself, when
+/// it is affine. Nothing when some part is neither.
+std::optional<std::vector<Affine>> extremeOf(Term term, bool least) {
+  if (term && term->op == TermOp::Ite && term->args.size() == 3) {
+    Term condition = term->args[0], chosen = term->args[1], other = term->args[2];
+    if (condition->op == TermOp::ICmp && condition->args.size() == 2) {
+      const auto predicate = Predicate(condition->aux);
+      const bool less = predicate == Predicate::Slt || predicate == Predicate::Sle;
+      const bool greater = predicate == Predicate::Sgt || predicate == Predicate::Sge;
+      Term x = condition->args[0], y = condition->args[1];
+      const bool first = chosen == x && other == y, second = chosen == y && other == x;
+      if ((less || greater) && (first || second) && ((less && first) || (greater && second)) == least) {
+        std::optional<std::vector<Affine>> a = extremeOf(chosen, least), b = extremeOf(other, least);
+        if (!a || !b)
+          return std::nullopt;
+        a->insert(a->end(), b->begin(), b->end());
+        return a;
+      }
+    }
+  }
+  if (std::optional<Affine> affine = decompose(term))
+    return std::vector<Affine>{*affine};
+  return std::nullopt;
+}
+
 /// The parameters a term reads, in order of first occurrence.
 void parametersOf(Term term, std::vector<unsigned> &out) {
   if (!term)
@@ -761,6 +788,31 @@ NestRecord analyzeNest(const OutlinedNest &nest, const NestAnalysisOptions &opti
           extent.lowerLevels.emplace_back(outer, coefficient.getSExtValue());
         for (const auto &[outer, coefficient] : upper->levels)
           extent.upperLevels.emplace_back(outer, coefficient.getSExtValue());
+      } else if (!extent.levelAffine) {
+        // The window of a tile: the greatest of affine forms below, the least above.
+        std::optional<std::vector<Affine>> lows = extremeOf(guarded.lower, /*least=*/false);
+        std::optional<std::vector<Affine>> highs = extremeOf(guarded.upper, /*least=*/true);
+        bool parameters = false, levels = false;
+        for (const std::optional<std::vector<Affine>> *side : {&lows, &highs})
+          if (*side)
+            for (const Affine &form : **side) {
+              parameters = parameters || !form.parameters.empty();
+              levels = levels || !form.levels.empty();
+            }
+        if (lows && highs && !parameters && levels && (lows->size() > 1 || highs->size() > 1)) {
+          extent.levelMinMax = true;
+          auto forms = [](const std::vector<Affine> &from, std::vector<NestParametricExtent::LevelForm> &into) {
+            for (const Affine &form : from) {
+              NestParametricExtent::LevelForm one;
+              one.constant = form.constant.getSExtValue();
+              for (const auto &[outer, coefficient] : form.levels)
+                one.levels.emplace_back(outer, coefficient.getSExtValue());
+              into.push_back(std::move(one));
+            }
+          };
+          forms(*lows, extent.lowerMax);
+          forms(*highs, extent.upperMin);
+        }
       }
       r.parametricExtents.push_back(std::move(extent));
     }
@@ -1234,18 +1286,33 @@ json::Object toJSON(const NestRecord &r, const std::vector<FunctionRoot> &roots)
           {"upper_form", std::move(upperForm)},
           {"uniform_over_groups", !extent.readsLevels}};
       // Additive under generalized-gemm-nest/2: bounds that are affine in outer levels.
+      auto levelsJSON = [](const std::vector<std::pair<unsigned, int64_t>> &terms) {
+        json::Array out;
+        for (const auto &[outer, coefficient] : terms)
+          out.push_back(json::Object{{"level", (int64_t)outer}, {"coefficient", coefficient}});
+        return out;
+      };
       if (extent.levelAffine) {
-        auto levelsJSON = [](const std::vector<std::pair<unsigned, int64_t>> &terms) {
-          json::Array out;
-          for (const auto &[outer, coefficient] : terms)
-            out.push_back(json::Object{{"level", (int64_t)outer}, {"coefficient", coefficient}});
-          return out;
-        };
         one["level_bounds"] =
             json::Object{{"lower", json::Object{{"constant", extent.lowerLevelConstant},
                                                 {"levels", levelsJSON(extent.lowerLevels)}}},
                          {"upper", json::Object{{"constant", extent.upperLevelConstant},
                                                 {"levels", levelsJSON(extent.upperLevels)}}}};
+      } else if (extent.levelMinMax) {
+        // The window of a tile: a side of one form is that form, as above; a side of more is
+        // {"max": [...]} below and {"min": [...]} above.
+        auto side = [&](const std::vector<NestParametricExtent::LevelForm> &forms, const char *name) {
+          auto formJSON = [&](const NestParametricExtent::LevelForm &form) {
+            return json::Object{{"constant", form.constant}, {"levels", levelsJSON(form.levels)}};
+          };
+          if (forms.size() == 1)
+            return json::Value(formJSON(forms[0]));
+          json::Array list;
+          for (const NestParametricExtent::LevelForm &form : forms)
+            list.push_back(formJSON(form));
+          return json::Value(json::Object{{name, std::move(list)}});
+        };
+        one["level_bounds"] = json::Object{{"lower", side(extent.lowerMax, "max")}, {"upper", side(extent.upperMin, "min")}};
       }
       extents.push_back(std::move(one));
     }

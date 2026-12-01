@@ -1,0 +1,51 @@
+# A tiling (P4b): for (ii = 0; ii < 10; ii += 4) for (i = ii; i < min(ii + 4, 10); ++i). The
+# coordinate order verified at the symbolic tier has the tile loop as a level of stride 4 and
+# the window as a level whose bounds move with it; the record states those bounds as data
+# (level_bounds: the greatest of affine forms of outer levels below, here one, and the least of
+# such forms above, {"min": [L0 + 4, 10]}), read off the order's own bounds. The domain has a
+# guard and I two levels, which are the record's refusals; the contract is then not mapped only
+# for an axis of more than one level and a loop's step, and the systolic target hands it off
+# with the note that the windows are read from the nest, where the lowering takes the tiling
+# only when the windows of its tiles partition the coordinate's range (systolic-mlir,
+# test/Systolic/lower_from_records_tiled.mlir). The systolic target also evaluates the record's
+# windows at every value of the tile level, and refuses a tiling whose windows leave a value
+# out, hold one twice, or are empty, before the hand-off. Inputs/tiled.mlir: @m10_t4; @from2,
+# whose windows start at 2 at least: its level_bounds has {"max": [...]} below, and its
+# coordinates are not verified, so it has no contract; and @gap, whose windows [ii, min(ii + 3,
+# 10)) leave rows 3 and 7 out: its record is verified as @m10_t4's is, and refused by the
+# windows.
+RUN: %gemm-opt %S/Inputs/tiled.mlir --index-bit-width=64 "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=4 --timeout-ms=30000 -o %t.json
+RUN: FileCheck %s --check-prefix=RECORD < %t.json
+# One function object a line, keys sorted.
+RECORD:      "function":"m10_t4"
+RECORD-SAME: {"axis":"I","descending":false,"extent":3,"level":0,"lower":0,"signed":false,"stride":4,"upper":9,
+RECORD-SAME: "level_bounds":{"lower":{"constant":0,"levels":[{"coefficient":1,"level":0}]},"upper":{"min":[{"constant":4,"levels":[{"coefficient":1,"level":0}]},{"constant":10,"levels":[]}]}}
+RECORD-SAME: "coordinate_detail":{"finite":{{.*}},"symbolic":{"reason":"V0 to V4 and S1 to S3 discharged","status":"VERIFIED"}}
+RECORD-SAME: "theorem13":{"holds_for":"runs that complete","logical_tier":"SYMBOLIC",
+RECORD-SAME: "the domain has a guard, so it is no box
+RECORD-SAME: "axis I has 2 levels, and a box has one"
+RECORD-SAME: "status":"VERIFIED_NOT_MAPPED"
+RECORD:      "function":"from2"
+RECORD-SAME: "level_bounds":{"lower":{"max":[{"constant":0,"levels":[{"coefficient":1,"level":0}]},{"constant":2,"levels":[]}]},"upper":{"min":[{"constant":4,"levels":[{"coefficient":1,"level":0}]},{"constant":10,"levels":[]}]}}
+
+RUN: %gemm-opt %S/Inputs/tiled.mlir --target=abstract --records=%t.json | FileCheck %s --check-prefix=CONTRACT
+CONTRACT:      nest 0 of m10_t4: target abstract: accepted
+CONTRACT:      not mapped for an axis of more than one level and a loop's step only
+CONTRACT-NEXT: level 0: role I, ascending, [0, 9), extent 3, stride 4
+CONTRACT-NEXT: level 1: role I, ascending, [(state:bv64 16777216), (ite:bv64
+CONTRACT:      nest 0 of from2: no contract: the record's Theorem 13 is VERIFIED at SYMBOLIC, logical tier PROPOSED
+CONTRACT:      nest 0 of gap: target abstract: accepted
+
+RUN: %gemm-opt %S/Inputs/tiled.mlir --target=systolic --records=%t.json | FileCheck %s --check-prefix=SYSTOLIC
+SYSTOLIC:      nest 0 of m10_t4: target systolic: accepted
+SYSTOLIC:      levels: an axis has more than one level
+SYSTOLIC-NEXT: tiles: a level has a stride above 1; the lowering reads each loop's step and each window's bounds from the nest, compares them with the record's, and takes a tile loop only when the windows of its tiles partition the coordinate's range, each value once
+SYSTOLIC:      command: systolic-opt {{.*}}tiled.mlir --systolic-declare-fpga-fleet --systolic-lower-from-records="nest-records={{.*}}.json"
+SYSTOLIC:      nest 0 of gap: target systolic: refused: the windows of level 1 of the contract leave values out: the window at 4 of level 0 begins at 4, and the one before ends at 3
+SYSTOLIC:      // 1 accepted, 2 refused
+
+# Without the tile level's stride, nothing says what the guard is: refused.
+RUN: sed '2s/,"stride":4//' %t.json > %t.nostride.json
+RUN: %gemm-opt %S/Inputs/tiled.mlir --target=systolic --records=%t.nostride.json | FileCheck %s --check-prefix=NOSTRIDE
+NOSTRIDE: nest 0 of m10_t4: target systolic: refused: the record is VERIFIED_NOT_MAPPED, and not only for views without a closed form, for a batch coordinate, for an axis of more than one level or for a loop's step
+NOSTRIDE: nest 0 of m10_t4: target systolic: refused: the contract's domain has a guard

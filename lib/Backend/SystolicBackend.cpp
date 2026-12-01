@@ -19,15 +19,40 @@
 // refusal says only that an axis has more than one level (isSplitAxisRefusal): what the
 // further levels are is read there, from the nest, and that reading may still refuse. And one
 // whose only refusal besides those of a batch is that the domain has a guard, when a level
-// has a stride above 1 (a loop that steps by more than one): the guard's text is not read. The other project's gate takes further records by
+// has a stride above 1 (a loop that steps by more than one): the guard's text is not read.
+// And one whose refusals are those of an axis of more than one level and that guard: a
+// tiling (the tile loop steps by the tile; its windows, min(ii + 4, 10), are read from the
+// nest, which must show that they partition the coordinate's range), or a digit that steps
+// by more than one. The other project's gate takes further records by
 // way of experiment (a pointwise family, outputs that may share a cell, a gathered
 // output); those are refused here.
 //
 //===----------------------------------------------------------------------===//
 #include "GemmOpt/Backend/GemmBackend.h"
 
+#include <algorithm>
+#include <limits>
+
 namespace mlir::gemm_opt::backend {
 namespace {
+// 64-bit arithmetic that says when it overflows, from the standard library only (this library
+// links no LLVM).
+std::optional<int64_t> checkedAdd(int64_t a, int64_t b) {
+  if ((b > 0 && a > std::numeric_limits<int64_t>::max() - b) || (b < 0 && a < std::numeric_limits<int64_t>::min() - b))
+    return std::nullopt;
+  return a + b;
+}
+std::optional<int64_t> checkedMul(int64_t a, int64_t b) {
+  if (a == 0 || b == 0)
+    return int64_t(0);
+  if ((a == -1 && b == std::numeric_limits<int64_t>::min()) || (b == -1 && a == std::numeric_limits<int64_t>::min()))
+    return std::nullopt;
+  const int64_t product = int64_t(uint64_t(a) * uint64_t(b));
+  if (product / b != a)
+    return std::nullopt;
+  return product;
+}
+
 
 /// M, N and K: the box's extents, or for a batched contract the extents of its levels of I, J
 /// and K.
@@ -56,6 +81,7 @@ public:
     const bool batched = contract.notMappedOnlyForBatch || (stepped && contract.levelOf('P').has_value()) ||
                          (stepped && contract.levels.size() > 3);
     const bool splitAxes = contract.notMappedOnlyForSplitAxes;
+    const bool splitStepped = splitAxes && contract.splitAxesStepped;
     if (contract.status == "VERIFIED_NOT_MAPPED" && !tables && !batched && !splitAxes && !stepped) {
       // The record's first refusal, as the gate prints it.
       std::string first = contract.refusals.empty() ? std::string() : contract.refusals.front();
@@ -71,7 +97,7 @@ public:
       out.push_back("the contract assumes arguments pairwise distinct, and this lowering checks no such premise");
     // A guard is taken only as what the levels' strides say (a loop that steps by more than
     // one); its text is read by no one, and the lowering reads the steps from the nest.
-    if (contract.guard != "true" && !stepped)
+    if (contract.guard != "true" && !stepped && !splitStepped)
       out.push_back("the contract's domain has a guard");
     if (batched) {
       // The other project keeps one or two batch loops, the nest's outermost, ascending and of
@@ -109,6 +135,73 @@ public:
                         "whose window moves with an outer level");
           break;
         }
+        // A level that steps by more than one is a loop of constant bounds: a tile loop, or a
+        // digit.
+        if (level.stride > 1 && !level.extent) {
+          out.push_back("a level of the contract has a stride above 1 and no constant bounds");
+          break;
+        }
+      }
+      // A window that moves with one outer level of constant bounds (a tile's, or a coordinate
+      // over two loops): its windows, at every value that level takes, must partition one range,
+      // each nonempty and each beginning where the one before ends. That is what the lowering
+      // checks of the nest's own loops; here it is the record's word, and a record whose windows
+      // leave a value out or hold one twice is refused before the hand-off.
+      for (const ContractParametricExtent &extent : contract.parametricExtents) {
+        if (!extent.movesWithOuterLevels || extent.windowLower.empty() || extent.windowUpper.empty())
+          continue;
+        std::optional<unsigned> outer;
+        bool one = true;
+        for (const auto *side : {&extent.windowLower, &extent.windowUpper})
+          for (const ContractParametricExtent::WindowForm &form : *side)
+            for (const auto &[level, coefficient] : form.levels) {
+              one = one && (!outer || *outer == level);
+              outer = level;
+            }
+        if (!one || !outer || *outer >= contract.levels.size())
+          continue; // Not one outer level: the lowering reads such a window from the nest.
+        const ContractLevel &tile = contract.levels[*outer];
+        if (!tile.lower || !tile.extent || *tile.extent > (uint64_t(1) << 20))
+          continue;
+        auto at = [](const std::vector<ContractParametricExtent::WindowForm> &forms, int64_t value,
+                     bool greatest) -> std::optional<int64_t> {
+          std::optional<int64_t> out;
+          for (const ContractParametricExtent::WindowForm &form : forms) {
+            std::optional<int64_t> sum = form.constant;
+            for (const auto &[level, coefficient] : form.levels) {
+              std::optional<int64_t> term = checkedMul(coefficient, value);
+              sum = sum && term ? checkedAdd(*sum, *term) : std::nullopt;
+            }
+            if (!sum)
+              return std::nullopt;
+            out = !out ? *sum : greatest ? std::max(*out, *sum) : std::min(*out, *sum);
+          }
+          return out;
+        };
+        std::string problem;
+        int64_t end = 0;
+        for (uint64_t n = 0; n < *tile.extent && problem.empty(); ++n) {
+          std::optional<int64_t> offset = checkedMul(int64_t(n), int64_t(tile.stride));
+          std::optional<int64_t> value = offset ? checkedAdd(*tile.lower, *offset) : std::nullopt;
+          std::optional<int64_t> low = value ? at(extent.windowLower, *value, true) : std::nullopt;
+          std::optional<int64_t> high = value ? at(extent.windowUpper, *value, false) : std::nullopt;
+          const std::string where = "at " + (value ? std::to_string(*value) : std::string("?")) + " of level " +
+                                    std::to_string(*outer);
+          if (!low || !high)
+            problem = "overflow 64-bit arithmetic";
+          else if (*low >= *high)
+            problem = "are not all one range: the window " + where + " is empty";
+          else if (n > 0 && *low > end)
+            problem = "leave values out: the window " + where + " begins at " + std::to_string(*low) +
+                      ", and the one before ends at " + std::to_string(end);
+          else if (n > 0 && *low < end)
+            problem = "overlap: the window " + where + " begins at " + std::to_string(*low) +
+                      ", and the one before ends at " + std::to_string(end);
+          else
+            end = *high;
+        }
+        if (!problem.empty())
+          out.push_back("the windows of level " + std::to_string(extent.level) + " of the contract " + problem);
       }
     } else if (stepped) {
       for (const ContractLevel &level : contract.levels)
@@ -154,6 +247,11 @@ public:
                (contract.notMappedOnlyForSplitAxes
                     ? "levels: an axis has more than one level; the lowering reads from the nest whether a further "
                       "loop is the second digit of a coordinate or repeats the GEMM, and may refuse there\n"
+                    : "") +
+               (contract.notMappedOnlyForSplitAxes && contract.splitAxesStepped
+                    ? "tiles: a level has a stride above 1; the lowering reads each loop's step and each window's "
+                      "bounds from the nest, compares them with the record's, and takes a tile loop only when the "
+                      "windows of its tiles partition the coordinate's range, each value once\n"
                     : "") +
                (contract.notMappedOnlyForBatch
                     ? "batch: the batch loops are kept around the tiles, one GEMM per iteration of theirs\n"

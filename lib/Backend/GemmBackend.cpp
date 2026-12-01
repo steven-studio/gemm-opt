@@ -136,7 +136,8 @@ std::string printContract(const GemmContract &contract) {
   if (contract.notMappedOnlyForBatch)
     os << "not mapped for its batch coordinate only\n";
   if (contract.notMappedOnlyForSplitAxes)
-    os << "not mapped for an axis of more than one level only\n";
+    os << (contract.splitAxesStepped ? "not mapped for an axis of more than one level and a loop's step only\n"
+                                     : "not mapped for an axis of more than one level only\n");
   if (contract.notMappedOnlyForStrides)
     os << "not mapped for a loop's step only\n";
   for (size_t l = 0; l < contract.levels.size(); ++l) {

@@ -282,19 +282,6 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
       c.status == "VERIFIED_NOT_MAPPED" && !c.refusals.empty() &&
       llvm::all_of(c.refusals, [](const std::string &text) { return isBatchRefusal(text); }) &&
       levelsOf("P") >= 1 && levelsOf("I") == 1 && levelsOf("J") == 1 && levelsOf("K") == 1;
-  {
-    bool only = true, any = false;
-    for (const std::string &text : c.refusals) {
-      if (isSplitAxisRefusal(text))
-        any = true;
-      else if (!StringRef(text).starts_with("two logical outputs may share a cell of C") &&
-               !StringRef(text).starts_with("no constant extent: the lower bound of level ") &&
-               !StringRef(text).starts_with("no constant extent: the upper bound of level "))
-        only = false;
-    }
-    c.notMappedOnlyForSplitAxes = c.status == "VERIFIED_NOT_MAPPED" && only && any && levelsOf("P") == 0 &&
-                                  levelsOf("I") >= 1 && levelsOf("J") >= 1 && levelsOf("K") >= 1;
-  }
   for (const json::Value &value : *scope) {
     const json::Object *entry = value.getAsObject();
     std::optional<int64_t> argument = entry ? entry->getInteger("argument") : std::nullopt;
@@ -405,6 +392,42 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
       one.affine = *affine;
       one.uniformOverGroups = *uniform;
       one.movesWithOuterLevels = extent->getObject("level_bounds") != nullptr;
+      if (const json::Object *bounds = extent->getObject("level_bounds")) {
+        // Per side, one form {constant, levels}, or {"max": [forms]} below and {"min": [forms]}
+        // above.
+        for (unsigned s = 0; s < 2; ++s) {
+          const json::Object *side = bounds->getObject(s == 0 ? "lower" : "upper");
+          std::vector<ContractParametricExtent::WindowForm> &into = s == 0 ? one.windowLower : one.windowUpper;
+          if (!side)
+            return refuse("the record is incomplete: a `level_bounds` of `gemm.parametric_extents` has no side");
+          std::vector<const json::Object *> forms;
+          if (const json::Array *list = side->getArray(s == 0 ? "max" : "min")) {
+            for (const json::Value &form : *list)
+              forms.push_back(form.getAsObject());
+          } else {
+            forms.push_back(side);
+          }
+          for (const json::Object *form : forms) {
+            std::optional<int64_t> constant = form ? form->getInteger("constant") : std::nullopt;
+            const json::Array *terms = form ? form->getArray("levels") : nullptr;
+            if (!constant || !terms)
+              return refuse("the record is incomplete: a form of a `level_bounds` is ill-formed");
+            ContractParametricExtent::WindowForm window;
+            window.constant = *constant;
+            for (const json::Value &value : *terms) {
+              const json::Object *term = value.getAsObject();
+              std::optional<int64_t> outer = term ? term->getInteger("level") : std::nullopt;
+              std::optional<int64_t> coefficient = term ? term->getInteger("coefficient") : std::nullopt;
+              if (!outer || *outer < 0 || !coefficient)
+                return refuse("the record is incomplete: a term of a `level_bounds` is ill-formed");
+              window.levels.emplace_back(unsigned(*outer), *coefficient);
+            }
+            into.push_back(std::move(window));
+          }
+          if (into.empty())
+            return refuse("the record is incomplete: a side of a `level_bounds` has no form");
+        }
+      }
       if (one.affine) {
         const json::Object *lower = fields.object(*extent, "lower_form", "gemm.parametric_extents[]");
         const json::Object *upper = fields.object(*extent, "upper_form", "gemm.parametric_extents[]");
@@ -466,6 +489,26 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
   c.reassociation.floatReorderProven = reorderStatus(*gemm, "float") == "PROVEN";
 
   // After the levels are read: the strides are theirs.
+  const bool strided = llvm::any_of(c.levels, [](const ContractLevel &level) { return level.stride > 1; });
+  {
+    // An axis of more than one level; with a level whose stride is above 1, a guard as well
+    // (a tiling, or a digit that steps by more than one).
+    bool only = true, any = false, guardRefusal = false;
+    for (const std::string &text : c.refusals) {
+      if (isSplitAxisRefusal(text))
+        any = true;
+      else if (StringRef(text).starts_with("the domain has a guard, so it is no box"))
+        guardRefusal = true;
+      else if (!StringRef(text).starts_with("two logical outputs may share a cell of C") &&
+               !StringRef(text).starts_with("no constant extent: the lower bound of level ") &&
+               !StringRef(text).starts_with("no constant extent: the upper bound of level "))
+        only = false;
+    }
+    c.notMappedOnlyForSplitAxes = c.status == "VERIFIED_NOT_MAPPED" && only && any && (!guardRefusal || strided) &&
+                                  levelsOf("P") == 0 && levelsOf("I") >= 1 && levelsOf("J") >= 1 &&
+                                  levelsOf("K") >= 1;
+    c.splitAxesStepped = c.notMappedOnlyForSplitAxes && guardRefusal;
+  }
   {
     bool only = true, guardRefusal = false, batchRefusal = false;
     for (const std::string &text : c.refusals) {
@@ -476,7 +519,6 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
       else
         only = false;
     }
-    const bool strided = llvm::any_of(c.levels, [](const ContractLevel &level) { return level.stride > 1; });
     c.notMappedOnlyForStrides =
         c.status == "VERIFIED_NOT_MAPPED" && only && guardRefusal && strided && levelsOf("I") == 1 &&
         levelsOf("J") == 1 && levelsOf("K") == 1 && (levelsOf("P") >= 1) == batchRefusal;

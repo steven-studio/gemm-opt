@@ -172,6 +172,16 @@ struct NestParametricExtent {
   bool levelAffine = false;
   int64_t lowerLevelConstant = 0, upperLevelConstant = 0;
   std::vector<std::pair<unsigned, int64_t>> lowerLevels, upperLevels; // Level, coefficient.
+  /// Otherwise, bounds that are the greatest (lower) and the least (upper) of such forms, at
+  /// least one of them of two forms or more: the window of a tile, as affine.for bounds it
+  /// (for i = ii; i < min(ii + 4, 10): the least of ii + 4 and 10). Read off the order's own
+  /// bounds, a signed comparison choosing one of its two operands, at any depth: no new fact.
+  struct LevelForm {
+    int64_t constant = 0;
+    std::vector<std::pair<unsigned, int64_t>> levels; // Level, coefficient.
+  };
+  bool levelMinMax = false;
+  std::vector<LevelForm> lowerMax, upperMin;
 };
 
 struct NestRecord {

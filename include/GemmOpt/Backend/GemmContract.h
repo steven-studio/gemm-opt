@@ -91,9 +91,17 @@ struct ContractParametricExtent {
   bool affine = false, uniformOverGroups = false;
   int64_t lowerConstant = 0, upperConstant = 0;
   std::vector<ContractBoundParameter> lowerParameters, upperParameters;
-  /// The record gives both bounds as affine in the values of outer levels (its
-  /// `level_bounds`): the window of a level whose value is a coordinate over several loops.
+  /// The record gives both bounds as affine in the values of outer levels, or as the greatest
+  /// (lower) and the least (upper) of such forms (its `level_bounds`): the window of a level
+  /// whose value is a coordinate over several loops, or of a tile.
   bool movesWithOuterLevels = false;
+  /// With movesWithOuterLevels, those forms: the window is [the greatest of windowLower, the
+  /// least of windowUpper) at each value of the outer levels.
+  struct WindowForm {
+    int64_t constant = 0;
+    std::vector<std::pair<unsigned, int64_t>> levels; // Level, coefficient.
+  };
+  std::vector<WindowForm> windowLower, windowUpper;
 };
 
 struct ContractUpdate {
@@ -151,6 +159,13 @@ struct GemmContract {
   /// outputs may share a cell of C: a coordinate counted over two loops, or a loop that
   /// repeats the GEMM. Which, the contract does not say: it is read from the nest.
   bool notMappedOnlyForSplitAxes = false;
+  /// With notMappedOnlyForSplitAxes: a further refusal says that the domain has a guard, and a
+  /// level has a stride above 1. A tiling (for ii = 0; ii < 10; ii += 4, then for i = ii;
+  /// i < min(ii + 4, 10)), or a digit of a coordinate that steps by more than one. The guard's
+  /// text is not read by any backend: the lowering reads each loop's step and each window's
+  /// bounds from the nest, and takes a tiling only when the windows of its tiles partition
+  /// the coordinate's range, in increasing order, each value once.
+  bool splitAxesStepped = false;
   /// The status is VERIFIED_NOT_MAPPED, a level has a stride above 1, and every refusal says
   /// only that the domain has a guard (the levels' strides), or is a batch refusal: a loop
   /// that steps by more than one. The guard's text is not read by any backend; the lowering

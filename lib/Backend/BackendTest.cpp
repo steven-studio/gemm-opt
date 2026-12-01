@@ -279,6 +279,67 @@ void targets() {
             mentions(systolic->checkStatic(stepped), "has a guard"),
         "systolic refuses a guard that no level's stride accounts for");
 
+  // A tiling: the tile loop of I steps by 4 (a level of constant bounds and stride 4), and the
+  // window of each tile, [ii, min(ii + 4, 10)), moves with it. Refused as an axis of more than
+  // one level alone (the guard); taken when the contract says the guard is a level's stride,
+  // with the note that the windows are read from the nest. A level with a stride and no
+  // constant bounds is refused.
+  GemmContract tiled = box;
+  tiled.status = "VERIFIED_NOT_MAPPED";
+  tiled.refusals = {"the domain has a guard, so it is no box: (and ...)", "axis I has 2 levels, and a box has one"};
+  tiled.guard = "(and ...)";
+  tiled.box = false;
+  tiled.extents.reset();
+  tiled.notMappedOnlyForSplitAxes = true;
+  tiled.levels.insert(tiled.levels.begin(), tiled.levels.front());
+  tiled.levels[0].lower = 0; // ii = 0, 4, 8
+  tiled.levels[0].upper = 9;
+  tiled.levels[0].extent = 3;
+  tiled.levels[0].stride = 4;
+  tiled.levels[1].lower.reset();
+  tiled.levels[1].upper.reset();
+  tiled.levels[1].extent.reset();
+  ContractParametricExtent window;
+  window.level = 1;
+  window.axis = 'I';
+  window.movesWithOuterLevels = true;
+  window.windowLower = {{0, {{0, 1}}}};            // ii
+  window.windowUpper = {{4, {{0, 1}}}, {10, {}}}; // min(ii + 4, 10)
+  tiled.parametricExtents = {window};
+  check(mentions(systolic->checkStatic(tiled), "has a guard"),
+        "systolic refuses a split axis with a guard the contract does not put down to a stride");
+  tiled.splitAxesStepped = true;
+  {
+    BackendOptions named;
+    named.recordsPath = "r.json";
+    named.inputPath = "in.mlir";
+    std::string handoff;
+    check(systolic->handoff(tiled, named, handoff).empty() &&
+              handoff.find("tiles: a level has a stride above 1") != std::string::npos &&
+              handoff.find("partition the coordinate's range") != std::string::npos,
+          "systolic takes a tiling and says the windows are read from the nest");
+  }
+  GemmContract strayStride = tiled;
+  strayStride.levels[1].stride = 2;
+  check(mentions(systolic->checkStatic(strayStride), "stride above 1 and no constant bounds"),
+        "systolic refuses a level with a stride and no constant bounds");
+  // The record's windows at ii = 0, 4 and 8 must partition one range: min(ii + 3, 10) leaves 3
+  // and 7 out, min(ii + 5, 10) puts 4 and 8 in two tiles, and [ii + 4, ii + 4) is empty.
+  GemmContract gap = tiled;
+  gap.parametricExtents[0].windowUpper[0].constant = 3;
+  check(mentions(systolic->checkStatic(gap), "the windows of level 1 of the contract leave values out: the window "
+                                             "at 4 of level 0 begins at 4, and the one before ends at 3"),
+        "systolic refuses a tiling whose windows leave values out");
+  GemmContract overlap = tiled;
+  overlap.parametricExtents[0].windowUpper[0].constant = 5;
+  check(mentions(systolic->checkStatic(overlap), "the windows of level 1 of the contract overlap: the window at 4 "
+                                                 "of level 0 begins at 4, and the one before ends at 5"),
+        "systolic refuses a tiling whose windows overlap");
+  GemmContract empty = tiled;
+  empty.parametricExtents[0].windowLower[0].constant = 4;
+  check(mentions(systolic->checkStatic(empty), "are not all one range: the window at 0 of level 0 is empty"),
+        "systolic refuses a tiling with an empty window");
+
   // The systolic hand-off names files; without them it refuses.
   std::string artifact;
   BackendOptions options;
