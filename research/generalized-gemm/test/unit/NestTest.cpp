@@ -1800,17 +1800,24 @@ func.func @skewed(%a: memref<8x8xi32>, %b: memref<8x8xi32>, %c: memref<8x8xi32>)
       CHECK(says(r.refusals, "the view of B has no proposed closed form"));
       CHECK(r.refusals.size() == 1);
     }
-    // A[i + j, k]: A reads J, which is no role of A. Whatever family the search settles
-    // on, the record says which level a view reads that it may not.
+    // A[i + j, k]: A reads J, which is no role of A: no GEMM over (i, j, k). The family whose
+    // coordinates are proved makes j the batch, a matrix-vector product for each j (J has no
+    // level). None of the candidates the search's preference puts first is proved exact, so
+    // that family, which is, is kept beyond the search's limit and the limit here of one
+    // candidate (SynthesisOptions::keepFirstExact), and the record is of it: its coordinates
+    // are verified, and it says which level a view reads that is no role of the view's.
     std::vector<NestRecord> skewed = analyze(m, "skewed", abc, outline);
     CHECK(skewed.size() == 1);
     if (skewed.size() == 1) {
       const NestRecord &r = skewed[0];
       CHECK(r.status == NestRecord::VerifiedNotMapped);
       CHECK(!r.box && !r.extents);
-      CHECK(says(r.refusals, "of the view of A reads level 1 (axis J), which is no role of A"));
-      CHECK(says(r.refusals, "level(s) of the order are no coordinate of the family"));
-      CHECK(says(r.refusals, "a point of the order has more than one event: the multiplicity is UNKNOWN"));
+      CHECK(r.orderedFoldVerified);
+      CHECK(r.candidates == 2 && r.candidate && *r.candidate == 1);
+      CHECK(says(r.refusals, "the family has a batch coordinate (axis P), and batches are not mapped"));
+      CHECK(says(r.refusals, "axis J has 0 levels, and a box has one"));
+      CHECK(says(r.refusals, "of the view of A reads level 1 (axis P), which is no role of A"));
+      CHECK(!says(r.refusals, "the coordinates I, J and K are not verified over the scope"));
     }
   }
   CHECK(std::string(stringifyNestStatus(NestRecord::Verified)) == "VERIFIED");

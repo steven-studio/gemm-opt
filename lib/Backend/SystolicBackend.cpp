@@ -23,15 +23,26 @@
 // And one whose refusals are those of an axis of more than one level and that guard: a
 // tiling (the tile loop steps by the tile; its windows, min(ii + 4, 10), are read from the
 // nest, which must show that they partition the coordinate's range), or a digit that steps
-// by more than one. The other project's gate takes further records by
-// way of experiment (a pointwise family, outputs that may share a cell, a gathered
-// output); those are refused here.
+// by more than one. And one a refusal of which says that an axis of I, J or K has no level,
+// its others being those of a batch: a coordinate with one value and no loop (a reduction of
+// one term, one row, one column), which the lowering takes as one value. A batch level need
+// not be among the outermost: the lowering moves a batch loop from among the GEMM's loops
+// around the tiles when C reads its counter in a dimension of its own, so that no two of its
+// iterations write one cell, or else when every cell still gets its contributions in the
+// nest's order with the loop around the tiles, run upward or downward; here that is asked of
+// the record's levels and view of C, at every point of the levels (batchOrderKept). With the
+// batch refusals a record may say that two logical outputs may share a cell of C, the outputs
+// of two batch iterations: the lowering checks C's view one to one within each batch iteration
+// itself. The other project's gate takes further records by way of experiment (a pointwise
+// family, outputs that may share a cell without a batch, a gathered output); those are refused
+// here.
 //
 //===----------------------------------------------------------------------===//
 #include "GemmOpt/Backend/GemmBackend.h"
 
 #include <algorithm>
 #include <limits>
+#include <map>
 
 namespace mlir::gemm_opt::backend {
 namespace {
@@ -54,20 +65,113 @@ std::optional<int64_t> checkedMul(int64_t a, int64_t b) {
 }
 
 
+/// Whether a level of the contract is of the batch axis P.
+bool hasBatchLevel(const GemmContract &contract) {
+  return std::any_of(contract.levels.begin(), contract.levels.end(),
+                     [](const ContractLevel &level) { return level.axis == 'P'; });
+}
+
 /// M, N and K: the box's extents, or for a batched contract the extents of its levels of I, J
-/// and K.
+/// and K; 1 for a coordinate that has one value and no level.
 std::string extentsLine(const GemmContract &contract) {
   std::array<uint64_t, 3> extents{0, 0, 0};
   if (contract.extents) {
     extents = *contract.extents;
   } else {
     const char axes[3] = {'I', 'J', 'K'};
-    for (unsigned a = 0; a < 3; ++a)
-      if (std::optional<unsigned> level = contract.levelOf(axes[a]); level && contract.levels[*level].extent)
+    for (unsigned a = 0; a < 3; ++a) {
+      if (contract.notMappedOnlyForUnitAxes && contract.unitAxes[a])
+        extents[a] = 1;
+      else if (std::optional<unsigned> level = contract.levelOf(axes[a]); level && contract.levels[*level].extent)
         extents[a] = *contract.levels[*level].extent;
+    }
   }
   return "extents: M " + std::to_string(extents[0]) + ", N " + std::to_string(extents[1]) + ", K " +
          std::to_string(extents[2]) + "\n";
+}
+
+/// Whether, with the batch levels around the GEMM in the levels' order (`down[b]`: the b-th of
+/// them run from its last value to its first), every cell of C gets its contributions in the
+/// order the levels give them. The levels are the nest's loops, outermost first; along the
+/// contributions of each cell in that order, the place of the batch iteration among the batch
+/// levels must never go back. Evaluated at every point of the levels, from the record's own
+/// data: nothing when a level's bounds are no constants, a dimension of C is no affine form of
+/// the levels, the points are more than `limit`, or 64 bits overflow.
+std::optional<bool> batchOrderKept(const GemmContract &contract, const std::vector<bool> &down, uint64_t limit) {
+  uint64_t points = 1;
+  std::vector<size_t> batchOf(contract.levels.size(), 0); // per level: its place among the batch levels
+  size_t batchLevels = 0;
+  for (size_t l = 0; l < contract.levels.size(); ++l) {
+    const ContractLevel &level = contract.levels[l];
+    if (!level.lower || !level.extent || level.descending || *level.extent == 0 || *level.extent > limit)
+      return std::nullopt;
+    points *= *level.extent;
+    if (points > limit)
+      return std::nullopt;
+    if (level.axis == 'P')
+      batchOf[l] = batchLevels++;
+  }
+  for (const ContractViewDimension &dimension : contract.c.dimensions)
+    if (!dimension.affine || dimension.parameters != 0)
+      return std::nullopt;
+  std::map<std::vector<int64_t>, std::vector<uint64_t>> latest; // per cell: its latest batch iteration's place
+  std::vector<uint64_t> ordinal(contract.levels.size(), 0);
+  while (true) {
+    std::vector<int64_t> value(contract.levels.size());
+    std::vector<uint64_t> place(batchLevels, 0);
+    for (size_t l = 0; l < contract.levels.size(); ++l) {
+      const ContractLevel &level = contract.levels[l];
+      std::optional<int64_t> step = checkedMul(int64_t(level.stride), int64_t(ordinal[l]));
+      std::optional<int64_t> at = step ? checkedAdd(*level.lower, *step) : std::nullopt;
+      if (!at)
+        return std::nullopt;
+      value[l] = *at;
+      if (level.axis == 'P')
+        place[batchOf[l]] = down[batchOf[l]] ? *level.extent - 1 - ordinal[l] : ordinal[l];
+    }
+    std::vector<int64_t> cell;
+    for (const ContractViewDimension &dimension : contract.c.dimensions) {
+      std::optional<int64_t> index = dimension.constant;
+      for (const auto &[level, coefficient] : dimension.levels) {
+        if (level >= value.size())
+          return std::nullopt;
+        std::optional<int64_t> term = checkedMul(coefficient, value[level]);
+        index = index && term ? checkedAdd(*index, *term) : std::nullopt;
+      }
+      if (!index)
+        return std::nullopt;
+      cell.push_back(*index);
+    }
+    auto [slot, first] = latest.try_emplace(std::move(cell), place);
+    if (!first) {
+      if (place < slot->second)
+        return false;
+      slot->second = place;
+    }
+    size_t l = contract.levels.size();
+    while (l > 0) {
+      --l;
+      if (++ordinal[l] < *contract.levels[l].extent)
+        break;
+      ordinal[l] = 0;
+      if (l == 0)
+        return true;
+    }
+    if (contract.levels.empty())
+      return true;
+  }
+}
+
+/// Whether a batch level of the contract is not among its outermost levels.
+bool batchAmongLevels(const GemmContract &contract) {
+  size_t batchLevels = 0;
+  bool among = false;
+  for (size_t l = 0; l < contract.levels.size(); ++l)
+    if (contract.levels[l].axis == 'P') {
+      among = among || l != batchLevels;
+      ++batchLevels;
+    }
+  return among;
 }
 
 class SystolicBackend final : public IGemmBackend {
@@ -78,15 +182,21 @@ public:
     Refusals out = commonStaticRefusals(contract);
     const bool stepped = contract.notMappedOnlyForStrides;
     const bool tables = contract.notMappedOnlyForViews;
+    const bool unit = contract.notMappedOnlyForUnitAxes;
+    const size_t unitCount = unit ? size_t(contract.unitAxes[0]) + contract.unitAxes[1] + contract.unitAxes[2] : 0;
     const bool batched = contract.notMappedOnlyForBatch || (stepped && contract.levelOf('P').has_value()) ||
-                         (stepped && contract.levels.size() > 3);
+                         (stepped && contract.levels.size() > 3) || (unit && hasBatchLevel(contract));
     const bool splitAxes = contract.notMappedOnlyForSplitAxes;
     const bool splitStepped = splitAxes && contract.splitAxesStepped;
-    if (contract.status == "VERIFIED_NOT_MAPPED" && !tables && !batched && !splitAxes && !stepped) {
-      // The record's first refusal, as the gate prints it.
-      std::string first = contract.refusals.empty() ? std::string() : contract.refusals.front();
+    if (contract.status == "VERIFIED_NOT_MAPPED" && !tables && !batched && !splitAxes && !stepped && !unit) {
+      // The record's first refusal, as the gate prints it; of a record that is batched or has a
+      // coordinate without a level and says more, the first refusal that is neither.
+      std::string first = !contract.refusalBeyondBatchAndUnit.empty()
+                              ? contract.refusalBeyondBatchAndUnit
+                              : contract.refusals.empty() ? std::string() : contract.refusals.front();
       out.push_back("the record is VERIFIED_NOT_MAPPED, and not only for views without a closed form, for "
-                    "a batch coordinate, for an axis of more than one level or for a loop's step" +
+                    "a batch coordinate, for an axis of more than one level, for an axis without a level or for a "
+                    "loop's step" +
                     (first.empty() ? std::string() : ": " + first));
     } else if (contract.status == "VERIFIED" && !contract.refusals.empty()) {
       out.push_back("the record has refusals: " + contract.refusals.front());
@@ -100,14 +210,17 @@ public:
     if (contract.guard != "true" && !stepped && !splitStepped)
       out.push_back("the contract's domain has a guard");
     if (batched) {
-      // The other project keeps one or two batch loops, the nest's outermost, ascending and of
-      // constant bounds, around a band of three loops of constant bounds.
+      // The other project keeps one or two batch loops, ascending and of constant bounds, around
+      // a band of loops of constant bounds, one for each coordinate that has a level.
       size_t batchLevels = 0;
-      bool prefix = true, constant = true;
+      bool constant = true;
+      std::vector<size_t> among;   // the batch levels that are not among the outermost
+      std::vector<size_t> sharing; // those of them that C reads in no dimension of its own
       for (size_t l = 0; l < contract.levels.size(); ++l) {
         const ContractLevel &level = contract.levels[l];
         if (level.axis == 'P') {
-          prefix = prefix && l == batchLevels;
+          if (l != batchLevels)
+            among.push_back(l);
           ++batchLevels;
         }
         constant = constant && level.extent && !level.descending;
@@ -115,12 +228,69 @@ public:
       if (batchLevels > 2)
         out.push_back("the contract has " + std::to_string(batchLevels) +
                       " batch levels, and the lowering keeps one or two batch loops");
-      if (!prefix)
-        out.push_back("a batch level of the contract is not among its outermost levels, and the lowering keeps "
-                      "the batch loops outermost");
-      if (!constant || contract.levels.size() != batchLevels + 3)
-        out.push_back("the contract's levels are not ascending loops of constant bounds, three inside the batch "
-                      "levels");
+      // A batch level among the GEMM's levels: the lowering moves its loop around the tiles,
+      // out of the loops around it. Where C reads the level in a dimension of its own, one that
+      // reads no other level, no two of its iterations write one cell, and the order of every
+      // cell's sum is kept. The lowering reads that off the nest's own indices; here it is the
+      // record's view of C.
+      for (size_t l : among) {
+        bool own = false;
+        for (const ContractViewDimension &dimension : contract.c.dimensions) {
+          if (!dimension.affine || dimension.parameters != 0)
+            continue;
+          bool reads = false, others = false;
+          for (const auto &[level, coefficient] : dimension.levels) {
+            if (coefficient == 0)
+              continue;
+            (level == l ? reads : others) = true;
+          }
+          own = own || (reads && !others);
+        }
+        if (!own)
+          sharing.push_back(l);
+      }
+      // Two iterations of such a level may write one cell. Taken when every cell's contributions
+      // keep their order with the batch loops around the tiles, each such loop upward or
+      // downward (the lowering evaluates the same of the nest and picks the direction); refused
+      // when no direction keeps it; left to the lowering when it cannot be evaluated here.
+      if (!sharing.empty() && sharing.size() <= 2 && batchLevels <= 2) {
+        std::vector<size_t> placeOf; // the place of each sharing level among the batch levels
+        size_t seen = 0;
+        for (size_t l = 0; l < contract.levels.size(); ++l)
+          if (contract.levels[l].axis == 'P') {
+            if (std::find(sharing.begin(), sharing.end(), l) != sharing.end())
+              placeOf.push_back(seen);
+            ++seen;
+          }
+        bool kept = false, decided = true;
+        for (unsigned mask = 0; mask < (1u << placeOf.size()) && !kept && decided; ++mask) {
+          std::vector<bool> down(batchLevels, false);
+          for (size_t n = 0; n < placeOf.size(); ++n)
+            down[placeOf[n]] = (mask >> n) & 1;
+          std::optional<bool> one = batchOrderKept(contract, down, uint64_t(1) << 20);
+          decided = one.has_value();
+          kept = one.value_or(false);
+        }
+        if (decided && !kept)
+          out.push_back("batch level " + std::to_string(sharing.front()) + " of the contract is not among its "
+                        "outermost levels, and two of its iterations write one cell of C: with its loop around the "
+                        "tiles, upward or downward, that cell's contributions would come in another order");
+      }
+      if (!constant || contract.levels.size() != batchLevels + 3 - unitCount)
+        out.push_back(unitCount == 0 ? "the contract's levels are not ascending loops of constant bounds, three "
+                                       "inside the batch levels"
+                                     : "the contract's levels are not ascending loops of constant bounds, one for "
+                                       "each of its coordinates that has a level, with the batch levels");
+    } else if (unit) {
+      // A coordinate with one value and no level: the others are a loop each, ascending, of
+      // constant bounds and step 1.
+      bool loops = contract.levels.size() == 3 - unitCount;
+      for (const ContractLevel &level : contract.levels)
+        loops = loops && level.extent && !level.descending && level.stride == 1 &&
+                (level.axis == 'I' || level.axis == 'J' || level.axis == 'K');
+      if (!loops)
+        out.push_back("the contract's levels are not ascending loops of constant bounds and step 1, one for each of "
+                      "its coordinates that has a level");
     } else if (splitAxes) {
       // The other project reads from the nest what each further level is, and takes ascending
       // loops of constant bounds only.
@@ -253,8 +423,25 @@ public:
                       "bounds from the nest, compares them with the record's, and takes a tile loop only when the "
                       "windows of its tiles partition the coordinate's range, each value once\n"
                     : "") +
-               (contract.notMappedOnlyForBatch
+               (contract.notMappedOnlyForUnitAxes
+                    ? std::string("unit: ") + (contract.unitAxes[0] ? "I " : "") + (contract.unitAxes[1] ? "J " : "") +
+                          (contract.unitAxes[2] ? "K " : "") +
+                          "has one value and no level; the lowering takes it as one value, and a loop of the nest "
+                          "that the record has no level for must run exactly once, which the lowering evaluates "
+                          "from its bounds\n"
+                    : "") +
+               (contract.notMappedOnlyForBatch || (contract.notMappedOnlyForUnitAxes && hasBatchLevel(contract))
                     ? "batch: the batch loops are kept around the tiles, one GEMM per iteration of theirs\n"
+                    : "") +
+               (batchAmongLevels(contract)
+                    ? "batch: a batch level is among the GEMM's levels; the lowering moves its loop around the tiles "
+                      "when the nest's C reads its counter in a dimension of its own, or else when every cell's "
+                      "contributions keep their order with the loop run upward or downward, which it evaluates at "
+                      "every iteration of the nest\n"
+                    : "") +
+               (contract.batchOutputsMayShareCells
+                    ? "cells: the record does not prove that the outputs of two batch iterations are two cells of "
+                      "C; the lowering checks that C's view is one to one within each batch iteration\n"
                     : "") +
                (contract.notMappedOnlyForViews
                     ? "operands: tables of the nest's addresses (views without a closed form), within the "

@@ -31,6 +31,6 @@ SYSTOLIC: // 1 accepted, 0 refused
 # Without the stride the guard says nothing anyone reads, and the systolic target refuses.
 RUN: sed 's/,"stride":2//' %t.json > %t.nostride.json
 RUN: %gemm-opt %S/Inputs/stepped.mlir --target=systolic --records=%t.nostride.json | FileCheck %s --check-prefix=NOSTRIDE
-NOSTRIDE: nest 0 of up_i_step2: target systolic: refused: the record is VERIFIED_NOT_MAPPED, and not only for views without a closed form, for a batch coordinate, for an axis of more than one level or for a loop's step
+NOSTRIDE: nest 0 of up_i_step2: target systolic: refused: the record is VERIFIED_NOT_MAPPED, and not only for views without a closed form, for a batch coordinate, for an axis of more than one level, for an axis without a level or for a loop's step
 NOSTRIDE: nest 0 of up_i_step2: target systolic: refused: the contract's domain has a guard
 NOSTRIDE: // 0 accepted, 1 refused

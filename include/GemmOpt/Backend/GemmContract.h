@@ -151,7 +151,8 @@ struct GemmContract {
   /// tables of the nest's addresses reads.
   bool notMappedOnlyForViews = false;
   /// The status is VERIFIED_NOT_MAPPED and every refusal says only that the family has a
-  /// batch coordinate (axis P) or that a view reads it (isBatchRefusal): a batched GEMM,
+  /// batch coordinate (axis P) or that a view reads it (isBatchRefusal), or with those that
+  /// two logical outputs may share a cell of C (batchOutputsMayShareCells): a batched GEMM,
   /// with one level each for I, J and K and at least one for P.
   bool notMappedOnlyForBatch = false;
   /// The status is VERIFIED_NOT_MAPPED and every refusal says only that an axis of I, J or K
@@ -171,6 +172,25 @@ struct GemmContract {
   /// that steps by more than one. The guard's text is not read by any backend; the lowering
   /// reads the steps from the nest and compares them with the levels' strides.
   bool notMappedOnlyForStrides = false;
+  /// The status is VERIFIED_NOT_MAPPED and a refusal says that an axis of I, J or K has no level
+  /// ("axis K has 0 levels, and a box has one"); every other refusal is a batch refusal, and
+  /// then the levels have one of P. A coordinate with one value and no loop: a reduction of one
+  /// term (C[i][j] += A[i][0] * B[0][j]), a product of one row, of one column. `unitAxes` says
+  /// which of I, J and K (one or two of them); each of the others has one level. The fold, the
+  /// coordinates and the views are verified as for a box.
+  bool notMappedOnlyForUnitAxes = false;
+  std::array<bool, 3> unitAxes{false, false, false};
+  /// With notMappedOnlyForBatch, or notMappedOnlyForUnitAxes and a batch level: a further
+  /// refusal says that two logical outputs may share a cell of C. The record does not prove
+  /// that the outputs of two batch iterations are two cells (C[i + k][j] at several k). A
+  /// backend that keeps the batch loops must then check C's view one to one within each batch
+  /// iteration itself, and that every cell gets its contributions in the nest's order where it
+  /// runs a batch loop in another place among the nest's loops.
+  bool batchOutputsMayShareCells = false;
+  /// A record that says it is batched, or that a coordinate has no level, and something else:
+  /// the first refusal that is neither. Those two are read by a target that keeps the batch
+  /// loops, so this is why such a target does not take the record. Empty otherwise.
+  std::string refusalBeyondBatchAndUnit;
   bool orderedFoldVerified = false;
   bool computationSymbolicVerified = false;
   std::string holdsFor; // Theorem 13's: which runs the claim is about.

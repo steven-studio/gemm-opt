@@ -74,6 +74,12 @@ struct DomainRequest {
   std::vector<unsigned> cellKey;
   // Closed forms of h, f, g over level variables. An empty list proposes nothing.
   std::array<std::vector<Term>, 3> access;
+  // Per view: a dimension of its closed form reads a state that is no level as the one value
+  // the state holds at every sample event (the counter of a loop that runs once). Where the
+  // checker does not prove such a view over the scope, the proposal is withdrawn and the
+  // candidate judged again without it (DomainAnalysis.cpp), so that a nest whose view had no
+  // proposal before there was this reading is judged as it was.
+  std::array<bool, 3> accessFromConstants{false, false, false};
   std::vector<Segment> segments;
 };
 

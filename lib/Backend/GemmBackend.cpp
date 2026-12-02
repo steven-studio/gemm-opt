@@ -140,6 +140,15 @@ std::string printContract(const GemmContract &contract) {
                                      : "not mapped for an axis of more than one level only\n");
   if (contract.notMappedOnlyForStrides)
     os << "not mapped for a loop's step only\n";
+  if (contract.batchOutputsMayShareCells)
+    os << "the outputs of two batch iterations may share a cell of C\n";
+  if (contract.notMappedOnlyForUnitAxes) {
+    os << "not mapped for a coordinate of one value and no level only:";
+    for (unsigned a = 0; a < 3; ++a)
+      if (contract.unitAxes[a])
+        os << " " << "IJK"[a];
+    os << "\n";
+  }
   for (size_t l = 0; l < contract.levels.size(); ++l) {
     const ContractLevel &level = contract.levels[l];
     os << "level " << l << ": role " << level.axis << (level.descending ? ", descending" : ", ascending") << ", ["

@@ -166,6 +166,11 @@ bool isBatchRefusal(StringRef text);
 /// "axis X has N levels, and a box has one".
 bool isSplitAxisRefusal(StringRef text);
 
+/// The axis (0 I, 1 J, 2 K) a refusal says has no level, "axis X has 0 levels, and a box has
+/// one", or -1 when the refusal says anything else: a coordinate that has one value and no
+/// loop (a reduction of one term, one row, one column).
+int unitAxisOfRefusal(StringRef text);
+
 /// The record of the nest whose outermost loop is `anchor`, and the checks of the record by
 /// itself: `anchor` is an outermost loop of its function as the pass received it, with a
 /// binding; the file has a record of that nest; the function's roots are the record's; no

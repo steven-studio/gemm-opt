@@ -201,8 +201,10 @@ DomainResult analyzeDomains(const SemanticProgram &program, const TerminationCer
     group.searchReason = found.reason;
     unsigned taken = 0;
     for (const VerifiedCandidate &candidate : found.candidates) {
-      if (taken++ >= request.maxCandidates)
-        break;
+      // A candidate the search kept beyond its limit because it alone was proved exact
+      // (SynthesisOptions::keepFirstExact) is taken beyond this limit too.
+      if (!candidate.beyondLimit && taken++ >= request.maxCandidates)
+        continue;
       CandidateDomain entry;
       // A segmented request carries its families in its segments; a family given with
       // --segments only tells the proposer which loop variables are logical.
@@ -278,9 +280,27 @@ DomainResult analyzeDomains(const SemanticProgram &program, const TerminationCer
           }
         }
       }
-      if (entry.request)
+      if (entry.request) {
         entry.verdict = checkReduction(program, use, out.enumeration, found.group,
                                        entry.family, order, *entry.request, request.domain, backend);
+        // A view proposed with a state read as its one sampled value
+        // (DomainRequest::accessFromConstants) that the checker does not prove over the scope:
+        // the proposal is withdrawn, and the candidate judged again as it was judged before
+        // there was such a reading (the view then has no proposed closed form).
+        bool withdrawn = false;
+        for (unsigned view = 0; view < 3; ++view) {
+          const Fact &fact = entry.verdict.domainSymbolic().access()[view];
+          if (!entry.request->accessFromConstants[view] ||
+              (fact.status == FactStatus::Proven && fact.tier == (int)ComputationTier::Symbolic))
+            continue;
+          entry.request->access[view].clear();
+          entry.request->accessFromConstants[view] = false;
+          withdrawn = true;
+        }
+        if (withdrawn)
+          entry.verdict = checkReduction(program, use, out.enumeration, found.group,
+                                         entry.family, order, *entry.request, request.domain, backend);
+      }
       group.candidates.push_back(std::move(entry));
     }
     out.groups.push_back(std::move(group));

@@ -12,6 +12,8 @@
 #include "GeneralizedGemm/SemanticImport.h"
 #include "GeneralizedGemm/TerminationAnalysis.h"
 
+#include "llvm/ADT/STLFunctionalExtras.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -380,6 +382,10 @@ NestRecord analyzeNest(const OutlinedNest &nest, const NestAnalysisOptions &opti
   synthesis.maxLevel = options.maxLevel;
   synthesis.synthesis.maxCandidates = options.maxCandidates;
   synthesis.synthesis.countersFirst = options.countersFirst;
+  // A nest whose reduction, or whose rows or columns, has one value: its family over the
+  // counters leaves that axis empty, and the search would drop it for skewed families that
+  // fill every axis and are proved nowhere (SynthesisOptions::keepFirstExact).
+  synthesis.keepFirstExact = true;
   synthesis.synthesis.maxRounds = options.maxRounds;
   synthesis.synthesis.solver = termination.limits.solver;
   synthesis.referenceFill = options.referenceFill;
@@ -518,33 +524,60 @@ NestRecord analyzeNest(const OutlinedNest &nest, const NestAnalysisOptions &opti
 
   // Which candidate the record is of, in the search's order:
   //   1. the first whose fold is verified over the scope, whose coordinates are verified
-  //      there too (the logical tier is the symbolic one) and which is a decomposition into
-  //      I, J and K: each of the three axes has a coordinate. A family that puts the rows or
-  //      the columns on the batch axis P and leaves I or J empty is verified as well, but it
-  //      says "an inner product per row", not "a GEMM", and is not preferred;
-  //   2. else the first whose fold is verified over the scope;
-  //   3. else the first.
+  //      exact there (the order enumerates the events and no other point: S1 to S3) and which
+  //      is a decomposition into I, J and K: each of the three axes has a coordinate;
+  //   2. else the first such whose coordinates are verified there, exact or not (the logical
+  //      tier is the symbolic one). A family that puts the rows or the columns on the batch
+  //      axis P and leaves I or J empty is verified as well, but it says "an inner product
+  //      per row", not "a GEMM", and is not preferred to either;
+  //   3. else the first whose fold and coordinates are verified over the scope, whatever its
+  //      axes: a GEMM of one term per cell (K empty), of one row or of one column. Not where
+  //      the first whose fold is verified is pointwise (P only), which stays the record's;
+  //   4. else the first whose fold is verified over the scope;
+  //   5. else the first.
   // The choice is among candidates each judged on its own: it changes which verified claims
   // the record reports and makes none.
   unsigned chosen = 0;
   bool found = false;
-  for (unsigned c = 0; c < groupDomain.candidates.size() && !found; ++c) {
-    const CandidateDomain &one = groupDomain.candidates[c];
-    const ReductionVerdict &v = one.verdict;
-    if (v.status() == ComputationStatus::Verified && v.tier() == ComputationTier::Symbolic &&
-        v.logicalTier() == ComputationTier::Symbolic && !one.family.axes[AxisI].empty() &&
-        !one.family.axes[AxisJ].empty() && !one.family.axes[AxisK].empty()) {
-      chosen = c;
-      found = true;
-    }
-  }
-  for (unsigned c = 0; c < groupDomain.candidates.size() && !found; ++c) {
+  auto foldVerified = [&](unsigned c) {
     const ReductionVerdict &v = groupDomain.candidates[c].verdict;
-    if (v.status() == ComputationStatus::Verified && v.tier() == ComputationTier::Symbolic) {
-      chosen = c;
-      found = true;
-    }
+    return v.status() == ComputationStatus::Verified && v.tier() == ComputationTier::Symbolic;
+  };
+  auto coordinatesVerified = [&](unsigned c) {
+    return groupDomain.candidates[c].verdict.logicalTier() == ComputationTier::Symbolic;
+  };
+  auto coordinatesExact = [&](unsigned c) {
+    const CheckedFamily &family = groupDomain.candidates[c].verdict.coordinateSymbolic();
+    return family.status() == FamilyStatus::Verified && family.tier() == EvidenceTier::SymbolicExact;
+  };
+  auto everyAxis = [&](unsigned c) {
+    const auto &axes = groupDomain.candidates[c].family.axes;
+    return !axes[AxisI].empty() && !axes[AxisJ].empty() && !axes[AxisK].empty();
+  };
+  auto pointwise = [&](unsigned c) {
+    const auto &axes = groupDomain.candidates[c].family.axes;
+    return !axes[AxisP].empty() && axes[AxisI].empty() && axes[AxisJ].empty() && axes[AxisK].empty();
+  };
+  auto firstThat = [&](llvm::function_ref<bool(unsigned)> holds) {
+    for (unsigned c = 0; c < groupDomain.candidates.size() && !found; ++c)
+      if (holds(c)) {
+        chosen = c;
+        found = true;
+      }
+  };
+  firstThat([&](unsigned c) {
+    return foldVerified(c) && coordinatesVerified(c) && coordinatesExact(c) && everyAxis(c);
+  });
+  firstThat([&](unsigned c) { return foldVerified(c) && coordinatesVerified(c) && everyAxis(c); });
+  {
+    std::optional<unsigned> firstFold;
+    for (unsigned c = 0; c < groupDomain.candidates.size() && !firstFold; ++c)
+      if (foldVerified(c))
+        firstFold = c;
+    if (firstFold && !pointwise(*firstFold))
+      firstThat([&](unsigned c) { return foldVerified(c) && coordinatesVerified(c); });
   }
+  firstThat(foldVerified);
   r.candidate = chosen;
   const CandidateDomain &candidate = groupDomain.candidates[chosen];
   const ReductionVerdict &v = candidate.verdict;

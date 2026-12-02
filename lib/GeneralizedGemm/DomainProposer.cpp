@@ -246,6 +246,7 @@ struct Fitted {
   GuardedOrder order;
   std::vector<unsigned> cellKey;
   std::array<std::vector<Term>, 3> access;
+  std::array<bool, 3> accessFromConstants{false, false, false};
 };
 
 /// Fits an order to `samples` over `candidates`, whose first `coordinates` are the
@@ -478,6 +479,24 @@ std::optional<Fitted> fitOrder(const SemanticProgram &program, const std::vector
     if (extended)
       forAtoms.insert(forAtoms.end(), limits.definitions.begin(), limits.definitions.end());
     std::vector<Term> atoms = conditionAtoms(program, order, constants, limits.maxAtoms, forAtoms);
+    // A level the coordinate order gives a stride above 4 (a loop `ii += 8`): the congruences
+    // above stop at the modulus 4, so the one atom that says which of the values between its
+    // bounds the level takes is added, its stride as the modulus and its first value's rest.
+    // Among the extended guesses only, so that every guard proposed before is proposed the
+    // same; a guess like the others, which the checker proves or refutes.
+    if (extended && coordinateOrder)
+      for (unsigned m = 0; m < use.size() && atoms.size() < limits.maxAtoms; ++m)
+        for (const OrderLevel &level : coordinateOrder->levels) {
+          const Sort sort = order.levels[m].value->sort;
+          if (level.value != order.levels[m].value || level.stride <= 4 || !level.lower ||
+              level.lower->op != TermOp::Const || level.lower->sort != sort ||
+              (sort.width < 64 && (level.stride >> sort.width) != 0))
+            continue;
+          const APInt modulus(sort.width, level.stride);
+          atoms.push_back(terms.icmp(Predicate::Eq,
+                                     terms.binary(TermOp::URem, levelVariable(terms, m, sort), terms.bv(modulus)),
+                                     terms.bv(level.lower->value.urem(modulus))));
+        }
     auto holds = [&](Term atom, const Sample &s, size_t e) {
       std::vector<APInt> levels;
       for (unsigned c : use)
@@ -744,6 +763,8 @@ std::optional<Fitted> fitOrder(const SemanticProgram &program, const std::vector
   for (unsigned m = 0; m < out.order.levels.size(); ++m)
     if (out.order.levels[m].value->op == TermOp::State)
       levelOfState[out.order.levels[m].value->index] = m;
+  // The states a loop steps: its counter, which a loop that runs once leaves at one value.
+  const std::set<unsigned> onceCounters = steppedStates(program);
   bool recorded = false;
   for (const Sample &s : samples)
     recorded = recorded || !s.access.empty();
@@ -772,7 +793,7 @@ std::optional<Fitted> fitOrder(const SemanticProgram &program, const std::vector
                                : view == 1 ? llvm::ArrayRef<Term>(site->a.index)
                                            : llvm::ArrayRef<Term>(site->b.index);
     std::vector<Term> form;
-    bool ok = true;
+    bool ok = true, fromConstants = false;
     for (unsigned d = 0; d < index.size() && ok; ++d) {
       Term term = applyIdentities(terms, index[d], limits.identities);
       bool overLevels = !containsOp(term, TermOp::Load);
@@ -833,13 +854,44 @@ std::optional<Fitted> fitOrder(const SemanticProgram &program, const std::vector
         if (fitsEvents(view, d, y))
           chosen = y;
       }
+      // Last, where nothing above fits: the counter of a loop that runs once (for k = 2; k < 3)
+      // is no level, and holds one value at every sample event; it is read as that value, as
+      // the guards read it, and A[i][k] is then A[i][2]. Only a state a loop steps
+      // (steppedStates): any other state that is no level (a constant held in state, as in
+      // A[i - c]) is left unread as before, and its view has no proposal. After every other
+      // reading, so that a view proposed before is proposed the same; a proposal like them,
+      // which the checker proves over the scope or which is withdrawn (DomainAnalysis.cpp).
+      if (!chosen && recorded && !containsOp(term, TermOp::Load) && !containsOp(term, TermOp::Shadow)) {
+        bool known = true, anyConstant = false;
+        for (unsigned id : stateSupport(term)) {
+          const bool constant = !levelOfState.count(id) && constants.count(id) && onceCounters.count(id);
+          known = known && (levelOfState.count(id) || constant);
+          anyConstant = anyConstant || constant;
+        }
+        if (known && anyConstant) {
+          Term mapped = terms.substitute(term, [&](Term leaf) -> Term {
+            if (leaf->op != TermOp::State)
+              return nullptr;
+            auto level = levelOfState.find(leaf->index);
+            if (level != levelOfState.end())
+              return levelVariable(terms, level->second, out.order.levels[level->second].value->sort);
+            return terms.bv(constants.at(leaf->index));
+          });
+          if (fitsEvents(view, d, mapped)) {
+            chosen = mapped;
+            fromConstants = true;
+          }
+        }
+      }
       if (chosen)
         form.push_back(chosen);
       else
         ok = false;
     }
-    if (ok)
+    if (ok) {
       out.access[view] = std::move(form);
+      out.accessFromConstants[view] = fromConstants;
+    }
   }
   return out;
 }
@@ -951,6 +1003,7 @@ std::optional<DomainRequest> proposeDomain(const SemanticProgram &program,
   out.order = std::move(fitted->order);
   out.cellKey = std::move(fitted->cellKey);
   out.access = std::move(fitted->access);
+  out.accessFromConstants = fitted->accessFromConstants;
   return out;
 }
 

@@ -8,6 +8,7 @@
 #include "GemmOpt/Backend/GemmBackend.h"
 #include "GemmOpt/Backend/TritonHostShim.h"
 
+#include <algorithm>
 #include <iostream>
 
 using namespace mlir::gemm_opt::backend;
@@ -218,10 +219,132 @@ void targets() {
               handoff.find("extents: M 16, N 8, K 4") != std::string::npos,
           "systolic: the hand-off of a batched GEMM says so");
   }
+  // A batch level among the GEMM's levels (I, P, J, K): the lowering moves its loop around the
+  // tiles, which keeps the order of every cell's sum only when no two of its iterations write
+  // one cell. Taken when C reads the level in a dimension of its own, and the hand-off says the
+  // loop is moved; refused when C reads it together with another level, or not at all.
   GemmContract inner = batched;
   std::swap(inner.levels[0], inner.levels[1]);
-  check(mentions(systolic->checkStatic(inner), "not among its outermost levels"),
-        "systolic refuses a batch level inside the band");
+  check(systolic->checkStatic(inner).empty(),
+        "systolic takes a batch level inside the band that C reads in a dimension of its own");
+  {
+    BackendOptions named;
+    named.recordsPath = "r.json";
+    named.inputPath = "in.mlir";
+    std::string handoff;
+    check(systolic->handoff(inner, named, handoff).empty() &&
+              handoff.find("batch: a batch level is among the GEMM's levels") != std::string::npos,
+          "systolic: the hand-off of a batch level inside the band says the loop is moved");
+  }
+  // C reads the level together with another level, or not at all: two of its iterations may
+  // write one cell. Taken when every cell's contributions keep their order with the batch loop
+  // around the tiles, upward or downward, evaluated at every point of the levels; refused when
+  // neither direction keeps it (below, with a batch level inside the loop of K).
+  //   C[I][P + I][J], levels I, P, J, K: I is alone in a dimension, so a cell is of one P.
+  GemmContract skewed = inner;
+  skewed.c.dimensions[1].levels = {{1, 1}, {0, 1}};
+  check(systolic->checkStatic(skewed).empty(),
+        "systolic takes a batch level inside the band whose cells are of one iteration each");
+  //   C[I][I][J], levels I, P, J, K: every P writes the same cells, each cell's contributions
+  //   in the order (P, K) in the nest and with P around the tiles alike.
+  GemmContract unread = inner;
+  unread.c.dimensions[1].levels = {{0, 1}};
+  check(systolic->checkStatic(unread).empty(),
+        "systolic takes a batch level inside the loop of I that C does not read: the order is the nest's");
+
+  // A coordinate with one value and no level: C[i][j] += A[i][0] * B[0][j], whose K has none.
+  // Taken, with K as one value in the extents, and the hand-off says the lowering evaluates
+  // that a loop the record has no level for runs once. Not without the contract saying that
+  // the missing level is the only reason, nor with a level too many, nor with one that steps.
+  GemmContract unit = box;
+  unit.status = "VERIFIED_NOT_MAPPED";
+  unit.refusals = {"axis K has 0 levels, and a box has one"};
+  unit.notMappedOnlyForUnitAxes = true;
+  unit.unitAxes = {false, false, true};
+  unit.levels.pop_back();
+  unit.box = false;
+  unit.extents.reset();
+  check(systolic->checkStatic(unit).empty(), "systolic takes a GEMM whose K has one value and no level");
+  {
+    BackendOptions named;
+    named.recordsPath = "r.json";
+    named.inputPath = "in.mlir";
+    std::string handoff;
+    check(systolic->handoff(unit, named, handoff).empty() &&
+              handoff.find("unit: K has one value and no level") != std::string::npos &&
+              handoff.find("extents: M 16, N 8, K 1") != std::string::npos,
+          "systolic: the hand-off of a GEMM whose K has no level says so, with K = 1");
+  }
+  GemmContract unitUnsaid = unit;
+  unitUnsaid.notMappedOnlyForUnitAxes = false;
+  check(mentions(systolic->checkStatic(unitUnsaid), "VERIFIED_NOT_MAPPED"),
+        "systolic refuses a missing level the contract does not say is the only reason");
+  GemmContract unitThree = unit;
+  unitThree.levels = box.levels;
+  check(mentions(systolic->checkStatic(unitThree), "one for each of its coordinates that has a level"),
+        "systolic refuses a contract whose K has no level and that has three levels");
+  GemmContract unitStepped = unit;
+  unitStepped.levels[0].stride = 2;
+  check(mentions(systolic->checkStatic(unitStepped), "one for each of its coordinates that has a level"),
+        "systolic refuses a contract whose K has no level and a level of which steps");
+  // The same with a batch level: C[b][i][j] += A[b][i][0] * B[b][0][j].
+  GemmContract unitBatched = batched;
+  unitBatched.refusals.push_back("axis K has 0 levels, and a box has one");
+  unitBatched.notMappedOnlyForBatch = false;
+  unitBatched.notMappedOnlyForUnitAxes = true;
+  unitBatched.unitAxes = {false, false, true};
+  unitBatched.levels.pop_back();
+  check(systolic->checkStatic(unitBatched).empty(),
+        "systolic takes a batched GEMM whose K has one value and no level");
+  {
+    BackendOptions named;
+    named.recordsPath = "r.json";
+    named.inputPath = "in.mlir";
+    std::string handoff;
+    check(systolic->handoff(unitBatched, named, handoff).empty() &&
+              handoff.find("unit: K has one value and no level") != std::string::npos &&
+              handoff.find("batch: the batch loops are kept around the tiles") != std::string::npos &&
+              handoff.find("extents: M 16, N 8, K 1") != std::string::npos,
+          "systolic: the hand-off of a batched GEMM whose K has no level says both");
+  }
+  GemmContract unitBatchedFour = unitBatched;
+  unitBatchedFour.levels = batched.levels;
+  check(mentions(systolic->checkStatic(unitBatchedFour), "one for each of its coordinates that has a level"),
+        "systolic refuses a batched contract whose K has no level and that has a level of K");
+  //   C[I + P][J], levels I, J, P (K has no level): a cell (r, j) gets its contributions with I
+  //   ascending, so P descending. Upward is another order, downward the nest's.
+  GemmContract downward = unitBatched;
+  std::rotate(downward.levels.begin(), downward.levels.begin() + 1, downward.levels.end()); // I, J, P
+  downward.c.dimensions = {downward.c.dimensions[0], downward.c.dimensions[1]};
+  downward.c.dimensions[0].levels = {{0, 1}, {2, 1}};
+  downward.c.dimensions[1].levels = {{1, 1}};
+  check(systolic->checkStatic(downward).empty(),
+        "systolic takes a batch level whose cells keep their order with the loop run downward");
+  //   C[I][J], levels K, P, I, J: a cell gets its contributions in the order (K, P) in the nest,
+  //   (P, K) with P around the tiles, upward or downward.
+  GemmContract insideK = batched;
+  std::rotate(insideK.levels.begin(), insideK.levels.begin() + 3, insideK.levels.end()); // K, P, I, J
+  insideK.c.dimensions = {insideK.c.dimensions[0], insideK.c.dimensions[1]};
+  insideK.c.dimensions[0].levels = {{2, 1}};
+  insideK.c.dimensions[1].levels = {{3, 1}};
+  check(mentions(systolic->checkStatic(insideK), "would come in another order"),
+        "systolic refuses a batch level inside the loop of K whose iterations write the same cells");
+  // Outputs of two batch iterations that may share a cell, said with the batch refusals: taken,
+  // and the hand-off says that C's view is checked in each batch iteration.
+  GemmContract sharing = batched;
+  sharing.refusals.push_back("two logical outputs may share a cell of C: the fact is UNKNOWN at PROPOSED");
+  sharing.batchOutputsMayShareCells = true;
+  check(systolic->checkStatic(sharing).empty(), "systolic takes a batched GEMM whose outputs may share a cell");
+  {
+    BackendOptions named;
+    named.recordsPath = "r.json";
+    named.inputPath = "in.mlir";
+    std::string handoff;
+    check(systolic->handoff(sharing, named, handoff).empty() &&
+              handoff.find("cells: the record does not prove that the outputs of two batch iterations") !=
+                  std::string::npos,
+          "systolic: the hand-off of a batched GEMM whose outputs may share a cell says what is checked");
+  }
   GemmContract ranged = batched;
   ranged.scope = {{3, 0, 128}};
   check(mentions(systolic->checkStatic(ranged), "range of arguments"), "systolic refuses a batched GEMM with a scope");

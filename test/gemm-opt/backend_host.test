@@ -17,7 +17,13 @@ CHECK: ok: systolic takes a box whose views have no closed form
 CHECK: ok: systolic refuses a box that is not mapped for another reason
 CHECK: ok: systolic takes a batched GEMM of constant levels
 CHECK: ok: systolic: the hand-off of a batched GEMM says so
-CHECK: ok: systolic refuses a batch level inside the band
+CHECK: ok: systolic takes a batch level inside the band that C reads in a dimension of its own
+CHECK: ok: systolic takes a batch level inside the loop of I that C does not read: the order is the nest's
+CHECK: ok: systolic takes a GEMM whose K has one value and no level
+CHECK: ok: systolic takes a batched GEMM whose K has one value and no level
+CHECK: ok: systolic takes a batch level whose cells keep their order with the loop run downward
+CHECK: ok: systolic refuses a batch level inside the loop of K whose iterations write the same cells
+CHECK: ok: systolic takes a batched GEMM whose outputs may share a cell
 CHECK: ok: systolic takes an axis of more than one level and says the nest is read
 CHECK: ok: systolic refuses an axis of more than one level with a level that is no constant loop
 CHECK: ok: systolic takes a level whose window moves with an outer level

@@ -37,6 +37,18 @@ struct SynthesisOptions {
   bool statementGrammar = false;
   unsigned maxLevel = 3, maxSamples = 6, maxRefinements = 3;
   uint64_t referenceFill = 0;
+  // The search keeps the first `synthesis.maxCandidates` candidates of its preference, which
+  // puts a family with a coordinate on each of I, J and K before one that leaves an axis
+  // empty. A nest whose reduction has one term (C[i][j] += A[i][0] * B[0][j]) has no such
+  // family over its counters; a wider grammar then offers skewed ones (J = i + j, K = i - j),
+  // enough of them to fill the limit, and none can be proved. With this set, when the symbolic
+  // checker proves none of the kept candidates exact, the candidates left out are checked as
+  // well, those of the narrowest grammar among them, in the preference's order and at most
+  // four times `synthesis.maxCandidates` of them (each costs a symbolic check), and the first
+  // proved exact is kept too, last (VerifiedCandidate::beyondLimit). A search order only: every
+  // candidate is judged by the same checkers. Off by default, and then a search gives what it
+  // gave.
+  bool keepFirstExact = false;
 };
 
 struct VerifiedCandidate {
@@ -44,6 +56,11 @@ struct VerifiedCandidate {
   std::optional<EnumerationOrder> order;
   CheckedFamily finite = CheckedFamily::unknown("not checked");
   CheckedFamily symbolic = CheckedFamily::unknown("not checked");
+  // The grammar level the search first found the family at (0: the program's own state).
+  unsigned grammarLevel = 0;
+  // Kept beyond the search's limit (SynthesisOptions::keepFirstExact): proved exact at the
+  // symbolic tier where none of the candidates the preference put first was.
+  bool beyondLimit = false;
 };
 
 struct GroupSynthesis {

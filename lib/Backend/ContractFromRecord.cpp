@@ -278,9 +278,16 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
     const json::Array *list = axes ? axes->getArray(axis) : nullptr;
     return list ? list->size() : 0;
   };
+  // A batch's outputs may share a cell of C (the outputs of two batch iterations): said with
+  // the batch refusals, and read with them.
+  auto mayShareCells = [](const std::string &text) {
+    return StringRef(text).starts_with("two logical outputs may share a cell of C");
+  };
   c.notMappedOnlyForBatch =
-      c.status == "VERIFIED_NOT_MAPPED" && !c.refusals.empty() &&
-      llvm::all_of(c.refusals, [](const std::string &text) { return isBatchRefusal(text); }) &&
+      c.status == "VERIFIED_NOT_MAPPED" &&
+      llvm::any_of(c.refusals, [](const std::string &text) { return isBatchRefusal(text); }) &&
+      llvm::all_of(c.refusals,
+                   [&](const std::string &text) { return isBatchRefusal(text) || mayShareCells(text); }) &&
       levelsOf("P") >= 1 && levelsOf("I") == 1 && levelsOf("J") == 1 && levelsOf("K") == 1;
   for (const json::Value &value : *scope) {
     const json::Object *entry = value.getAsObject();
@@ -522,6 +529,42 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
     c.notMappedOnlyForStrides =
         c.status == "VERIFIED_NOT_MAPPED" && only && guardRefusal && strided && levelsOf("I") == 1 &&
         levelsOf("J") == 1 && levelsOf("K") == 1 && (levelsOf("P") >= 1) == batchRefusal;
+  }
+  {
+    // A coordinate with one value and no loop: its axis has no level, and a refusal says so.
+    bool only = true, batchRefusal = false;
+    std::array<bool, 3> said{false, false, false};
+    std::string beyond, share;
+    for (const std::string &text : c.refusals) {
+      const int axis = unitAxisOfRefusal(text);
+      if (axis >= 0) {
+        said[axis] = true;
+      } else if (isBatchRefusal(text)) {
+        batchRefusal = true;
+      } else if (mayShareCells(text)) {
+        share = text;
+      } else {
+        only = false;
+        if (beyond.empty())
+          beyond = text;
+      }
+    }
+    // Outputs that may share a cell are read with a batch only.
+    if (!share.empty() && !batchRefusal) {
+      only = false;
+      if (beyond.empty())
+        beyond = share;
+    }
+    if (batchRefusal || said[0] || said[1] || said[2])
+      c.refusalBeyondBatchAndUnit = beyond;
+    const unsigned unit = said[0] + said[1] + said[2];
+    c.notMappedOnlyForUnitAxes = c.status == "VERIFIED_NOT_MAPPED" && only && unit >= 1 && unit <= 2 &&
+                                 levelsOf("I") == (said[0] ? 0u : 1u) && levelsOf("J") == (said[1] ? 0u : 1u) &&
+                                 levelsOf("K") == (said[2] ? 0u : 1u) && (levelsOf("P") >= 1) == batchRefusal;
+    if (c.notMappedOnlyForUnitAxes)
+      c.unitAxes = said;
+    c.batchOutputsMayShareCells =
+        !share.empty() && (c.notMappedOnlyForBatch || (c.notMappedOnlyForUnitAxes && batchRefusal));
   }
   out.made = true;
   return out;

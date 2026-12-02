@@ -261,6 +261,7 @@ void Driver::searchGroup(unsigned g, bool exact, GroupSynthesis &out) {
       for (const CoordinateFamily &family : outcome.candidates) {
         VerifiedCandidate candidate;
         candidate.family = family;
+        candidate.grammarLevel = level;
         candidate.finite = checkFamilyFinite(program, result.enumeration, g, family);
         if (candidate.finite.status() == FamilyStatus::Verified) {
           if (known.insert(family.axes).second)
@@ -291,10 +292,40 @@ void Driver::searchGroup(unsigned g, bool exact, GroupSynthesis &out) {
                    [](const VerifiedCandidate &a, const VerifiedCandidate &b) {
                      return preference(a) > preference(b);
                    });
-  if (pool.size() > options.synthesis.maxCandidates)
+  std::vector<VerifiedCandidate> leftOut;
+  if (pool.size() > options.synthesis.maxCandidates) {
+    if (options.keepFirstExact)
+      leftOut.assign(std::make_move_iterator(pool.begin() + options.synthesis.maxCandidates),
+                     std::make_move_iterator(pool.end()));
     pool.resize(options.synthesis.maxCandidates);
+  }
   for (VerifiedCandidate &candidate : pool)
     verifySymbolic(g, candidate, must, out);
+  // SynthesisOptions::keepFirstExact: none of the kept candidates is proved exact, so those
+  // left out are checked too, the narrowest grammar's in the preference's order, and the
+  // first proved exact is kept, last.
+  auto provedExact = [](const VerifiedCandidate &candidate) {
+    return candidate.finite.status() == FamilyStatus::Verified &&
+           candidate.symbolic.tier() == EvidenceTier::SymbolicExact;
+  };
+  if (!leftOut.empty() && llvm::none_of(pool, provedExact)) {
+    unsigned narrowest = leftOut.front().grammarLevel;
+    for (const VerifiedCandidate &candidate : leftOut)
+      narrowest = std::min(narrowest, candidate.grammarLevel);
+    unsigned tried = 0;
+    for (VerifiedCandidate &candidate : leftOut) {
+      if (candidate.grammarLevel != narrowest)
+        continue;
+      if (tried++ >= 4 * options.synthesis.maxCandidates)
+        break;
+      verifySymbolic(g, candidate, must, out);
+      if (!provedExact(candidate))
+        continue;
+      candidate.beyondLimit = true;
+      pool.push_back(std::move(candidate));
+      break;
+    }
+  }
   for (VerifiedCandidate &candidate : pool)
     if (candidate.finite.status() == FamilyStatus::Verified)
       out.candidates.push_back(std::move(candidate));
@@ -315,9 +346,11 @@ void Driver::searchGroup(unsigned g, bool exact, GroupSynthesis &out) {
 /// search verifies no candidate at the symbolic tier. The second outcome is taken only when it
 /// has a candidate verified at the symbolic tier. So every other search says what it said.
 void Driver::synthesizeGroup(unsigned g, GroupSynthesis &out) {
+  // A candidate kept beyond the limit (keepFirstExact) does not count: the second search runs
+  // where it ran, and its outcome is taken where it was taken.
   auto symbolic = [](const GroupSynthesis &found) {
     return llvm::any_of(found.candidates, [](const VerifiedCandidate &candidate) {
-      return candidate.symbolic.tier() == EvidenceTier::SymbolicExact;
+      return candidate.symbolic.tier() == EvidenceTier::SymbolicExact && !candidate.beyondLimit;
     });
   };
   searchGroup(g, /*exact=*/false, out);
@@ -511,6 +544,9 @@ std::string toJSON(const SemanticProgram &program, const SynthesisResult &result
     json::Array candidates;
     for (const VerifiedCandidate &candidate : group.candidates) {
       json::Object entry{{"origin", candidate.family.origin}};
+      // Only where it is one: a report of a search without keepFirstExact is what it was.
+      if (candidate.beyondLimit)
+        entry["beyond_limit"] = true;
       static const char *names[] = {"p", "i", "j", "k"};
       json::Object axes;
       for (unsigned axis = 0; axis < 4; ++axis) {

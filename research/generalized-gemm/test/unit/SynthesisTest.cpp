@@ -1991,6 +1991,105 @@ func.func @stepped_param(%a: memref<9x9xi32>, %b: memref<9x9xi32>, %c: memref<9x
 /// here is that the stride is a claim the checker proves or refuses, and never a premise: the
 /// loop's own stride is proved exact, and the order with any other stride, or another start,
 /// is not.
+// A reduction of one term: C[i][j] += A[i][0] * B[0][j], a GEMM with K = 1.
+static const char *oneTerm = R"(
+func.func @one_term(%a: memref<4x4xi32>, %b: memref<1x4xi32>, %c: memref<4x4xi32>) {
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  %c4 = arith.constant 4 : index
+  scf.for %i = %c0 to %c4 step %c1 {
+    scf.for %j = %c0 to %c4 step %c1 {
+      %x = memref.load %a[%i, %c0] : memref<4x4xi32>
+      %y = memref.load %b[%c0, %j] : memref<1x4xi32>
+      %z = memref.load %c[%i, %j] : memref<4x4xi32>
+      %m = arith.muli %x, %y : i32
+      %s = arith.addi %z, %m : i32
+      memref.store %s, %c[%i, %j] : memref<4x4xi32>
+    }
+  }
+  return
+}
+)";
+
+/// SynthesisOptions::keepFirstExact. The family of @one_term over its counters is I = i,
+/// J = j and no K. The preference puts a family with a coordinate on every axis first, and the
+/// grammar of level 1 (sums and differences of the counters) has enough of those to fill the
+/// limit; none of them can be proved, and the family that can is left out. With the option the
+/// candidates left out are checked as well and the first proved exact is kept, last; the
+/// candidates kept without it are the same, judged the same. Where a kept candidate is exact
+/// already, nothing is added.
+static void testKeepFirstExact() {
+  auto exact = [](const VerifiedCandidate &candidate) {
+    return candidate.symbolic.tier() == EvidenceTier::SymbolicExact &&
+           candidate.symbolic.status() == FamilyStatus::Verified;
+  };
+  auto everyAxis = [](const VerifiedCandidate &candidate) {
+    const auto &axes = candidate.family.axes;
+    return !axes[AxisI].empty() && !axes[AxisJ].empty() && !axes[AxisK].empty();
+  };
+  {
+    Module m(oneTerm);
+    SemanticProgram p = m.import("one_term");
+    ParameterScope scope;
+    auto proof = certify(p, scope);
+    CHECK(proof.has_value());
+    if (!proof)
+      return;
+    SynthesisOptions options = synthesisOptions(scope, /*level=*/1);
+    SynthesisResult without = synthesizeProgram(p, &*proof, options, z3Backend);
+    options.keepFirstExact = true;
+    SynthesisResult with = synthesizeProgram(p, &*proof, options, z3Backend);
+    CHECK(!without.groups.empty() && !with.groups.empty());
+    if (without.groups.empty() || with.groups.empty())
+      return;
+    const auto &before = without.groups[0].candidates, &after = with.groups[0].candidates;
+    CHECK(before.size() == options.synthesis.maxCandidates);
+    for (const VerifiedCandidate &candidate : before) {
+      CHECK(everyAxis(candidate));
+      CHECK(!exact(candidate));
+      CHECK(!candidate.beyondLimit);
+    }
+    CHECK(after.size() == before.size() + 1);
+    for (size_t c = 0; c < before.size() && c < after.size(); ++c) {
+      CHECK(after[c].family.axes == before[c].family.axes);
+      CHECK(after[c].symbolic.tier() == before[c].symbolic.tier());
+      CHECK(!after[c].beyondLimit);
+    }
+    if (after.size() == before.size() + 1) {
+      const VerifiedCandidate &kept = after.back();
+      CHECK(kept.beyondLimit);
+      CHECK(exact(kept));
+      CHECK(kept.grammarLevel == 0);
+      CHECK(kept.family.axes[AxisP].empty());
+      CHECK(kept.family.axes[AxisI].size() == 1);
+      CHECK(kept.family.axes[AxisJ].size() == 1);
+      CHECK(kept.family.axes[AxisK].empty());
+      CHECK(kept.order && kept.order->levels.size() == 2);
+    }
+  }
+  {
+    // A kept candidate is proved exact (the order with a level at stride 2): nothing is added.
+    Module m(stepped);
+    SemanticProgram p = m.import("stepped");
+    ParameterScope scope;
+    auto proof = certify(p, scope);
+    CHECK(proof.has_value());
+    if (!proof)
+      return;
+    SynthesisOptions options = synthesisOptions(scope);
+    SynthesisResult without = synthesizeProgram(p, &*proof, options, z3Backend);
+    options.keepFirstExact = true;
+    SynthesisResult with = synthesizeProgram(p, &*proof, options, z3Backend);
+    CHECK(!without.groups.empty() && !with.groups.empty());
+    if (without.groups.empty() || with.groups.empty())
+      return;
+    CHECK(llvm::any_of(without.groups[0].candidates, exact));
+    CHECK(with.groups[0].candidates.size() == without.groups[0].candidates.size());
+    for (const VerifiedCandidate &candidate : with.groups[0].candidates)
+      CHECK(!candidate.beyondLimit);
+  }
+}
+
 static void testStrides() {
   Module m(stepped);
   struct Case {
@@ -5216,6 +5315,7 @@ int main(int argc, char **argv) {
       else if (name == "nullspace") testInvariantNullSpace();
       else if (name == "indexinv") testIndexInvariants();
       else if (name == "strides") testStrides();
+      else if (name == "keepexact") testKeepFirstExact();
       else { fprintf(stderr, "unknown test %s\n", argv[n]); return 2; }
     }
     printf("%d checks, %d failures\n", checks, failures);
@@ -5240,6 +5340,7 @@ int main(int argc, char **argv) {
   testAdversaries();
   testCoverageAlone();
   testStrides();
+  testKeepFirstExact();
   testClauses();
   testSearch();
   testInvariants();

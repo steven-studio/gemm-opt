@@ -87,6 +87,13 @@ bool isSplitAxisRefusal(StringRef text) {
   return rest.drop_front(digits.size()) == " levels, and a box has one";
 }
 
+int unitAxisOfRefusal(StringRef text) {
+  for (int a = 0; a < 3; ++a)
+    if (text == (StringRef("axis ") + StringRef(&"IJK"[a], 1) + " has 0 levels, and a box has one").str())
+      return a;
+  return -1;
+}
+
 bool isBatchRefusal(StringRef text) {
   if (text == "the family has a batch coordinate (axis P), and batches are not mapped")
     return true;
