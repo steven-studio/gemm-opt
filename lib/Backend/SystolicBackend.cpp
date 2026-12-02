@@ -36,7 +36,10 @@
 // itself. With a batch every one of I, J and K may be without a level: the levels are then the
 // batch levels alone, three at most, and each of their points is one multiply-accumulate (an
 // element-wise nest, which the lowering runs as one GEMM of one term per iteration of its loops,
-// in their order). And a box whose every refusal is that two logical outputs may share a cell
+// in their order). checkStatic does not refuse such a contract, which is sound to lower; the
+// hand-off does unless it is asked for (BackendOptions::allowScalarElementwise, off by
+// default): the nest has no reduction for an array to run, and each iteration would cost an
+// invocation. And a box whose every refusal is that two logical outputs may share a cell
 // of C (C[i + j] += A[i][k] * B[k][j]) is read as ordered output batches: the outermost
 // level's loop is kept as a batch loop, one GEMM over the two other coordinates for each of its
 // iterations, in the nest's order, which is taken when C's view is one to one within each
@@ -489,6 +492,14 @@ public:
                    std::string &artifact) const override {
     artifact.clear();
     Refusals out = checkStatic(contract);
+    // An element-wise nest: every level a batch level, I, J and K of one value each. A policy
+    // of the hand-off, not a refusal of the contract.
+    const bool elementWise = contract.notMappedOnlyForUnitAxes && contract.unitAxes[0] && contract.unitAxes[1] &&
+                             contract.unitAxes[2];
+    if (elementWise && !options.allowScalarElementwise)
+      out.push_back("every level of the contract is a batch level and each of their points is one "
+                    "multiply-accumulate (an element-wise nest: a GEMM of 1 x 1 x 1 per iteration), which is "
+                    "handed off only with --allow-scalar-elementwise-offload");
     if (options.recordsPath.empty())
       out.push_back("the hand-off names a records file: give --records=FILE");
     if (options.inputPath.empty() || options.inputPath == "-")
@@ -554,7 +565,7 @@ public:
                "records: " + options.recordsPath + "\n" +
                "command: systolic-opt " + options.inputPath +
                " --systolic-declare-fpga-fleet --systolic-lower-from-records=\"nest-records=" + options.recordsPath +
-               "\"\n" +
+               (elementWise ? " scalar-elementwise=true" : "") + "\"\n" +
                "note: the lowering's own records gate, alias gate and floating-point policy run there\n";
     return out;
   }

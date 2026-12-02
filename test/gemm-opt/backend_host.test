@@ -24,7 +24,10 @@ CHECK: ok: systolic takes a batched GEMM whose K has one value and no level
 CHECK: ok: systolic takes a batch level whose cells keep their order with the loop run downward
 CHECK: ok: systolic refuses a batch level inside the loop of K whose iterations write the same cells
 CHECK: ok: systolic takes a batched GEMM whose outputs may share a cell
-CHECK: ok: systolic takes a contract whose levels are all batch levels: one multiply-accumulate each
+CHECK: ok: systolic does not refuse a contract whose levels are all batch levels: one multiply-accumulate each
+CHECK: ok: systolic hands off no element-wise nest unless asked to
+CHECK: ok: systolic: asked to, the hand-off of an element-wise nest says so, with M = N = K = 1 and the lowering's option
+CHECK: ok: systolic: the element-wise option changes no other hand-off
 CHECK: ok: systolic refuses a contract of four batch levels
 CHECK: ok: systolic takes a box whose outputs may share a cell, as ordered output batches
 CHECK: ok: systolic refuses ordered output batches whose batch iteration writes a cell twice

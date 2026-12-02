@@ -1,5 +1,7 @@
 # Two records the search has only since it completes an order and offers the loop counters as a
-# family, and two readings a target makes of records it did not take (P6).
+# family, and two readings a target makes of records it did not take (P6): ordered output
+# batches, and, only when asked for (--allow-scalar-elementwise-offload), an element-wise nest
+# as one multiply-accumulate per iteration.
 #
 # @d8 (systolic-mlir, test/SystolicCC/depth.c) counts I, J and K over two loops each, 4 * i0 +
 # i1, and the two loops of a coordinate are not next to each other: the nest is r0, i0, j0, r1,
@@ -106,9 +108,13 @@ NOBOX: nest 0 of r1_adjacent: target systolic: refused: the contract's outputs m
 # three loops, I, J and K without a level, the views affine in the batch levels, and two
 # outputs that may share a cell (i + j - 2k and i + 2j + k are equal at two iterations). The
 # contract is then not mapped only for its batch coordinate and for coordinates of one value,
-# all three of them, and the systolic target hands it off: one multiply-accumulate per
-# iteration of the nest's loops, which stay in their order. @ewise2 is the same reading of two
-# loops; @ewise4 has four batch levels, one more than the lowering keeps.
+# all three of them. Lowering it is sound: one multiply-accumulate per iteration of the nest's
+# loops, which stay in their order, each a GEMM of 1 x 1 x 1. It has nothing to gain from an
+# array (no reduction, one invocation per iteration), so the systolic target hands it off only
+# with --allow-scalar-elementwise-offload, and by default refuses it with that reason; with
+# the option the hand-off's command asks the lowering for the same (scalar-elementwise=true).
+# @ewise2 is the same reading of two loops; @ewise4 has four batch levels, one more than the
+# lowering keeps, and is refused for that with the option too.
 RUN: %gemm-opt %S/Inputs/element_wise.mlir --index-bit-width=64 "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=4 --timeout-ms=30000 --max-rounds=40 -o %t.ew.json
 RUN: FileCheck %s --check-prefix=EWISE < %t.ew.json
 EWISE:      "function":"test2_box"
@@ -128,7 +134,23 @@ EWISE-SAME: "axes":{"I":[],"J":[],"K":[],"P":[0,1]}
 EWISE:      "function":"ewise4"
 EWISE-SAME: "axes":{"I":[],"J":[],"K":[],"P":[0,1,2,3]}
 
-RUN: %gemm-opt %S/Inputs/element_wise.mlir --target=systolic --records=%t.ew.json | FileCheck %s --check-prefix=EWISE-SYSTOLIC
+# By default: no element-wise nest is handed off.
+RUN: %gemm-opt %S/Inputs/element_wise.mlir --target=systolic --records=%t.ew.json | FileCheck %s --check-prefix=EWISE-DEFAULT
+EWISE-DEFAULT:      nest 0 of test2_box: target systolic: refused: every level of the contract is a batch level and each of their points is one multiply-accumulate (an element-wise nest: a GEMM of 1 x 1 x 1 per iteration), which is handed off only with --allow-scalar-elementwise-offload
+EWISE-DEFAULT-NEXT: nest 0 of ewise2: target systolic: refused: every level of the contract is a batch level and each of their points is one multiply-accumulate (an element-wise nest: a GEMM of 1 x 1 x 1 per iteration), which is handed off only with --allow-scalar-elementwise-offload
+EWISE-DEFAULT-NEXT: nest 0 of ewise4: target systolic: refused: the contract has 4 batch levels, and the lowering keeps one to three batch loops
+EWISE-DEFAULT-NEXT: nest 0 of ewise4: target systolic: refused: every level of the contract is a batch level
+EWISE-DEFAULT-NEXT: // 0 accepted, 3 refused
+# The contract itself is the same either way: the abstract target takes it.
+RUN: %gemm-opt %S/Inputs/element_wise.mlir --target=abstract --records=%t.ew.json | FileCheck %s --check-prefix=EWISE-CONTRACT
+EWISE-CONTRACT:      nest 0 of test2_box: target abstract: accepted
+EWISE-CONTRACT:      the outputs of two batch iterations may share a cell of C
+EWISE-CONTRACT-NEXT: not mapped for a coordinate of one value and no level only: I J K
+EWISE-CONTRACT-NEXT: level 0: role P, ascending, [2, 10), extent 8
+EWISE-CONTRACT-NEXT: level 1: role P, ascending, [0, 6), extent 6
+EWISE-CONTRACT-NEXT: level 2: role P, ascending, [0, 2), extent 2
+# With the option.
+RUN: %gemm-opt %S/Inputs/element_wise.mlir --target=systolic --records=%t.ew.json --allow-scalar-elementwise-offload | FileCheck %s --check-prefix=EWISE-SYSTOLIC
 EWISE-SYSTOLIC:      nest 0 of test2_box: target systolic: accepted
 EWISE-SYSTOLIC:      extents: M 1, N 1, K 1
 EWISE-SYSTOLIC-NEXT: unit: I J K have one value each and no level;
@@ -136,14 +158,20 @@ EWISE-SYSTOLIC-NEXT: batch: the batch loops are kept around the tiles, one GEMM 
 EWISE-SYSTOLIC-NEXT: cells: the record does not prove that the outputs of two batch iterations are two cells of C; the lowering checks that C's view is one to one within each batch iteration
 EWISE-SYSTOLIC-NEXT: batch: every level is a batch level; the lowering runs one multiply-accumulate per iteration of the nest's loops, which stay in their order
 EWISE-SYSTOLIC-NEXT: operands: the record's closed forms of the views
+EWISE-SYSTOLIC:      command: systolic-opt {{.*}}element_wise.mlir --systolic-declare-fpga-fleet --systolic-lower-from-records="nest-records={{.*}} scalar-elementwise=true"
 EWISE-SYSTOLIC:      nest 0 of ewise2: target systolic: accepted
 EWISE-SYSTOLIC:      batch: every level is a batch level;
 EWISE-SYSTOLIC:      nest 0 of ewise4: target systolic: refused: the contract has 4 batch levels, and the lowering keeps one to three batch loops
 EWISE-SYSTOLIC:      // 2 accepted, 1 refused
+# The option is the systolic hand-off's: it goes with that target and with no other.
+RUN: not %gemm-opt %S/Inputs/element_wise.mlir --allow-scalar-elementwise-offload 2>&1 | FileCheck %s --check-prefix=EWISE-NOTARGET
+RUN: not %gemm-opt %S/Inputs/element_wise.mlir --target=abstract --records=%t.ew.json --allow-scalar-elementwise-offload 2>&1 | FileCheck %s --check-prefix=EWISE-NOTARGET
+EWISE-NOTARGET: gemm-opt: --allow-scalar-elementwise-offload goes with --target=systolic
 
 # A level of I, J or K beside the batch levels of such a record: @test2_box's record (line 2 of
-# the file) saying that level 2 is of K, while it says that K has none, is refused.
+# the file) saying that level 2 is of K, while it says that K has none, is refused, with the
+# option as without it.
 RUN: sed '2s/{"axis":"P","descending":false,"extent":2,"level":2,/{"axis":"K","descending":false,"extent":2,"level":2,/' %t.ew.json > %t.level.json
 RUN: not cmp -s %t.ew.json %t.level.json
-RUN: %gemm-opt %S/Inputs/element_wise.mlir --target=systolic --records=%t.level.json | FileCheck %s --check-prefix=LEVEL
+RUN: %gemm-opt %S/Inputs/element_wise.mlir --target=systolic --records=%t.level.json --allow-scalar-elementwise-offload | FileCheck %s --check-prefix=LEVEL
 LEVEL: nest 0 of test2_box: target systolic: refused: the contract's levels are not ascending loops of constant bounds, one for each of its coordinates that has a level, with the batch levels

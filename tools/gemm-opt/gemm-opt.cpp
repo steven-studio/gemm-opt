@@ -92,6 +92,11 @@ static cl::opt<bool> artifactOnly(
     "artifact-only", cl::init(false), cl::cat(backendCategory),
     cl::desc("With --target: write what the next stage reads and nothing else, for exactly one nest "
              "(--function, --nest); a refusal goes to the standard error and the exit code is 3"));
+static cl::opt<bool> allowScalarElementwise(
+    "allow-scalar-elementwise-offload", cl::init(false), cl::cat(backendCategory),
+    cl::desc("With --target=systolic: hand off an element-wise nest too (every loop a batch loop, one "
+             "multiply-accumulate per iteration, lowered as a GEMM of 1 x 1 x 1 run once for each). Off by "
+             "default: such a nest has no reduction for an array to run"));
 static cl::opt<std::string> tritonArtifacts(
     "triton-artifacts", cl::init(""), cl::cat(backendCategory), cl::value_desc("dir"),
     cl::desc("With --target=triton: the directory of the kernels compiled outside the pipeline "
@@ -314,6 +319,7 @@ static int runTarget(ModuleOp module, llvm::raw_ostream &os) {
   backend::BackendOptions options;
   options.inputPath = input;
   options.recordsPath = recordsFile;
+  options.allowScalarElementwise = allowScalarElementwise;
   options.artifactsDir = tritonArtifacts;
   options.thresholds.clear();
   {
@@ -417,6 +423,11 @@ int main(int argc, char **argv) {
   }
   const bool backendOption = artifactOnly || !recordsFile.empty() || onlyNest >= 0 || !tritonArtifacts.empty() ||
                              tritonFixedBlockM != 0 || tritonThresholds.getNumOccurrences() != 0;
+  // The systolic hand-off's own option.
+  if (allowScalarElementwise && target != "systolic") {
+    llvm::errs() << "gemm-opt: --allow-scalar-elementwise-offload goes with --target=systolic\n";
+    return 2;
+  }
   if (!target.empty() && (nestRecords || nestReport || outlineOnly || !checkRecords.empty())) {
     llvm::errs() << "gemm-opt: --target takes none of --nest-records, --nest-report, --outline-only and "
                     "--check-nest-records\n";

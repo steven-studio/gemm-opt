@@ -37,6 +37,13 @@ using Refusals = std::vector<std::string>;
 struct BackendOptions {
   std::string inputPath;   // The MLIR input the contract was made from.
   std::string recordsPath; // The records file, when the records came from one.
+  // The systolic target: hand off an element-wise nest too. A contract whose levels are batch
+  // levels only and whose I, J and K have one value each is one multiply-accumulate at each
+  // point of the levels, which the lowering runs as a GEMM of 1 x 1 x 1 once per iteration.
+  // That is sound and has nothing to gain from an array (no reduction, one invocation per
+  // iteration): a policy, off unless asked for, and then the hand-off's command asks the
+  // lowering for it (its scalar-elementwise option).
+  bool allowScalarElementwise = false;
   // The triton target.
   std::string artifactsDir;                // Kernels compiled outside the pipeline, or empty.
   std::vector<int64_t> thresholds{16, 64}; // Where the scope of the row count is cut.

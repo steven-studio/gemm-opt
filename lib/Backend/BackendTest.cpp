@@ -354,17 +354,34 @@ void targets() {
   allBatch.unitAxes = {true, true, true};
   for (ContractLevel &level : allBatch.levels)
     level.axis = 'P';
+  // Sound to lower, so the contract is not refused; handing it off is a policy that is off
+  // unless asked for (BackendOptions::allowScalarElementwise), and with it the command asks
+  // the lowering for the same.
   check(systolic->checkStatic(allBatch).empty(),
-        "systolic takes a contract whose levels are all batch levels: one multiply-accumulate each");
+        "systolic does not refuse a contract whose levels are all batch levels: one multiply-accumulate each");
   {
     BackendOptions named;
     named.recordsPath = "r.json";
     named.inputPath = "in.mlir";
-    std::string handoff;
+    std::string handoff = "stale";
+    check(mentions(systolic->handoff(allBatch, named, handoff), "--allow-scalar-elementwise-offload") &&
+              handoff.empty(),
+          "systolic hands off no element-wise nest unless asked to");
+    named.allowScalarElementwise = true;
     check(systolic->handoff(allBatch, named, handoff).empty() &&
               handoff.find("batch: every level is a batch level") != std::string::npos &&
-              handoff.find("extents: M 1, N 1, K 1") != std::string::npos,
-          "systolic: the hand-off of a contract of batch levels only says so, with M = N = K = 1");
+              handoff.find("extents: M 1, N 1, K 1") != std::string::npos &&
+              handoff.find("nest-records=r.json scalar-elementwise=true\"") != std::string::npos,
+          "systolic: asked to, the hand-off of an element-wise nest says so, with M = N = K = 1 and the "
+          "lowering's option");
+    // The option changes nothing of another contract's hand-off.
+    std::string with, without;
+    BackendOptions plain;
+    plain.recordsPath = "r.json";
+    plain.inputPath = "in.mlir";
+    check(systolic->handoff(unitBatched, plain, without).empty() && systolic->handoff(unitBatched, named, with).empty() &&
+              with == without && with.find("scalar-elementwise") == std::string::npos,
+          "systolic: the element-wise option changes no other hand-off");
   }
   GemmContract allBatchFour = allBatch;
   allBatchFour.levels.push_back(allBatch.levels.back());

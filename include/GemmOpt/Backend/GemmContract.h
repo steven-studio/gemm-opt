@@ -177,9 +177,10 @@ struct GemmContract {
   /// then the levels have one of P. A coordinate with one value and no loop: a reduction of one
   /// term (C[i][j] += A[i][0] * B[0][j]), a product of one row, of one column. `unitAxes` says
   /// which of I, J and K (one or two of them; with a batch level, all three may be: the levels
-  /// are then batch levels only, and each of their points is one multiply-accumulate); each of
-  /// the others has one level. The fold, the coordinates and the views are verified as for a
-  /// box.
+  /// are then batch levels only, and each of their points is one multiply-accumulate, an
+  /// element-wise nest, which the systolic target hands off only when asked to:
+  /// BackendOptions::allowScalarElementwise); each of the others has one level. The fold, the
+  /// coordinates and the views are verified as for a box.
   bool notMappedOnlyForUnitAxes = false;
   std::array<bool, 3> unitAxes{false, false, false};
   /// The status is VERIFIED_NOT_MAPPED and every refusal says only that two logical outputs may
