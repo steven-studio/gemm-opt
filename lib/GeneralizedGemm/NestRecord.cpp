@@ -386,6 +386,14 @@ NestRecord analyzeNest(const OutlinedNest &nest, const NestAnalysisOptions &opti
   // counters leaves that axis empty, and the search would drop it for skewed families that
   // fill every axis and are proved nowhere (SynthesisOptions::keepFirstExact).
   synthesis.keepFirstExact = true;
+  // Where no family the search keeps has an order over its own coordinates, each is completed
+  // with the loop counters that give it one (a coordinate over two loops that are not next to
+  // each other needs its outer digit as a level; a nest of one event has no coordinate), and
+  // where the search finds no family the one of the loop counters on the batch axis is offered
+  // (SynthesisOptions::completeOrders, counterBatchFamily). Proposals: the same checkers judge
+  // them, and a nest that had a verified candidate before keeps its candidates.
+  synthesis.completeOrders = true;
+  synthesis.counterBatchFamily = true;
   synthesis.synthesis.maxRounds = options.maxRounds;
   synthesis.synthesis.solver = termination.limits.solver;
   synthesis.referenceFill = options.referenceFill;

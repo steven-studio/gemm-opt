@@ -584,6 +584,176 @@ std::optional<EnumerationOrder> proposeOrder(const SemanticProgram &program,
 }
 
 namespace {
+/// The loop counters that have a value at every event of every domain, innermost first (the
+/// greatest state id first: a nest's counters are numbered outermost first), each with its
+/// values per domain and event. Empty when a counter has no value somewhere.
+struct CounterValues {
+  unsigned state = 0;
+  Term term = nullptr;
+  std::vector<std::vector<uint64_t>> values; // [domain][event]
+};
+
+std::vector<CounterValues> liveCounters(const SemanticProgram &program, ArrayRef<const AccessDomain *> domains) {
+  TermContext &terms = *program.terms;
+  std::vector<CounterValues> out;
+  std::set<unsigned> stepped = steppedStates(program);
+  for (auto it = stepped.rbegin(); it != stepped.rend(); ++it) {
+    const unsigned id = *it;
+    if (id >= program.state.size() || program.state[id].sort.kind != Sort::BV || program.state[id].sort.width > 64)
+      continue;
+    bool live = !domains.empty();
+    for (const AccessDomain *domain : domains)
+      live = live && llvm::is_contained(domain->table().coordinateNames, id);
+    if (!live)
+      continue;
+    CounterValues counter;
+    counter.state = id;
+    counter.term = terms.state(id, program.state[id].sort);
+    for (const AccessDomain *domain : domains) {
+      EventEvaluator evaluator(program, *domain);
+      std::vector<uint64_t> list;
+      for (size_t e = 0; e < evaluator.size() && live; ++e) {
+        auto value = evaluator.value(counter.term, e);
+        live = live && value;
+        if (value)
+          list.push_back(value->getZExtValue());
+      }
+      counter.values.push_back(std::move(list));
+    }
+    if (live)
+      out.push_back(std::move(counter));
+  }
+  return out;
+}
+} // namespace
+
+std::optional<CoordinateFamily> completeFamilyForOrder(const SemanticProgram &program,
+                                                       const CoordinateFamily &family,
+                                                       ArrayRef<const AccessDomain *> domains) {
+  if (domains.empty() || proposeOrder(program, family, domains))
+    return std::nullopt;
+  // The family's coordinates at every event, by axis.
+  std::array<std::vector<std::vector<std::vector<uint64_t>>>, 4> axisValues; // [axis][term][domain][event]
+  unsigned width = 0;
+  for (unsigned axis = 0; axis < 4; ++axis)
+    for (Term term : family.axes[axis]) {
+      if (term->sort.kind != Sort::BV || term->sort.width > 64 || (width && term->sort.width != width))
+        return std::nullopt;
+      width = term->sort.width;
+      std::vector<std::vector<uint64_t>> perDomain;
+      for (const AccessDomain *domain : domains) {
+        EventEvaluator evaluator(program, *domain);
+        std::vector<uint64_t> list;
+        for (size_t e = 0; e < evaluator.size(); ++e) {
+          auto value = evaluator.value(term, e);
+          if (!value)
+            return std::nullopt;
+          list.push_back(value->getZExtValue());
+        }
+        perDomain.push_back(std::move(list));
+      }
+      axisValues[axis].push_back(std::move(perDomain));
+    }
+  // The counters that may be added, each with the axis it is added to: the first of I, J, K
+  // and P whose labels it is a function of at every event.
+  struct Addition {
+    CounterValues counter;
+    unsigned axis = 0;
+  };
+  std::vector<Addition> additions;
+  for (CounterValues &counter : liveCounters(program, domains)) {
+    if ((width && counter.term->sort.width != width))
+      continue;
+    bool present = false;
+    for (const auto &axis : family.axes)
+      present = present || llvm::is_contained(axis, counter.term);
+    if (present)
+      continue;
+    for (unsigned axis : {AxisI, AxisJ, AxisK, AxisP}) {
+      bool function = true;
+      for (unsigned d = 0; d < domains.size() && function; ++d) {
+        std::map<std::vector<uint64_t>, uint64_t> ofLabel;
+        for (size_t e = 0; e < counter.values[d].size() && function; ++e) {
+          std::vector<uint64_t> label;
+          for (const auto &term : axisValues[axis])
+            label.push_back(term[d][e]);
+          auto [slot, added] = ofLabel.try_emplace(std::move(label), counter.values[d][e]);
+          function = slot->second == counter.values[d][e];
+        }
+      }
+      if (!function)
+        continue;
+      additions.push_back({std::move(counter), axis});
+      break;
+    }
+    if (additions.size() == 16)
+      break;
+  }
+  if (additions.empty())
+    return std::nullopt;
+  std::vector<std::vector<std::vector<uint64_t>>> base; // [component][domain][event]
+  for (unsigned axis = 0; axis < 4; ++axis)
+    for (const auto &term : axisValues[axis])
+      base.push_back(term);
+  // The fewest additions with which the coordinates order the events: the sets of one, then
+  // of two, then of three, in the additions' order.
+  auto tryWith = [&](ArrayRef<unsigned> chosen) -> std::optional<CoordinateFamily> {
+    std::vector<std::vector<std::vector<uint64_t>>> values = base;
+    for (unsigned a : chosen)
+      values.push_back(additions[a].counter.values);
+    std::vector<uint64_t> strides;
+    if (!levelOrder(values) && !levelOrder(values, &strides))
+      return std::nullopt;
+    CoordinateFamily completed = family;
+    // `programs` is parallel to `axes` when any term has one: a counter has none.
+    const bool programs =
+        llvm::any_of(family.programs, [](const std::vector<std::string> &list) { return !list.empty(); });
+    for (unsigned a : chosen) {
+      completed.axes[additions[a].axis].push_back(additions[a].counter.term);
+      if (programs)
+        completed.programs[additions[a].axis].resize(completed.axes[additions[a].axis].size());
+    }
+    completed.origin = family.origin + ", completed with loop counters for an order";
+    if (!proposeOrder(program, completed, domains))
+      return std::nullopt;
+    return completed;
+  };
+  const unsigned count = additions.size();
+  for (unsigned a = 0; a < count; ++a)
+    if (auto found = tryWith({a}))
+      return found;
+  for (unsigned a = 0; a < count; ++a)
+    for (unsigned b = a + 1; b < count; ++b)
+      if (auto found = tryWith({a, b}))
+        return found;
+  for (unsigned a = 0; a < count; ++a)
+    for (unsigned b = a + 1; b < count; ++b)
+      for (unsigned c = b + 1; c < count; ++c)
+        if (auto found = tryWith({a, b, c}))
+          return found;
+  return std::nullopt;
+}
+
+std::optional<CoordinateFamily> counterBatchFamily(const SemanticProgram &program,
+                                                   ArrayRef<const AccessDomain *> domains) {
+  std::vector<CounterValues> counters = liveCounters(program, domains);
+  CoordinateFamily family;
+  // Outermost first, as the nest's loops are.
+  for (auto it = counters.rbegin(); it != counters.rend(); ++it) {
+    bool moves = false;
+    for (const auto &list : it->values)
+      for (size_t e = 1; e < list.size() && !moves; ++e)
+        moves = list[e] != list[0];
+    if (moves)
+      family.axes[AxisP].push_back(it->term);
+  }
+  if (family.axes[AxisP].empty())
+    return std::nullopt;
+  family.origin = "the loop counters, each a batch coordinate";
+  return family;
+}
+
+namespace {
 std::optional<EnumerationOrder> proposeOrderAt(const SemanticProgram &program,
                                                const CoordinateFamily &family,
                                                ArrayRef<const AccessDomain *> domains, bool extended) {

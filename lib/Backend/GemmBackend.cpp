@@ -142,6 +142,8 @@ std::string printContract(const GemmContract &contract) {
     os << "not mapped for a loop's step only\n";
   if (contract.batchOutputsMayShareCells)
     os << "the outputs of two batch iterations may share a cell of C\n";
+  if (contract.notMappedOnlyForSharedCells)
+    os << "not mapped only because two outputs may share a cell of C\n";
   if (contract.notMappedOnlyForUnitAxes) {
     os << "not mapped for a coordinate of one value and no level only:";
     for (unsigned a = 0; a < 3; ++a)

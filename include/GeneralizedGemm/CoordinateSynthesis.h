@@ -60,5 +60,33 @@ std::optional<EnumerationOrder> proposeOrder(const SemanticProgram &program,
                                              const CoordinateFamily &family,
                                              llvm::ArrayRef<const AccessDomain *> domains);
 
+/// A family whose coordinates have no lexicographic order at the samples, with the fewest loop
+/// counters added that give it one, or nullopt. A counter is added to an axis only where it is
+/// a function of that axis's labels at every sampled event (the first of I, J, K and P of which
+/// it is one): the axis then tells the same events apart as before, so the family is the same
+/// decomposition, said with one coordinate more. Two cases need it:
+///
+///   a coordinate over two loops that are not next to each other (J = 4 * j0 + j1 with other
+///   loops between those of j0 and j1) orders the events only with its outer digit as a level
+///   before it, and the search, which keeps one family of each decomposition, may have kept
+///   the one without j0;
+///   a nest whose loops each run once has one event, and the family the search keeps for it has
+///   no coordinate at all: the counter of a loop that runs once is then its one coordinate, of
+///   one value.
+///
+/// Sets of one, two and three counters are tried, innermost counters first. A proposal like any
+/// other: the finite and the symbolic checker judge the family it returns, and the order.
+std::optional<CoordinateFamily> completeFamilyForOrder(const SemanticProgram &program,
+                                                       const CoordinateFamily &family,
+                                                       llvm::ArrayRef<const AccessDomain *> domains);
+
+/// The family that puts every loop counter that moves at the samples on the batch axis, and
+/// nothing on I, J and K: the nest read as one multiply-accumulate per iteration, which every
+/// nest whose accesses are functions of its counters is. It says nothing of a GEMM's structure;
+/// it is offered where the search finds no family at all (SynthesisOptions::counterBatchFamily).
+/// Nullopt when no counter moves. A proposal like any other.
+std::optional<CoordinateFamily> counterBatchFamily(const SemanticProgram &program,
+                                                   llvm::ArrayRef<const AccessDomain *> domains);
+
 } // namespace mlir::generalized_gemm
 #endif

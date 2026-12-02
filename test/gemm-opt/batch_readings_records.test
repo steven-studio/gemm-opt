@@ -1,0 +1,149 @@
+# Two records the search has only since it completes an order and offers the loop counters as a
+# family, and two readings a target makes of records it did not take (P6).
+#
+# @d8 (systolic-mlir, test/SystolicCC/depth.c) counts I, J and K over two loops each, 4 * i0 +
+# i1, and the two loops of a coordinate are not next to each other: the nest is r0, i0, j0, r1,
+# k0, i1, j1, k1. The search keeps one family of each decomposition, and the ones it keeps name
+# J as 4 * j0 + j1 alone and K as 4 * k0 + k1 alone. Those coordinates do not order the events:
+# only with j0 and k0 as levels before them is the nest's order lexicographic. Where no family
+# the search keeps has an order, each is completed with the fewest loop counters that give it
+# one, a counter being added to an axis only where it is a function of that axis's labels, so
+# that the family is the same decomposition (GeneralizedGemm/CoordinateSynthesis.h,
+# completeFamilyForOrder; SynthesisOptions::completeOrders). The completed family goes to the
+# same checkers: here it is proved exact, with j0 on J and k0 on K, and the record is of it.
+# Levels 5, 6 and 7 are the coordinates themselves, each in a window that moves with its outer
+# digit (level_bounds). The contract is then not mapped only for axes of more than one level.
+#
+# @once_const is one multiply-accumulate in two loops that run once each: one event, for which
+# the search keeps the family with no coordinate, which nothing orders and of which no domain is
+# claimed. Completed, it has the inner loop's counter as its one coordinate, on I, of one value;
+# J and K have no level, which is the record's refusals.
+#
+# @r1_adjacent is C[i + j] += A[i][k] * B[k][j] with i and j tiled. Its record is a box of
+# 7 x 6 x 6 (the research's order is over i, j and k, and its checker proves that the tiled
+# loops visit exactly that box in that order) whose one refusal is that two logical outputs may
+# share a cell of C. The contract says so (notMappedOnlyForSharedCells), and the systolic target
+# reads it as ordered output batches: the loop of the outermost level kept as a batch loop, one
+# GEMM over the two other coordinates per iteration, in the nest's order. That is taken when the
+# outputs of one iteration are different cells, which the target evaluates of the record's view
+# of C at every point of the levels: for @r1_adjacent they are (C[i + j] at one i); for @rows,
+# C[i] += A[i][k] * B[k][j], every j of one i writes C[i], and the contract is refused. The
+# lowering checks the same of the nest's own indices, and reads a tiling only when its windows
+# partition the coordinate's range (systolic-mlir, test/Systolic/lower_from_records_batches.mlir).
+RUN: %gemm-opt %S/Inputs/output_batches.mlir --index-bit-width=64 "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=4 --timeout-ms=30000 -o %t.json
+RUN: FileCheck %s --check-prefix=RECORD < %t.json
+# One function object a line, keys sorted.
+RECORD:      "function":"r1_adjacent"
+RECORD-SAME: "axes":{"I":[0],"J":[1],"K":[2],"P":[]},"box":true
+RECORD-SAME: "extents":{"K":6,"M":7,"N":6}
+RECORD-SAME: "coordinate_detail":{"finite":{{.*}},"symbolic":{"reason":"V0 to V4 and S1 to S3 discharged","status":"VERIFIED"}}
+RECORD-SAME: "refusals":["two logical outputs may share a cell of C: the fact is UNKNOWN at PROPOSED (C1 not discharged; a point may show it)"]
+RECORD-SAME: "status":"VERIFIED_NOT_MAPPED"
+RECORD:      "function":"rows"
+RECORD-SAME: "axes":{"I":[0],"J":[1],"K":[2],"P":[]},"box":true
+RECORD-SAME: "refusals":["two logical outputs may share a cell of C: the fact is UNKNOWN at PROPOSED (C1 not discharged; a point may show it)"]
+RECORD:      "function":"once_const"
+RECORD-SAME: "axes":{"I":[0],"J":[],"K":[],"P":[]}
+RECORD-SAME: "levels":[{"axis":"I","descending":false,"extent":1,"level":0,"lower":0,"signed":false,"upper":1,"value":"(state:bv64 5)"}]
+RECORD-SAME: "coordinate_detail":{"finite":{{.*}},"symbolic":{"reason":"V0 to V4 and S1 to S3 discharged","status":"VERIFIED"}}
+RECORD-SAME: "theorem13":{"holds_for":"runs that complete","logical_tier":"SYMBOLIC","reason":"G4a and Theorem 12 over the scope","status":"VERIFIED","tier":"SYMBOLIC"}
+RECORD-SAME: {"affine":true,"constant":2,"form":"2","levels":[],"offset":2,"parameters":[],"roles":[]}
+RECORD-SAME: "refusals":["axis J has 0 levels, and a box has one","axis K has 0 levels, and a box has one"]
+RECORD-SAME: "status":"VERIFIED_NOT_MAPPED"
+RECORD:      "function":"d8"
+RECORD-SAME: "axes":{"I":[1,3,5],"J":[2,6],"K":[0,4,7],"P":[]}
+RECORD-SAME: {"axis":"J","descending":false,"extent":2,"level":2,"lower":0,"signed":false,"upper":2,"value":"(state:bv64 8)"}
+RECORD-SAME: {"axis":"K","descending":false,"extent":2,"level":4,"lower":0,"signed":false,"upper":2,"value":"(state:bv64 14)"}
+RECORD-SAME: "level":6,"level_bounds":{"lower":{"constant":0,"levels":[{"coefficient":4,"level":2}]},"upper":{"constant":4,"levels":[{"coefficient":4,"level":2}]}}
+RECORD-SAME: "level":7,"level_bounds":{"lower":{"constant":0,"levels":[{"coefficient":4,"level":4}]},"upper":{"constant":4,"levels":[{"coefficient":4,"level":4}]}}
+RECORD-SAME: "coordinate_detail":{"finite":{{.*}},"symbolic":{"reason":"V0 to V4 and S1 to S3 discharged","status":"VERIFIED"}}
+RECORD-SAME: "theorem13":{"holds_for":"runs that complete","logical_tier":"SYMBOLIC","reason":"G4a and Theorem 12 over the scope","status":"VERIFIED","tier":"SYMBOLIC"}
+RECORD-SAME: "refusals":["axis I has 3 levels, and a box has one","axis J has 2 levels, and a box has one","axis K has 3 levels, and a box has one",
+RECORD-SAME: "status":"VERIFIED_NOT_MAPPED"
+
+RUN: %gemm-opt %S/Inputs/output_batches.mlir --target=abstract --records=%t.json | FileCheck %s --check-prefix=CONTRACT
+CONTRACT:      nest 0 of r1_adjacent: target abstract: accepted
+CONTRACT:      not mapped only because two outputs may share a cell of C
+CONTRACT-NEXT: level 0: role I, ascending, [0, 7), extent 7
+CONTRACT-NEXT: level 1: role J, ascending, [0, 6), extent 6
+CONTRACT-NEXT: level 2: role K, ascending, [0, 6), extent 6
+CONTRACT:      nest 0 of once_const: target abstract: accepted
+CONTRACT:      not mapped for a coordinate of one value and no level only: J K
+CONTRACT-NEXT: level 0: role I, ascending, [0, 1), extent 1
+CONTRACT:      nest 0 of d8: target abstract: accepted
+CONTRACT:      not mapped for an axis of more than one level only
+
+RUN: %gemm-opt %S/Inputs/output_batches.mlir --target=systolic --records=%t.json | FileCheck %s --check-prefix=SYSTOLIC
+SYSTOLIC:      nest 0 of r1_adjacent: target systolic: accepted
+SYSTOLIC:      extents: M 7, N 6, K 6
+SYSTOLIC-NEXT: cells: the record does not prove that two outputs are two cells of C; the lowering reads it as ordered output batches, the loop of level 0 (I) kept as a batch loop and one GEMM over the two other coordinates per iteration, in the nest's order, when C's view is one to one within each iteration; where that loop or another is a tiling, it evaluates the windows at every tile and takes them only when they partition the coordinate's range
+SYSTOLIC-NEXT: operands: the record's closed forms of the views
+SYSTOLIC:      nest 0 of rows: target systolic: refused: two outputs of one iteration of level 0 of the contract share a cell of C: with that level's loop kept as a batch loop, the GEMM of one of its iterations would write a cell twice
+SYSTOLIC:      nest 0 of once_const: target systolic: accepted
+SYSTOLIC:      extents: M 1, N 1, K 1
+SYSTOLIC-NEXT: unit: J K have one value each and no level; the lowering takes each as one value, and a loop of the nest that the record has no level for must run exactly once, which the lowering evaluates from its bounds
+SYSTOLIC:      nest 0 of d8: target systolic: accepted
+SYSTOLIC:      levels: an axis has more than one level; the lowering reads from the nest whether a further loop is the second digit of a coordinate or repeats the GEMM, and may refuse there
+SYSTOLIC:      // 3 accepted, 1 refused
+
+# Outputs that may share a cell are read so of a box and of nothing more: with another refusal
+# beside it @r1_adjacent's record (line 2 of the file) is refused for that one, and a record
+# that is no box of three levels of step 1 is refused for its levels.
+RUN: sed '2s/"refusals":\["two logical outputs may share a cell of C/"refusals":["another reason","two logical outputs may share a cell of C/' %t.json > %t.more.json
+RUN: %gemm-opt %S/Inputs/output_batches.mlir --target=systolic --records=%t.more.json | FileCheck %s --check-prefix=MORE
+MORE: nest 0 of r1_adjacent: target systolic: refused: the record is VERIFIED_NOT_MAPPED, and not only for views without a closed form, for a batch coordinate, for an axis of more than one level, for an axis without a level, for a loop's step or for outputs of a box that may share a cell: another reason
+RUN: sed '2s/"axes":{"I":\[0\],"J":\[1\],"K":\[2\],"P":\[\]},"box":true/"axes":{"I":[0],"J":[1],"K":[2],"P":[]},"box":false/' %t.json > %t.nobox.json
+RUN: %gemm-opt %S/Inputs/output_batches.mlir --target=systolic --records=%t.nobox.json | FileCheck %s --check-prefix=NOBOX
+NOBOX: nest 0 of r1_adjacent: target systolic: refused: the contract's outputs may share a cell of C, and its levels are not a box of three ascending loops of constant bounds and step 1
+
+# An element-wise nest. @test2_box is C[i + j - 2k][i + 2j + k] += A[i + j - 2k][i + j + k] *
+# B[i + j + k][i + 2j + k] over a box (systolic-mlir, test/SystolicCC/affine_skewed_views.c,
+# sv_test2_box): no two of its indices separate the factors, and its only decomposition has
+# every loop on the batch axis. The search verifies no family for it within its rounds (run
+# here with few: the outcome is the same with the default 300 a grammar level, which only takes
+# longer); it then offers the family of the loop counters, each a batch coordinate
+# (counterBatchFamily), and the same checkers prove it exact. The record is pointwise: P the
+# three loops, I, J and K without a level, the views affine in the batch levels, and two
+# outputs that may share a cell (i + j - 2k and i + 2j + k are equal at two iterations). The
+# contract is then not mapped only for its batch coordinate and for coordinates of one value,
+# all three of them, and the systolic target hands it off: one multiply-accumulate per
+# iteration of the nest's loops, which stay in their order. @ewise2 is the same reading of two
+# loops; @ewise4 has four batch levels, one more than the lowering keeps.
+RUN: %gemm-opt %S/Inputs/element_wise.mlir --index-bit-width=64 "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=4 --timeout-ms=30000 --max-rounds=40 -o %t.ew.json
+RUN: FileCheck %s --check-prefix=EWISE < %t.ew.json
+EWISE:      "function":"test2_box"
+EWISE-SAME: "axes":{"I":[],"J":[],"K":[],"P":[0,1,2]}
+EWISE-SAME: "levels":[{"axis":"P","descending":false,"extent":8,"level":0,"lower":2,"signed":false,"upper":10,"value":"(state:bv64 2)"},{"axis":"P","descending":false,"extent":6,"level":1,"lower":0,"signed":false,"upper":6,"value":"(state:bv64 5)"},{"axis":"P","descending":false,"extent":2,"level":2,"lower":0,"signed":false,"upper":2,"value":"(state:bv64 8)"}]
+EWISE-SAME: "coordinate_detail":{"finite":{{.*}},"symbolic":{"reason":"V0 to V4 and S1 to S3 discharged","status":"VERIFIED"}}
+EWISE-SAME: "domain":{"finite":{{.*}},"symbolic":{"exact_order":true,"multiplicity":"UNIT","reason":"D1 to D3 discharged over the scope","status":"VERIFIED","tier":"SYMBOLIC"}}
+EWISE-SAME: "theorem13":{"holds_for":"runs that complete","logical_tier":"SYMBOLIC","reason":"G4a and Theorem 12 over the scope","status":"VERIFIED","tier":"SYMBOLIC"}
+EWISE-SAME: "form":"level0 + level1 - 2*level2"
+EWISE-SAME: "form":"level0 + 2*level1 + level2"
+EWISE-SAME: "model":{"candidates":1,
+EWISE-SAME: "refusals":["the family has a batch coordinate (axis P), and batches are not mapped","axis I has 0 levels, and a box has one","axis J has 0 levels, and a box has one","axis K has 0 levels, and a box has one",
+EWISE-SAME: "two logical outputs may share a cell of C: the fact is UNKNOWN at PROPOSED (C1 not discharged; a point may show it)"]
+EWISE-SAME: "status":"VERIFIED_NOT_MAPPED"
+EWISE:      "function":"ewise2"
+EWISE-SAME: "axes":{"I":[],"J":[],"K":[],"P":[0,1]}
+EWISE:      "function":"ewise4"
+EWISE-SAME: "axes":{"I":[],"J":[],"K":[],"P":[0,1,2,3]}
+
+RUN: %gemm-opt %S/Inputs/element_wise.mlir --target=systolic --records=%t.ew.json | FileCheck %s --check-prefix=EWISE-SYSTOLIC
+EWISE-SYSTOLIC:      nest 0 of test2_box: target systolic: accepted
+EWISE-SYSTOLIC:      extents: M 1, N 1, K 1
+EWISE-SYSTOLIC-NEXT: unit: I J K have one value each and no level;
+EWISE-SYSTOLIC-NEXT: batch: the batch loops are kept around the tiles, one GEMM per iteration of theirs
+EWISE-SYSTOLIC-NEXT: cells: the record does not prove that the outputs of two batch iterations are two cells of C; the lowering checks that C's view is one to one within each batch iteration
+EWISE-SYSTOLIC-NEXT: batch: every level is a batch level; the lowering runs one multiply-accumulate per iteration of the nest's loops, which stay in their order
+EWISE-SYSTOLIC-NEXT: operands: the record's closed forms of the views
+EWISE-SYSTOLIC:      nest 0 of ewise2: target systolic: accepted
+EWISE-SYSTOLIC:      batch: every level is a batch level;
+EWISE-SYSTOLIC:      nest 0 of ewise4: target systolic: refused: the contract has 4 batch levels, and the lowering keeps one to three batch loops
+EWISE-SYSTOLIC:      // 2 accepted, 1 refused
+
+# A level of I, J or K beside the batch levels of such a record: @test2_box's record (line 2 of
+# the file) saying that level 2 is of K, while it says that K has none, is refused.
+RUN: sed '2s/{"axis":"P","descending":false,"extent":2,"level":2,/{"axis":"K","descending":false,"extent":2,"level":2,/' %t.ew.json > %t.level.json
+RUN: not cmp -s %t.ew.json %t.level.json
+RUN: %gemm-opt %S/Inputs/element_wise.mlir --target=systolic --records=%t.level.json | FileCheck %s --check-prefix=LEVEL
+LEVEL: nest 0 of test2_box: target systolic: refused: the contract's levels are not ascending loops of constant bounds, one for each of its coordinates that has a level, with the batch levels

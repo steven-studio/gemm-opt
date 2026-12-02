@@ -557,14 +557,21 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
     }
     if (batchRefusal || said[0] || said[1] || said[2])
       c.refusalBeyondBatchAndUnit = beyond;
+    // With a batch every one of I, J and K may be without a level.
     const unsigned unit = said[0] + said[1] + said[2];
-    c.notMappedOnlyForUnitAxes = c.status == "VERIFIED_NOT_MAPPED" && only && unit >= 1 && unit <= 2 &&
+    c.notMappedOnlyForUnitAxes = c.status == "VERIFIED_NOT_MAPPED" && only && unit >= 1 &&
+                                 unit <= (batchRefusal ? 3u : 2u) &&
                                  levelsOf("I") == (said[0] ? 0u : 1u) && levelsOf("J") == (said[1] ? 0u : 1u) &&
                                  levelsOf("K") == (said[2] ? 0u : 1u) && (levelsOf("P") >= 1) == batchRefusal;
     if (c.notMappedOnlyForUnitAxes)
       c.unitAxes = said;
     c.batchOutputsMayShareCells =
         !share.empty() && (c.notMappedOnlyForBatch || (c.notMappedOnlyForUnitAxes && batchRefusal));
+    // A box whose every refusal is that two logical outputs may share a cell of C.
+    c.notMappedOnlyForSharedCells =
+        c.status == "VERIFIED_NOT_MAPPED" && !c.refusals.empty() &&
+        llvm::all_of(c.refusals, [&](const std::string &text) { return mayShareCells(text); }) &&
+        levelsOf("P") == 0 && levelsOf("I") == 1 && levelsOf("J") == 1 && levelsOf("K") == 1;
   }
   out.made = true;
   return out;

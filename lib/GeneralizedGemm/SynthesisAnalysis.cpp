@@ -283,6 +283,20 @@ void Driver::searchGroup(unsigned g, bool exact, GroupSynthesis &out) {
     if (llvm::any_of(pool, fullSomewhere))
       break;
   }
+  // SynthesisOptions::counterBatchFamily: the search found no family, so the one that puts
+  // every counter on the batch axis is offered, and judged like any other.
+  if (pool.empty() && options.counterBatchFamily) {
+    auto domains = searchDomains(result.enumeration, g, options.maxSamples, must);
+    if (std::optional<CoordinateFamily> family = counterBatchFamily(program, domains)) {
+      VerifiedCandidate candidate;
+      candidate.family = std::move(*family);
+      candidate.grammarLevel = 0;
+      candidate.counterBatch = true;
+      candidate.finite = checkFamilyFinite(program, result.enumeration, g, candidate.family);
+      if (candidate.finite.status() == FamilyStatus::Verified)
+        pool.push_back(std::move(candidate));
+    }
+  }
   if (pool.empty()) {
     out.reason = out.exhausted ? "no assignment of this grammar's atoms passes the checkers"
                                : "no candidate was verified within the limits";
@@ -326,6 +340,32 @@ void Driver::searchGroup(unsigned g, bool exact, GroupSynthesis &out) {
       break;
     }
   }
+  // SynthesisOptions::completeOrders: no kept candidate has an order over its coordinates, so
+  // each is completed with the loop counters that give it one, where there are such, and the
+  // completed family takes its place once the finite checker accepts it.
+  if (options.completeOrders &&
+      llvm::none_of(pool, [](const VerifiedCandidate &candidate) { return candidate.order.has_value(); })) {
+    for (VerifiedCandidate &candidate : pool) {
+      auto domains = searchDomains(result.enumeration, g, options.maxSamples * 3, must);
+      std::optional<CoordinateFamily> family = completeFamilyForOrder(program, candidate.family, domains);
+      if (!family || !known.insert(family->axes).second)
+        continue;
+      VerifiedCandidate completed;
+      completed.family = std::move(*family);
+      completed.grammarLevel = candidate.grammarLevel;
+      completed.completed = true;
+      completed.finite = checkFamilyFinite(program, result.enumeration, g, completed.family);
+      if (completed.finite.status() != FamilyStatus::Verified)
+        continue;
+      verifySymbolic(g, completed, must, out);
+      const bool exact = provedExact(completed);
+      candidate = std::move(completed);
+      // One proved exact is what the completion is for: the candidates after it stay as the
+      // search left them (each completion costs a symbolic check, and a domain analysis later).
+      if (exact)
+        break;
+    }
+  }
   for (VerifiedCandidate &candidate : pool)
     if (candidate.finite.status() == FamilyStatus::Verified)
       out.candidates.push_back(std::move(candidate));
@@ -346,11 +386,13 @@ void Driver::searchGroup(unsigned g, bool exact, GroupSynthesis &out) {
 /// search verifies no candidate at the symbolic tier. The second outcome is taken only when it
 /// has a candidate verified at the symbolic tier. So every other search says what it said.
 void Driver::synthesizeGroup(unsigned g, GroupSynthesis &out) {
-  // A candidate kept beyond the limit (keepFirstExact) does not count: the second search runs
-  // where it ran, and its outcome is taken where it was taken.
+  // A candidate kept beyond the limit (keepFirstExact), completed for an order (completeOrders)
+  // or offered where the search found none (counterBatchFamily) does not count: the second
+  // search runs where it ran, and its outcome is taken where it was taken.
   auto symbolic = [](const GroupSynthesis &found) {
     return llvm::any_of(found.candidates, [](const VerifiedCandidate &candidate) {
-      return candidate.symbolic.tier() == EvidenceTier::SymbolicExact && !candidate.beyondLimit;
+      return candidate.symbolic.tier() == EvidenceTier::SymbolicExact && !candidate.beyondLimit &&
+             !candidate.completed && !candidate.counterBatch;
     });
   };
   searchGroup(g, /*exact=*/false, out);
@@ -547,6 +589,10 @@ std::string toJSON(const SemanticProgram &program, const SynthesisResult &result
       // Only where it is one: a report of a search without keepFirstExact is what it was.
       if (candidate.beyondLimit)
         entry["beyond_limit"] = true;
+      if (candidate.completed)
+        entry["completed_for_order"] = true;
+      if (candidate.counterBatch)
+        entry["counter_batch_family"] = true;
       static const char *names[] = {"p", "i", "j", "k"};
       json::Object axes;
       for (unsigned axis = 0; axis < 4; ++axis) {

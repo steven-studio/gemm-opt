@@ -3,6 +3,7 @@
 #include "GeneralizedGemm/SynthesisAnalysis.h"
 #include "GeneralizedGemm/CoordinateAnalysis.h"
 #include "GeneralizedGemm/CoverageSimulation.h"
+#include "GeneralizedGemm/CutPaths.h"
 #include "GeneralizedGemm/ClosedFormSynthesis.h"
 #include "GeneralizedGemm/IndexInvariantSynthesis.h"
 #include "GeneralizedGemm/IndexProgramSemgus.h"
@@ -2087,6 +2088,270 @@ static void testKeepFirstExact() {
     CHECK(with.groups[0].candidates.size() == without.groups[0].candidates.size());
     for (const VerifiedCandidate &candidate : with.groups[0].candidates)
       CHECK(!candidate.beyondLimit);
+  }
+}
+
+// Two loops that each run once around one multiply-accumulate: one event.
+static const char *onceOnly = R"(
+func.func @once_only(%a: memref<2x4xi32>, %b: memref<1x4xi32>, %c: memref<3x4xi32>) {
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  %c2 = arith.constant 2 : index
+  scf.for %k = %c1 to %c2 step %c1 {
+    scf.for %i = %c0 to %c1 step %c1 {
+      %x = memref.load %a[%c1, %c0] : memref<2x4xi32>
+      %y = memref.load %b[%c0, %c0] : memref<1x4xi32>
+      %z = memref.load %c[%c2, %c0] : memref<3x4xi32>
+      %m = arith.muli %x, %y : i32
+      %s = arith.addi %z, %m : i32
+      memref.store %s, %c[%c2, %c0] : memref<3x4xi32>
+    }
+  }
+  return
+}
+)";
+
+// A coordinate over two loops that are not next to each other: the column 2 * j0 + j1, with
+// the loop of r between those of j0 and j1.
+static const char *digitsApart = R"(
+func.func @digits_apart(%a: memref<2x3xi32>, %b: memref<3x4xi32>, %c: memref<2x4xi32>) {
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  %c2 = arith.constant 2 : index
+  %c3 = arith.constant 3 : index
+  scf.for %j0 = %c0 to %c2 step %c1 {
+    scf.for %r = %c0 to %c2 step %c1 {
+      scf.for %j1 = %c0 to %c2 step %c1 {
+        scf.for %k = %c0 to %c3 step %c1 {
+          %t = arith.muli %j0, %c2 : index
+          %j = arith.addi %t, %j1 : index
+          %x = memref.load %a[%r, %k] : memref<2x3xi32>
+          %y = memref.load %b[%k, %j] : memref<3x4xi32>
+          %z = memref.load %c[%r, %j] : memref<2x4xi32>
+          %m = arith.muli %x, %y : i32
+          %s = arith.addi %z, %m : i32
+          memref.store %s, %c[%r, %j] : memref<2x4xi32>
+        }
+      }
+    }
+  }
+  return
+}
+)";
+
+// Every loop read by all three operands, through indices no two of which separate the
+// factors: an element-wise product, C[i + j - 2k][i + 2j + k] += A[...][i + j + k] * B[...][...],
+// over i in [2, 10), j in [0, 6), k in [0, 2) (test/SystolicCC/affine_skewed_views.c, sv_test2_box).
+static const char *elementWise = R"(
+func.func @element_wise(%a: memref<15x16xi32>, %b: memref<16x21xi32>, %c: memref<15x21xi32>) {
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  %c2 = arith.constant 2 : index
+  %c6 = arith.constant 6 : index
+  %c10 = arith.constant 10 : index
+  scf.for %i = %c2 to %c10 step %c1 {
+    scf.for %j = %c0 to %c6 step %c1 {
+      scf.for %k = %c0 to %c2 step %c1 {
+        %ij = arith.addi %i, %j : index
+        %k2 = arith.muli %k, %c2 : index
+        %row = arith.subi %ij, %k2 : index
+        %j2 = arith.muli %j, %c2 : index
+        %ij2 = arith.addi %i, %j2 : index
+        %col = arith.addi %ij2, %k : index
+        %mid = arith.addi %ij, %k : index
+        %x = memref.load %a[%row, %mid] : memref<15x16xi32>
+        %y = memref.load %b[%mid, %col] : memref<16x21xi32>
+        %z = memref.load %c[%row, %col] : memref<15x21xi32>
+        %m = arith.muli %x, %y : i32
+        %s = arith.addi %z, %m : i32
+        memref.store %s, %c[%row, %col] : memref<15x21xi32>
+      }
+    }
+  }
+  return
+}
+)";
+
+/// SynthesisOptions::completeOrders and counterBatchFamily, and the two proposers behind them
+/// (CoordinateSynthesis.h). Both are proposals: what is checked here is what they offer, where
+/// they offer nothing, and that the same checkers judge the family they offer.
+static void testCompleteOrders() {
+  auto exact = [](const VerifiedCandidate &candidate) {
+    return candidate.symbolic.tier() == EvidenceTier::SymbolicExact &&
+           candidate.symbolic.status() == FamilyStatus::Verified;
+  };
+  auto domainsOf = [](const SynthesisResult &result) {
+    std::vector<const AccessDomain *> domains;
+    for (const PointEvidence &point : result.enumeration.points)
+      if (!point.domains.empty() && point.domains[0])
+        domains.push_back(&*point.domains[0]);
+    return domains;
+  };
+  {
+    // One event: the family the search keeps has no coordinate, so nothing orders it and the
+    // symbolic checker says nothing of it. Completed, it has the inner loop's counter (the
+    // innermost counter is tried first) as its one coordinate, on I, of one value, and that
+    // family is proved exact.
+    Module m(onceOnly);
+    SemanticProgram p = m.import("once_only");
+    ParameterScope scope;
+    auto proof = certify(p, scope);
+    CHECK(proof.has_value());
+    if (!proof)
+      return;
+    SynthesisOptions options = synthesisOptions(scope);
+    SynthesisResult without = synthesizeProgram(p, &*proof, options, z3Backend);
+    options.completeOrders = true;
+    SynthesisResult with = synthesizeProgram(p, &*proof, options, z3Backend);
+    CHECK(!without.groups.empty() && !with.groups.empty());
+    if (without.groups.empty() || with.groups.empty())
+      return;
+    const auto &before = without.groups[0].candidates, &after = with.groups[0].candidates;
+    CHECK(before.size() == 1 && after.size() == 1);
+    if (before.size() != 1 || after.size() != 1)
+      return;
+    for (unsigned axis = 0; axis < 4; ++axis)
+      CHECK(before[0].family.axes[axis].empty());
+    CHECK(!before[0].order && !exact(before[0]) && !before[0].completed);
+    CHECK(after[0].completed && exact(after[0]));
+    CHECK(after[0].family.axes[AxisI].size() == 1 && after[0].family.axes[AxisJ].empty() &&
+          after[0].family.axes[AxisK].empty() && after[0].family.axes[AxisP].empty());
+    CHECK(after[0].order && after[0].order->levels.size() == 1);
+    std::set<unsigned> counters = steppedStates(p);
+    CHECK(counters.size() == 2);
+    if (counters.size() == 2 && after[0].family.axes[AxisI].size() == 1) {
+      Term coordinate = after[0].family.axes[AxisI][0];
+      CHECK(coordinate->op == TermOp::State && coordinate->index == *counters.rbegin());
+    }
+    // A family that has an order is not completed: nothing to add.
+    std::vector<const AccessDomain *> domains = domainsOf(with);
+    CHECK(!domains.empty());
+    CHECK(!completeFamilyForOrder(p, after[0].family, domains));
+    // No counter moves: there is no family of the counters on the batch axis.
+    CHECK(!counterBatchFamily(p, domains));
+  }
+  {
+    // J = 2 * j0 + j1 with the loop of r between its two loops. The family P = r, J = the
+    // column, K = k has no order (where j0 steps, r goes back; where r steps, the column
+    // does), and the one counter that is a function of an axis's labels and gives it one is
+    // j0, of J's: the completed family is the same with j0 on J, and its order has j0 before r.
+    Module m(digitsApart);
+    SemanticProgram p = m.import("digits_apart");
+    ParameterScope scope;
+    auto proof = certify(p, scope);
+    CHECK(proof.has_value());
+    if (!proof)
+      return;
+    SynthesisOptions options = synthesisOptions(scope);
+    SynthesisResult result = synthesizeProgram(p, &*proof, options, z3Backend);
+    std::vector<const AccessDomain *> domains = domainsOf(result);
+    CHECK(!domains.empty());
+    std::set<unsigned> stepped = steppedStates(p);
+    CHECK(stepped.size() == 4);
+    if (domains.empty() || stepped.size() != 4)
+      return;
+    std::vector<unsigned> ids(stepped.begin(), stepped.end()); // j0, r, j1, k: outermost first
+    TermContext &terms = *p.terms;
+    auto counter = [&](unsigned n) { return terms.state(ids[n], p.state[ids[n]].sort); };
+    const unsigned width = p.state[ids[0]].sort.width;
+    Term column = terms.binary(TermOp::Add, terms.binary(TermOp::Mul, counter(0), terms.bv(APInt(width, 2))),
+                               counter(2));
+    CoordinateFamily family;
+    family.axes[AxisP] = {counter(1)};
+    family.axes[AxisJ] = {column};
+    family.axes[AxisK] = {counter(3)};
+    CHECK(!proposeOrder(p, family, domains));
+    std::optional<CoordinateFamily> completed = completeFamilyForOrder(p, family, domains);
+    CHECK(completed.has_value());
+    if (completed) {
+      CHECK(completed->axes[AxisP] == family.axes[AxisP] && completed->axes[AxisK] == family.axes[AxisK] &&
+            completed->axes[AxisI].empty());
+      CHECK(completed->axes[AxisJ].size() == 2 && completed->axes[AxisJ][0] == column &&
+            completed->axes[AxisJ][1] == counter(0));
+      std::optional<EnumerationOrder> order = proposeOrder(p, *completed, domains);
+      CHECK(order && order->levels.size() == 4);
+      if (order && order->levels.size() == 4) {
+        CHECK(order->levels[0].value == counter(0));
+        CHECK(order->levels[1].value == counter(1));
+        CHECK(order->levels[2].value == column);
+        CHECK(order->levels[3].value == counter(3));
+      }
+      // The completed family is the same decomposition: the finite checker accepts it, and the
+      // symbolic checker proves it exact with its order.
+      CheckedFamily finite = checkFamilyFinite(p, result.enumeration, 0, *completed);
+      CHECK(finite.status() == FamilyStatus::Verified);
+      CheckedFamily symbolic = checkFamilySymbolic(p, &*proof, result.enumeration.groups[0], *completed,
+                                                   order ? &*order : nullptr, symbolicOptions(scope), z3Backend);
+      CHECK(symbolic.status() == FamilyStatus::Verified && symbolic.tier() == EvidenceTier::SymbolicExact);
+    }
+    // r is a function of no axis's labels but its own: a family without it is not completed
+    // with it. P empty and r nowhere: the events repeat, and no counter that may be added
+    // (j0 and j1, functions of the column) tells the repetitions apart.
+    CoordinateFamily repeated = family;
+    repeated.axes[AxisP].clear();
+    CHECK(!completeFamilyForOrder(p, repeated, domains));
+    // The family of the counters on the batch axis: every counter moves.
+    std::optional<CoordinateFamily> batch = counterBatchFamily(p, domains);
+    CHECK(batch && batch->axes[AxisP].size() == 4 && batch->axes[AxisI].empty() && batch->axes[AxisJ].empty() &&
+          batch->axes[AxisK].empty());
+    if (batch && batch->axes[AxisP].size() == 4)
+      for (unsigned n = 0; n < 4; ++n)
+        CHECK(batch->axes[AxisP][n] == counter(n));
+  }
+  {
+    // An element-wise product: within a few rounds the search verifies no family. With
+    // counterBatchFamily the family of the three counters on the batch axis is offered and
+    // proved exact; without it the search says it found nothing, as before. Where the search
+    // finds a family, the option adds none.
+    Module m(elementWise);
+    SemanticProgram p = m.import("element_wise");
+    ParameterScope scope;
+    auto proof = certify(p, scope);
+    CHECK(proof.has_value());
+    if (!proof)
+      return;
+    SynthesisOptions options = synthesisOptions(scope);
+    options.synthesis.maxRounds = 12;
+    SynthesisResult without = synthesizeProgram(p, &*proof, options, z3Backend);
+    options.counterBatchFamily = true;
+    SynthesisResult with = synthesizeProgram(p, &*proof, options, z3Backend);
+    CHECK(!without.groups.empty() && !with.groups.empty());
+    if (without.groups.empty() || with.groups.empty())
+      return;
+    CHECK(without.groups[0].candidates.empty());
+    CHECK(without.groups[0].reason == "no candidate was verified within the limits");
+    const auto &after = with.groups[0].candidates;
+    CHECK(after.size() == 1);
+    if (after.size() == 1) {
+      CHECK(after[0].counterBatch && !after[0].completed && !after[0].beyondLimit);
+      CHECK(after[0].family.axes[AxisP].size() == 3 && after[0].family.axes[AxisI].empty() &&
+            after[0].family.axes[AxisJ].empty() && after[0].family.axes[AxisK].empty());
+      CHECK(exact(after[0]));
+      CHECK(after[0].order && after[0].order->levels.size() == 3);
+    }
+  }
+  {
+    Module m(oneTerm);
+    SemanticProgram p = m.import("one_term");
+    ParameterScope scope;
+    auto proof = certify(p, scope);
+    CHECK(proof.has_value());
+    if (!proof)
+      return;
+    SynthesisOptions options = synthesisOptions(scope);
+    SynthesisResult without = synthesizeProgram(p, &*proof, options, z3Backend);
+    options.counterBatchFamily = true;
+    options.completeOrders = true;
+    SynthesisResult with = synthesizeProgram(p, &*proof, options, z3Backend);
+    CHECK(!without.groups.empty() && !with.groups.empty());
+    if (without.groups.empty() || with.groups.empty())
+      return;
+    const auto &before = without.groups[0].candidates, &after = with.groups[0].candidates;
+    CHECK(!before.empty() && after.size() == before.size());
+    for (size_t c = 0; c < before.size() && c < after.size(); ++c) {
+      CHECK(after[c].family.axes == before[c].family.axes);
+      CHECK(!after[c].completed && !after[c].counterBatch);
+    }
   }
 }
 
@@ -5316,6 +5581,7 @@ int main(int argc, char **argv) {
       else if (name == "indexinv") testIndexInvariants();
       else if (name == "strides") testStrides();
       else if (name == "keepexact") testKeepFirstExact();
+      else if (name == "complete") testCompleteOrders();
       else { fprintf(stderr, "unknown test %s\n", argv[n]); return 2; }
     }
     printf("%d checks, %d failures\n", checks, failures);
@@ -5341,6 +5607,7 @@ int main(int argc, char **argv) {
   testCoverageAlone();
   testStrides();
   testKeepFirstExact();
+  testCompleteOrders();
   testClauses();
   testSearch();
   testInvariants();

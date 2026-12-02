@@ -176,10 +176,20 @@ struct GemmContract {
   /// ("axis K has 0 levels, and a box has one"); every other refusal is a batch refusal, and
   /// then the levels have one of P. A coordinate with one value and no loop: a reduction of one
   /// term (C[i][j] += A[i][0] * B[0][j]), a product of one row, of one column. `unitAxes` says
-  /// which of I, J and K (one or two of them); each of the others has one level. The fold, the
-  /// coordinates and the views are verified as for a box.
+  /// which of I, J and K (one or two of them; with a batch level, all three may be: the levels
+  /// are then batch levels only, and each of their points is one multiply-accumulate); each of
+  /// the others has one level. The fold, the coordinates and the views are verified as for a
+  /// box.
   bool notMappedOnlyForUnitAxes = false;
   std::array<bool, 3> unitAxes{false, false, false};
+  /// The status is VERIFIED_NOT_MAPPED and every refusal says only that two logical outputs may
+  /// share a cell of C; the domain is a box, one level each for I, J and K and none for P
+  /// (C[i + j] += A[i][k] * B[k][j]). The fold, the coordinates and the views are verified as
+  /// for a box; what the record does not prove is that two outputs are two cells. A backend
+  /// may read it as ordered output batches: the outermost level's loop kept as a batch loop,
+  /// one GEMM over the two other coordinates per iteration, in the nest's order, when C's view
+  /// is one to one within each of its iterations.
+  bool notMappedOnlyForSharedCells = false;
   /// With notMappedOnlyForBatch, or notMappedOnlyForUnitAxes and a batch level: a further
   /// refusal says that two logical outputs may share a cell of C. The record does not prove
   /// that the outputs of two batch iterations are two cells (C[i + k][j] at several k). A

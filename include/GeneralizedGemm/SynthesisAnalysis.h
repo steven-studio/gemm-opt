@@ -49,6 +49,19 @@ struct SynthesisOptions {
   // candidate is judged by the same checkers. Off by default, and then a search gives what it
   // gave.
   bool keepFirstExact = false;
+  // When no candidate the search keeps has a lexicographic order over its own coordinates (the
+  // symbolic checker then proves nothing of any of them), each is completed with the fewest
+  // loop counters that give it one (CoordinateSynthesis.h, completeFamilyForOrder) and judged
+  // again, by the finite and the symbolic checker, in the place of the family it completes, in
+  // the candidates' order and until one is proved exact. A family that some candidate has an
+  // order for leaves every candidate as it is. Off by default, and then a search gives what it
+  // gave.
+  bool completeOrders = false;
+  // When the search finds no family at all, the family of the loop counters on the batch axis
+  // is offered (CoordinateSynthesis.h, counterBatchFamily): the nest as one multiply-accumulate
+  // per iteration. The checkers judge it like any other. Off by default, and then a search
+  // that finds nothing says so as before.
+  bool counterBatchFamily = false;
 };
 
 struct VerifiedCandidate {
@@ -61,6 +74,12 @@ struct VerifiedCandidate {
   // Kept beyond the search's limit (SynthesisOptions::keepFirstExact): proved exact at the
   // symbolic tier where none of the candidates the preference put first was.
   bool beyondLimit = false;
+  // The family is one the search found, completed with loop counters so that its coordinates
+  // have an order (SynthesisOptions::completeOrders).
+  bool completed = false;
+  // The family of the loop counters on the batch axis, offered where the search found none
+  // (SynthesisOptions::counterBatchFamily).
+  bool counterBatch = false;
 };
 
 struct GroupSynthesis {
