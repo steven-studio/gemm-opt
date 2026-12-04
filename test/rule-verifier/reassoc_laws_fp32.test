@@ -1,0 +1,11 @@
+# The law that fails over fp32 is the associative one. (The tool also asks for the
+# commutative law, which holds of fp.add; that query takes Z3 some twenty seconds, so this
+# test bounds it and does not read its answer.)
+
+# RUN: not %rule-verifier --rule reassoc --form laws --element fp32 --timeout-ms 2000 > %t.out
+# RUN: FileCheck %s < %t.out
+
+# CHECK: check law.associative SAT
+# CHECK-NEXT: counterexample x = [
+# CHECK: replay: CONFIRMED
+# CHECK: verdict: REFUTED

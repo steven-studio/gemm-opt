@@ -1,0 +1,22 @@
+# Rule 2, the padding-free tail split: a loop over a dynamic K becomes main blocks of T and
+# a tail of fewer than T. K and T are symbolic signed 32-bit vectors. With the guard
+# K >= 0 and T > 0 no obligation has a counterexample.
+#
+# At 32 bits the step of the main nest (main.step) is proved over the integers of the 32-bit
+# range, not as a bit-vector query; tail_split_bitvector.test is the rule at 8 bits, where
+# every obligation is a bit-vector query. tools/rule-verifier/TailSplitRule.cpp says why.
+
+# RUN: %rule-verifier --rule tail-split | FileCheck %s
+
+# CHECK: guard : K >= 0 T > 0
+# CHECK: index width 32, signed
+# CHECK: check split.defined UNSAT
+# CHECK: check split.entry UNSAT
+# CHECK-NOT: check main.step {{[A-Z]}}
+# CHECK: check main.step(int) UNSAT
+# CHECK: check tail.step UNSAT
+# CHECK: check search.divide-by-zero UNSAT
+# CHECK: check search.signed-overflow UNSAT
+# CHECK: check search.wrong-iterations UNSAT
+# CHECK-NOT: {{ SAT [0-9]}}
+# CHECK: verdict: VERIFIED (every obligation UNSAT, main.step over the integers

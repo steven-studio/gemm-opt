@@ -1,0 +1,16 @@
+# Rule 1, the gather that copies row f(k) of B to row k of Bg (Bg[k] = B[f(k)]). Every
+# store goes to its own row, so nothing is overwritten whatever f is: the rule is verified
+# with the injectivity guard and without it. Injectivity is a guard of the pushed gather
+# (gather_push_no_injective.test), not of this one.
+
+# RUN: %rule-verifier --rule gather --form pull | FileCheck %s
+# RUN: %rule-verifier --rule gather --form pull --drop injective | FileCheck %s
+
+# CHECK: check gather.init UNSAT
+# CHECK: check gather.step UNSAT
+# CHECK: check gather.in-bounds UNSAT
+# CHECK: check gemm.step UNSAT
+# CHECK: check search.out-of-bounds UNSAT
+# CHECK: check search.result-differs UNSAT
+# CHECK-NOT: {{ SAT [0-9]}}
+# CHECK: verdict: VERIFIED

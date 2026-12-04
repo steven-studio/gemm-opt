@@ -1,0 +1,22 @@
+# The table of every rule and guard. The verdicts are checked, not the times.
+
+# RUN: %rule-verifier --summary --timeout-ms 5000 | FileCheck %s
+
+# CHECK: gather pull, guard bounds+injective VERIFIED
+# CHECK: gather pull, injective dropped VERIFIED
+# CHECK: gather pull, bounds dropped REFUTED
+# CHECK: gather push, guard bounds+injective VERIFIED
+# CHECK: gather push, injective dropped REFUTED
+# CHECK: gather push, bounds dropped REFUTED
+# CHECK: tail-split, guard K>=0, T>0 VERIFIED
+# CHECK: tail-split, K>=0 dropped VERIFIED
+# CHECK: tail-split, T>0 dropped REFUTED
+# CHECK: tail-split, both dropped REFUTED
+# CHECK: reassoc laws, int32 VERIFIED
+# CHECK: reassoc laws, fp32 REFUTED
+# CHECK: reassoc pipe2, int32 VERIFIED
+# CHECK: reassoc pipe2, fp32 REFUTED
+# CHECK: reassoc tree4, int32 VERIFIED
+# CHECK: reassoc tree4, fp32 REFUTED
+# CHECK: reassoc tree8, int32 VERIFIED
+# CHECK: reassoc tree8, fp32 REFUTED

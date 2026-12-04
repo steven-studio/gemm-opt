@@ -1,0 +1,15 @@
+# Rule 2 at 8 bits: every obligation is a bit-vector query, the step of the main nest
+# included, and division.model says that the remainder of bit-vectors has the integer
+# characterisation that the proof at 32 bits uses.
+
+# RUN: %rule-verifier --rule tail-split --width 8 | FileCheck %s
+
+# CHECK: index width 8, signed
+# CHECK: check split.defined UNSAT
+# CHECK: check split.entry UNSAT
+# CHECK: check main.step UNSAT
+# CHECK: check division.model UNSAT
+# CHECK: check main.step(int) UNSAT
+# CHECK: check tail.step UNSAT
+# CHECK-NOT: {{ SAT [0-9]}}
+# CHECK: verdict: VERIFIED (every obligation UNSAT; no input

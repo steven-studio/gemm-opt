@@ -1,0 +1,21 @@
+# Rule 1, the gather through an inverse table built by storing through f
+# (slot[f(k)] = k). f is an uninterpreted function; M, N, K and R are symbolic 32-bit
+# vectors. With the guard "f injective and in bounds" no obligation has a counterexample.
+
+# RUN: %rule-verifier --rule gather --form push | FileCheck %s
+
+# CHECK: guard    : bounds injective
+# CHECK: index width 32
+# CHECK: check stage0.init UNSAT
+# CHECK: check stage0.step(a) UNSAT
+# CHECK: check stage0.step(b) UNSAT
+# CHECK: check stage0.in-bounds UNSAT
+# CHECK: check stage1.init UNSAT
+# CHECK: check stage1.step UNSAT
+# CHECK: check stage1.in-bounds UNSAT
+# CHECK: check gather.post UNSAT
+# CHECK: check gemm.step UNSAT
+# CHECK: check search.out-of-bounds UNSAT
+# CHECK: check search.result-differs UNSAT
+# CHECK-NOT: {{ SAT [0-9]}}
+# CHECK: verdict: VERIFIED

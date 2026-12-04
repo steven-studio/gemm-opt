@@ -1,0 +1,24 @@
+# The control of tail_split.test: the rule without its guard. Z3 finds, over signed 32-bit
+# vectors, a division by zero (T = 0), a signed overflow (the least integer % -1), and a
+# negative block size, with which the main nest runs no body and steps kb down until
+# kb += T overflows. Each model is replayed by an interpreter that does not use Z3.
+
+# RUN: not %rule-verifier --rule tail-split --drop k-nonneg --drop t-positive > %t.out
+# RUN: FileCheck %s < %t.out
+
+# CHECK: guard : (none)
+# CHECK: check split.defined SAT
+# CHECK: check split.entry SAT
+# CHECK: check search.divide-by-zero(small) SAT
+# CHECK-NEXT: counterexample K = {{-?[0-9]+}} T = 0
+# CHECK-NEXT: replay: rewritten: K % T divides by zero
+# CHECK-NEXT: replay: CONFIRMED
+# CHECK: check search.signed-overflow SAT
+# CHECK-NEXT: counterexample K = -2147483648 T = -1
+# CHECK-NEXT: replay: rewritten: K % T overflows
+# CHECK-NEXT: replay: CONFIRMED
+# CHECK: check search.wrong-iterations(small) SAT
+# CHECK-NEXT: counterexample K = {{[0-9]+}} T = -{{[0-9]+}}
+# CHECK-NEXT: replay: rewritten: kb += T overflows at kb = -{{[0-9]+}} after 0 bodies; original runs
+# CHECK-NEXT: replay: CONFIRMED
+# CHECK: verdict: REFUTED

@@ -1,0 +1,9 @@
+# What the tool does not know it refuses, with status 2.
+
+# RUN: not %rule-verifier --rule nonesuch 2>&1 | FileCheck %s --check-prefix=RULE
+# RUN: not %rule-verifier --rule gather --form sideways 2>&1 | FileCheck %s --check-prefix=FORM
+# RUN: not %rule-verifier --rule gather --form pull --drop luck 2>&1 | FileCheck %s --check-prefix=GUARD
+
+# RULE: unknown rule 'nonesuch'
+# FORM: unknown form of gather 'sideways'
+# GUARD: unknown guard of gather 'luck'

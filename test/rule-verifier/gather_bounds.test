@@ -1,0 +1,18 @@
+# Rule 1 without the bounds guard, both forms of the gather: an f(k) at or past the row
+# count of B is reachable, and the replay runs into it.
+
+# RUN: not %rule-verifier --rule gather --form pull --drop bounds | FileCheck %s --check-prefix=PULL
+# RUN: not %rule-verifier --rule gather --form push --drop bounds | FileCheck %s --check-prefix=PUSH
+
+# PULL: check gather.in-bounds SAT
+# PULL: check search.out-of-bounds SAT
+# PULL: replay rewritten: OUT OF BOUNDS (read B[
+# PULL: replay: CONFIRMED
+# PULL: verdict: REFUTED
+
+# The pushed gather stores through f, so there the access out of bounds is a store.
+# PUSH: check stage0.in-bounds SAT
+# PUSH: check search.out-of-bounds SAT
+# PUSH: replay rewritten: OUT OF BOUNDS (write slot[
+# PUSH: replay: CONFIRMED
+# PUSH: verdict: REFUTED

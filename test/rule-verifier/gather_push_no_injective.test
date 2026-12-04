@@ -1,0 +1,27 @@
+# The control of gather_push.test: the same rule without the injectivity guard. Two k with
+# one f(k) store to one cell of the inverse table; the second overwrites the first, and the
+# row of the first is never gathered. Z3 has to find that within one second (--max-ms: the
+# tool exits 3 past the budget), and the model has to replay: both nests are run on it by an
+# interpreter that does not use Z3, and their results differ. Exit status 1 is REFUTED.
+
+# RUN: not %rule-verifier --rule gather --form push --drop injective --max-ms 1000 > %t.out
+# RUN: FileCheck %s < %t.out
+
+# CHECK: guard    : bounds{{$}}
+# The preservation of the invariant that needs injectivity fails, and only that one.
+# CHECK: check stage0.step(a) SAT
+# CHECK: check stage0.step(b) UNSAT
+# CHECK: check stage0.in-bounds UNSAT
+# CHECK: check stage1.step UNSAT
+# CHECK: check gather.post UNSAT
+# CHECK: check gemm.step UNSAT
+# No access leaves its bounds: the counterexample is a wrong result.
+# CHECK: check search.out-of-bounds UNSAT
+# CHECK: check search.result-differs SAT
+# CHECK: check search.result-differs.i32 SAT
+# CHECK: counterexample
+# CHECK: replay original : C = [[ORIGINAL:[0-9]+]]
+# CHECK-NOT: replay rewritten: C = [[ORIGINAL]]{{$}}
+# CHECK: replay: CONFIRMED
+# CHECK: verdict: REFUTED
+# CHECK-NOT: time budget exceeded

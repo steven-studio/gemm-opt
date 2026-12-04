@@ -1,0 +1,18 @@
+# The two guards of rule 2, one at a time. T > 0 is the one that matters. K >= 0 is not
+# needed by this form of the split: with T > 0 and K < 0, Kmain = K - K % T is at most 0
+# and at least K, so neither the main nest nor the tail runs a body, as the original.
+
+# RUN: %rule-verifier --rule tail-split --drop k-nonneg | FileCheck %s --check-prefix=NONNEG
+# RUN: not %rule-verifier --rule tail-split --drop t-positive | FileCheck %s --check-prefix=POSITIVE
+
+# NONNEG: guard : T > 0
+# NONNEG-NOT: {{ SAT [0-9]}}
+# NONNEG: verdict: VERIFIED
+
+# POSITIVE: guard : K >= 0
+# POSITIVE: check search.divide-by-zero(small) SAT
+# The least integer is not a K >= 0, so that overflow is out of reach.
+# POSITIVE: check search.signed-overflow UNSAT
+# POSITIVE: check search.wrong-iterations(small) SAT
+# POSITIVE: replay: CONFIRMED
+# POSITIVE: verdict: REFUTED

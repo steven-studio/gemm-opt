@@ -1,0 +1,32 @@
+# The control of reassoc_int32.test: the same reorderings over fp32, in Z3's theory of
+# floating-point numbers with round-to-nearest-even. Every one has a counterexample among
+# finite inputs with finite results, so the difference is one of rounding. Each model is
+# replayed with the float of the host: the two orders give two different numbers there too.
+
+# RUN: not %rule-verifier --rule reassoc --form pipe2 --element fp32 > %t.pipe
+# RUN: FileCheck %s --check-prefix=PIPE < %t.pipe
+# RUN: not %rule-verifier --rule reassoc --form tree4 --element fp32 > %t.tree4
+# RUN: FileCheck %s --check-prefix=TREE < %t.tree4
+# RUN: not %rule-verifier --rule reassoc --form tree8 --element fp32 > %t.tree8
+# RUN: FileCheck %s --check-prefix=TREE < %t.tree8
+
+# PIPE: element fp32
+# 0 = 0 + 0 holds of floats as well; the two steps of the coupling do not.
+# PIPE: check pipe.init UNSAT
+# PIPE: check pipe.step(lane0) SAT
+# PIPE: check pipe.step(lane1) SAT
+# PIPE: check search.result-differs SAT
+# PIPE-NEXT: counterexample x = [
+# PIPE-NEXT: replay original : {{.*}} (0x[[ORIGINAL:[0-9a-f]+]])
+# PIPE-NEXT: replay rewritten:
+# PIPE-NOT: (0x[[ORIGINAL]])
+# PIPE: replay: CONFIRMED
+# PIPE: verdict: REFUTED
+
+# TREE: check tree.result-differs SAT
+# TREE-NEXT: counterexample x = [
+# TREE-NEXT: replay original : {{.*}} (0x[[ORIGINAL:[0-9a-f]+]])
+# TREE-NEXT: replay rewritten:
+# TREE-NOT: (0x[[ORIGINAL]])
+# TREE: replay: CONFIRMED
+# TREE: verdict: REFUTED

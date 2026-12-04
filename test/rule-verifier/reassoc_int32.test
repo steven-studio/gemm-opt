@@ -1,0 +1,22 @@
+# Rule 3 over int32: reordering the adds of an accumulation changes nothing. The two-lane
+# pipelined accumulator is proved for every trip count by its coupling invariant
+# (acc = p[0] + p[1]); the trees of 4 and 8 and the two laws are closed terms.
+
+# RUN: %rule-verifier --rule reassoc --form pipe2 | FileCheck %s --check-prefix=PIPE
+# RUN: %rule-verifier --rule reassoc --form tree4 | FileCheck %s --check-prefix=TREE
+# RUN: %rule-verifier --rule reassoc --form tree8 | FileCheck %s --check-prefix=TREE
+# RUN: %rule-verifier --rule reassoc --form laws | FileCheck %s --check-prefix=LAWS
+
+# PIPE: element int32 (wrapping)
+# PIPE: check pipe.init UNSAT
+# PIPE: check pipe.step(lane0) UNSAT
+# PIPE: check pipe.step(lane1) UNSAT
+# PIPE: check search.result-differs UNSAT
+# PIPE: verdict: VERIFIED
+
+# TREE: check tree.result-differs UNSAT
+# TREE: verdict: VERIFIED
+
+# LAWS: check law.associative UNSAT
+# LAWS: check law.commutative UNSAT
+# LAWS: verdict: VERIFIED
