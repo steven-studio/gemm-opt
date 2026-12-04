@@ -8,4 +8,5 @@ config.filecheck = r"@GEMM_OPT_FILECHECK@"
 config.not_tool = r"@GEMM_OPT_NOT@"
 config.python = r"@Python3_EXECUTABLE@"
 config.gemm_opt_cuda = "@GEMM_OPT_ENABLE_CUDA@".upper() in ("ON", "TRUE", "1", "YES")
+config.systolic_opt = r"@GEMM_OPT_SYSTOLIC_OPT@"
 lit_config.load_config(config, r"@CMAKE_CURRENT_SOURCE_DIR@/lit.cfg.py")

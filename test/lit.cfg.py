@@ -20,6 +20,11 @@ config.substitutions.append(("%triton-host-test", os.path.join(config.gemm_opt_t
 # The triton target's host shim is built, and its device test may run.
 if config.gemm_opt_cuda:
     config.available_features.add("cuda-host")
+# The second layer of the hand-off, systolic-mlir's systolic-opt: a tool of another project,
+# run only when the build names it (GEMM_OPT_SYSTOLIC_OPT). Nothing here builds or links it.
+if getattr(config, "systolic_opt", "") and os.path.exists(config.systolic_opt):
+    config.available_features.add("systolic-opt")
+    config.substitutions.append(("%systolic-opt", config.systolic_opt))
 config.substitutions.append(("%nestreport", os.path.join(config.research_dir, "generalized-gemm-nest-report")))
 config.substitutions.append(("%obj_root", config.gemm_opt_obj_root))
 config.substitutions.append(("%python", '"%s"' % config.python))

@@ -1,0 +1,72 @@
+# The second layer of the refusal-only gate: systolic-mlir's own gate, which runs again in
+# systolic-opt --systolic-lower-from-records and compares the record with the nest it is
+# handed. That tool is of another project and nothing here links it
+# (no_backend_dependency.test): the test runs only when the build is told where it is,
+# -DGEMM_OPT_SYSTOLIC_OPT=/path/to/systolic-opt, and is UNSUPPORTED otherwise.
+REQUIRES: systolic-opt
+
+# A record whose level has another stride than the loop's step. The records are those of
+# stride_records.test (rows 1, 3 and 5: a loop that steps by 2); as they are, the nest is
+# lowered.
+RUN: %gemm-opt %S/Inputs/stepped.mlir --index-bit-width=64 "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=4 --timeout-ms=30000 -o %t.step.json
+RUN: %systolic-opt %S/Inputs/stepped.mlir --systolic-declare-fpga-fleet --systolic-lower-from-records="nest-records=%t.step.json report=true" -o %t.step.mlir 2>&1 | FileCheck %s --check-prefix=STEP
+STEP: remark: GEMM 3x8x8 of nest 0 of up_i_step2 lowered from its record
+RUN: grep -c "systolic.matmul_tile" %t.step.mlir | FileCheck %s --check-prefix=STEP-TILES
+STEP-TILES: 2
+# The stride edited to 3. The edit is made (the files differ). The first layer reads the
+# record alone and still accepts it: only the nest says that the loop steps by 2, and it is
+# the second layer that reads the nest, refuses, and lowers nothing.
+RUN: sed 's/,"stride":2/,"stride":3/' %t.step.json > %t.stride.json
+RUN: not diff -q %t.step.json %t.stride.json
+RUN: %gemm-opt %S/Inputs/stepped.mlir --target=systolic --records=%t.stride.json | FileCheck %s --check-prefix=STRIDE-FIRST
+STRIDE-FIRST: nest 0 of up_i_step2: target systolic: accepted
+RUN: %systolic-opt %S/Inputs/stepped.mlir --systolic-declare-fpga-fleet --systolic-lower-from-records="nest-records=%t.stride.json report=true" -o %t.stride.mlir 2>&1 | FileCheck %s --check-prefix=STRIDE
+STRIDE: remark: GEMM not lowered from its record: nest 0 of up_i_step2: level 0 of the record has the stride 3, and loop 0 of the nest steps by 2
+RUN: not grep "systolic.matmul_tile" %t.stride.mlir
+RUN: grep -c "affine.for" %t.stride.mlir | FileCheck %s --check-prefix=STRIDE-LOOPS
+STRIDE-LOOPS: 3
+
+# A record whose level_bounds are not the nest's windows. The records are those of
+# tiled_records.test's @m10_t4 (windows [ii, min(ii + 4, 10)) of a tile loop that steps by 4);
+# as they are, the nest is lowered as three tiles.
+RUN: %gemm-opt %S/Inputs/tiled.mlir --function=m10_t4 --index-bit-width=64 "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=4 --timeout-ms=30000 -o %t.tile.json
+RUN: %systolic-opt %S/Inputs/tiled.mlir --systolic-declare-fpga-fleet --systolic-lower-from-records="nest-records=%t.tile.json report=true" -o %t.tile.mlir 2>&1 | FileCheck %s --check-prefix=TILE
+TILE: remark: GEMM 10x5x6 of nest 0 of m10_t4 lowered from its record as 3 exact region(s)
+RUN: grep -c "systolic.matmul_tile" %t.tile.mlir | FileCheck %s --check-prefix=TILE-TILES
+TILE-TILES: 3
+# The window's upper bound edited from min(ii + 4, 10) to min(ii + 5, 10): both layers
+# refuse, each for its own reason. The first evaluates the record's windows by themselves
+# (they overlap); the second compares the level with the nest's loop.
+RUN: sed 's/"min":\[{"constant":4,/"min":[{"constant":5,/' %t.tile.json > %t.window.json
+RUN: not diff -q %t.tile.json %t.window.json
+RUN: %gemm-opt %S/Inputs/tiled.mlir --function=m10_t4 --target=systolic --records=%t.window.json | FileCheck %s --check-prefix=WINDOW-FIRST
+WINDOW-FIRST: nest 0 of m10_t4: target systolic: refused: the windows of level 1 of the contract overlap: the window at 4 of level 0 begins at 4, and the one before ends at 5
+RUN: %systolic-opt %S/Inputs/tiled.mlir --systolic-declare-fpga-fleet --systolic-lower-from-records="nest-records=%t.window.json report=true" -o %t.window.mlir 2>&1 | FileCheck %s --check-prefix=WINDOW
+WINDOW: remark: GEMM not lowered from its record: nest 0 of m10_t4: level 1 of the record is not loop 1 of the nest: axis, direction or bounds differ
+RUN: not grep "systolic.matmul_tile" %t.window.mlir
+
+# The four nests of refusal_gate_negative.test under the second layer, with the records the
+# first layer read. Three are left as loops; @k_squared (B[k * k][j]) is lowered, by tables
+# of the nest's addresses at its 256 iterations, as one tile: the only tile of the output.
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --index-bit-width=64 "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=4 --timeout-ms=30000 --max-rounds=40 -o %t.neg.json
+RUN: %systolic-opt %S/Inputs/refusal_gate_negative.mlir --systolic-declare-fpga-fleet --systolic-lower-from-records="nest-records=%t.neg.json report=true" -o %t.neg.mlir 2>&1 | FileCheck %s --check-prefix=NEG
+NEG: remark: GEMM not lowered from its record: nest 0 of large: the record's status is NOT_VERIFIED
+NEG: remark: GEMM not lowered from its record: nest 0 of dyn_offset: the record's status is NOT_VERIFIED
+NEG: remark: GEMM not lowered from its record: nest 0 of ewise: every loop of the nest is a batch loop and each of its iterations is one multiply-accumulate (an element-wise nest: a GEMM of 1 x 1 x 1 per iteration), which is lowered only with scalar-elementwise=true
+NEG: remark: GEMM 8x8x4 of nest 0 of k_squared lowered from its record as 1 exact region(s) (tables: the nest's own addresses at its 256 iterations, A one per (I, K), B one per (K, J), C one per (I, J) and one to one; each (I, J, K) is one iteration)
+RUN: grep -c "systolic.matmul_tile" %t.neg.mlir | FileCheck %s --check-prefix=NEG-TILES
+NEG-TILES: 1
+RUN: FileCheck %s --check-prefix=NEG-IR < %t.neg.mlir
+NEG-IR-LABEL: func.func @large
+NEG-IR-NOT:   systolic.matmul_tile
+NEG-IR-LABEL: func.func @dyn_offset
+NEG-IR-NOT:   systolic.matmul_tile
+NEG-IR-LABEL: func.func @ewise
+NEG-IR-NOT:   systolic.matmul_tile
+NEG-IR-LABEL: func.func @k_squared
+NEG-IR:       systolic.matmul_tile {{.*}} m = 8 n = 8 k = 4
+# Where the tables would be of more iterations than the lowering builds them for, that nest
+# is refused too, and the output has no tile at all.
+RUN: %systolic-opt %S/Inputs/refusal_gate_negative.mlir --systolic-declare-fpga-fleet --systolic-lower-from-records="nest-records=%t.neg.json report=true record-table-budget=100" -o %t.budget.mlir 2>&1 | FileCheck %s --check-prefix=BUDGET
+BUDGET: remark: GEMM not lowered from its record: nest 0 of k_squared: the domain has more than 100 iterations, the most the tables are built for at compile time
+RUN: not grep "systolic.matmul_tile" %t.budget.mlir

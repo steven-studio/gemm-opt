@@ -1,0 +1,74 @@
+# The first layer of the refusal-only gate, on four nests a hand-off should not take as an
+# affine GEMM (Inputs/refusal_gate_negative.mlir): gemm-opt makes a contract of a nest only
+# from a verified record (GemmOpt/Backend/ContractFromRecord.h), and the systolic target can
+# only refuse one (lib/Backend/SystolicBackend.cpp). Each line below is what the tool printed
+# when the test was written; the second layer on the same nests is
+# refusal_gate_second_layer.test.
+#
+# Two of the four are not what their one-line description suggests, and the test says what
+# is, not what was expected:
+#   - @large is refused, but by no limit of the hardware: neither the contract nor the
+#     systolic target has a bound on M, N or K. The record is NOT_VERIFIED because the
+#     analysis found no candidate within its sampling limits.
+#   - @k_squared is not refused. Its record is VERIFIED_NOT_MAPPED only for the view of B,
+#     which has no affine closed form, and the systolic target hands such a record off to be
+#     lowered by tables of the nest's addresses. What is checked here is that the contract
+#     says the view is not affine and that the hand-off says tables, not closed forms.
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --index-bit-width=64 "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=4 --timeout-ms=30000 --max-rounds=40 -o %t.json
+
+# Every nest in one run: the exit code is 0, a refusal is a line and no failure.
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --target=systolic --records=%t.json | FileCheck %s --check-prefix=ALL
+ALL:      nest 0 of large: no contract: the record's status is NOT_VERIFIED: no candidate for the nest: the search is UNKNOWN (no sampled point has events for this group)
+ALL-NEXT: nest 0 of dyn_offset: no contract: the record's status is NOT_VERIFIED: the ordered fold is not verified: Theorem 13 is UNKNOWN (not checked)
+ALL-NEXT: nest 0 of ewise: target systolic: refused: every level of the contract is a batch level and each of their points is one multiply-accumulate (an element-wise nest: a GEMM of 1 x 1 x 1 per iteration), which is handed off only with --allow-scalar-elementwise-offload
+ALL-NEXT: nest 0 of k_squared: target systolic: accepted
+ALL:      // 1 accepted, 3 refused
+
+# 1. Extents of 4096: no contract, so no target is asked, and nothing is handed off.
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --target=systolic --records=%t.json --function=large | FileCheck %s --check-prefix=LARGE
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --target=abstract --records=%t.json --function=large | FileCheck %s --check-prefix=LARGE
+LARGE:     nest 0 of large: no contract: the record's status is NOT_VERIFIED
+LARGE-NOT: handoff:
+LARGE-NOT: command:
+LARGE:     // 0 accepted, 1 refused
+RUN: not %gemm-opt %S/Inputs/refusal_gate_negative.mlir --target=systolic --records=%t.json --function=large --artifact-only 2>&1 | FileCheck %s --check-prefix=LARGE-ARTIFACT
+LARGE-ARTIFACT-NOT: systolic-opt
+
+# 2. An offset that is an argument of the function: no contract either.
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --target=systolic --records=%t.json --function=dyn_offset | FileCheck %s --check-prefix=OFFSET
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --target=abstract --records=%t.json --function=dyn_offset | FileCheck %s --check-prefix=OFFSET
+OFFSET:     nest 0 of dyn_offset: no contract: the record's status is NOT_VERIFIED
+OFFSET-NOT: handoff:
+OFFSET-NOT: command:
+OFFSET:     // 0 accepted, 1 refused
+
+# 3. An element-wise nest has a contract (the abstract target prints it), and the systolic
+# target refuses to hand it off unless asked to: the policy of the hand-off, off by default.
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --target=abstract --records=%t.json --function=ewise | FileCheck %s --check-prefix=EWISE-CONTRACT
+EWISE-CONTRACT: nest 0 of ewise: target abstract: accepted
+EWISE-CONTRACT: not mapped for a coordinate of one value and no level only: I J K
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --target=systolic --records=%t.json --function=ewise | FileCheck %s --check-prefix=EWISE
+EWISE:      nest 0 of ewise: target systolic: refused: every level of the contract is a batch level and each of their points is one multiply-accumulate (an element-wise nest: a GEMM of 1 x 1 x 1 per iteration), which is handed off only with --allow-scalar-elementwise-offload
+EWISE-NOT:  handoff:
+EWISE-NOT:  command:
+EWISE:      // 0 accepted, 1 refused
+# The refusal is the option's and nothing else's: with it the same contract is handed off.
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --target=systolic --records=%t.json --function=ewise --allow-scalar-elementwise-offload | FileCheck %s --check-prefix=EWISE-ASKED
+EWISE-ASKED: nest 0 of ewise: target systolic: accepted
+EWISE-ASKED: command: systolic-opt {{.*}}refusal_gate_negative.mlir --systolic-declare-fpga-fleet --systolic-lower-from-records="nest-records={{.*}} scalar-elementwise=true"
+
+# 4. B[k * k][j]: NOT a refusal (see the head of this file). The contract says that the view
+# of B is not affine and that this is the record's only reason not to map the nest; the
+# hand-off names tables of addresses as the operands, and no closed form of the views.
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --target=abstract --records=%t.json --function=k_squared | FileCheck %s --check-prefix=SQUARE-CONTRACT
+SQUARE-CONTRACT:      status: VERIFIED_NOT_MAPPED; ordered fold verified; computation verified at the symbolic tier
+SQUARE-CONTRACT-NEXT: not mapped: dimension 0 of the view of B is not affine
+SQUARE-CONTRACT-NEXT: not mapped for views without a closed form only
+SQUARE-CONTRACT:      view A: root 0 (argument 0, memref<8x4xf32>), affine, proved: [level0, level2]
+SQUARE-CONTRACT-NEXT: view B: root 1 (argument 1, memref<16x8xf32>), not affine, proved
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --target=systolic --records=%t.json --function=k_squared | FileCheck %s --check-prefix=SQUARE
+SQUARE:      nest 0 of k_squared: target systolic: accepted
+SQUARE:      extents: M 8, N 8, K 4
+SQUARE-NEXT: operands: tables of the nest's addresses (views without a closed form), within the lowering's record-table-budget
+SQUARE-NOT:  operands: the record's closed forms of the views
+SQUARE:      // 1 accepted, 0 refused

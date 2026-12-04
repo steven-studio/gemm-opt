@@ -9,6 +9,10 @@ find_program(GEMM_OPT_LIT NAMES llvm-lit lit HINTS "${LLVM_TOOLS_BINARY_DIR}" RE
 find_program(GEMM_OPT_FILECHECK FileCheck HINTS "${LLVM_TOOLS_BINARY_DIR}" NO_DEFAULT_PATH REQUIRED)
 find_program(GEMM_OPT_NOT not HINTS "${LLVM_TOOLS_BINARY_DIR}" NO_DEFAULT_PATH REQUIRED)
 
+# Optional: systolic-mlir's systolic-opt, for the test of the second layer of the hand-off
+# (test/gemm-opt/refusal_gate_second_layer.test). Unset, that test is UNSUPPORTED.
+set(GEMM_OPT_SYSTOLIC_OPT "" CACHE FILEPATH "systolic-opt of systolic-mlir, for the second-layer test")
+
 configure_file(lit.site.cfg.py.in lit.site.cfg.py @ONLY)
 
 set(GEMM_OPT_LIT_SUITES
