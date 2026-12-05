@@ -41,10 +41,14 @@
 
 namespace mlir::generalized_gemm {
 
-/// A range of one scalar argument of the function, as signed decimals at its width.
+/// A range of one scalar argument of the function, as signed decimals at its width; or, with
+/// `isExtent`, of one extent of a memory root of the function whose type leaves it open
+/// (memref<?x?xf32>): `root` is the function's root id and `dimension` the extent's place.
 struct NestScopeEntry {
   unsigned argument = 0;
   int64_t lower = 0, upper = 0;
+  bool isExtent = false;
+  unsigned root = 0, dimension = 0;
 };
 
 /// The options of the domain driver that a nest's analysis takes, with its defaults.
@@ -147,6 +151,7 @@ struct NestBoundParameter {
   int64_t coefficient = 0;      // In the bound's affine form; 0 when it has none.
   std::string source;           // "argument", "extent" or "value" (computed before the nest).
   std::optional<unsigned> argument;            // The function's argument, for "argument".
+  std::optional<unsigned> root, dimension;     // The function's root and its extent, for "extent".
   std::optional<int64_t> scopeLower, scopeUpper; // Its range in the record's scope, if given.
 };
 
@@ -182,6 +187,53 @@ struct NestParametricExtent {
   };
   bool levelMinMax = false;
   std::vector<LevelForm> lowerMax, upperMin;
+};
+
+/// A parameter of the nest in the function's terms, with a coefficient: a scalar argument of
+/// the function, or an extent of one of its roots.
+struct NestGuardTerm {
+  int64_t coefficient = 0;
+  bool isExtent = false;
+  unsigned argument = 0;        // Not an extent: the function's argument.
+  unsigned root = 0, dimension = 0; // An extent.
+};
+
+/// One conjunct of the run-time guard of a nest whose extents are symbols: the extent
+/// `dimension` of `root` is at least constant + the sum of the terms. With the scope, the
+/// conjuncts are what in_bounds was proved under; a caller checks them before it relies on
+/// the record, as it checks the scope.
+struct NestExtentGuard {
+  unsigned root = 0, dimension = 0;
+  int64_t constant = 0;
+  std::vector<NestGuardTerm> terms;
+  std::string text;
+};
+
+/// One access of the nest's group and one of its subscripts: view (0 C, 1 A, 2 B), dimension.
+struct NestBoundsObligation {
+  unsigned view = 0, dimension = 0;
+  std::string index, extent;   // As text: the subscript over the levels, and the extent.
+  bool overScope = false;      // Proved with no guard.
+  bool proved = false;         // Proved under the guards.
+  std::string answer;          // The solver's answer to the last query about it.
+};
+
+/// GemmOpt/DynamicBounds.h. What is said of a nest whose record is VERIFIED_NOT_MAPPED only
+/// because levels of I, J and K have an upper bound that is a parameter (a scalar argument, or
+/// an extent of a root): whether every access of the group stays inside its root, for every
+/// value of the parameters at the index width that is at least 1 and satisfies `guards` (no
+/// range of the record's scope is a premise of it), and every value of the levels within their
+/// bounds. A claim of its own, beside the checkers': Theorem 13 is about the runs
+/// that complete, and says nothing of whether a run does.
+struct NestDynamicBounds {
+  bool applies = false;  // The record has the shape above; nothing else is set otherwise.
+  std::string status;    // "PROVEN", or "UNKNOWN" with the reason.
+  std::string reason;
+  std::vector<NestExtentGuard> guards;
+  std::vector<NestBoundsObligation> obligations;
+  unsigned queries = 0;
+  double solverMilliseconds = 0; // The solver's wall time over all the queries.
+  std::string solver;
 };
 
 struct NestRecord {
@@ -253,6 +305,9 @@ struct NestRecord {
   std::vector<std::vector<unsigned>> distinct; // Premise: these arguments pairwise distinct.
   bool distinctSearchOnly = false;             // The groups steered the search only.
   bool outputInjectiveProven = false;          // C1 proved over the scope (the mapping's fact).
+
+  // GemmOpt/DynamicBounds.h: only for a nest whose extents are symbols.
+  NestDynamicBounds dynamicBounds;
 };
 
 const char *stringifyNestStatus(NestRecord::Status status);

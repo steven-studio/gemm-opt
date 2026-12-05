@@ -64,6 +64,12 @@ struct RuntimeBindings {
     int64_t value = 0;
   };
   std::vector<Argument> arguments;
+  /// The value of an extent of a root whose type leaves it open, as a signed integer.
+  struct Extent {
+    unsigned root = 0, dimension = 0;
+    int64_t value = 0;
+  };
+  std::vector<Extent> extents;
 };
 
 class IGemmBackend {

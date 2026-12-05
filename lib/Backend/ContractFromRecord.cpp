@@ -130,6 +130,11 @@ bool readBoundParameters(Fields &fields, const json::Object &form, std::vector<C
     parameter.source = source->str();
     if (std::optional<int64_t> argument = one->getInteger("argument"); argument && *argument >= 0)
       parameter.argument = unsigned(*argument);
+    std::optional<int64_t> root = one->getInteger("root"), dimension = one->getInteger("dimension");
+    if (root && dimension && *root >= 0 && *dimension >= 0) {
+      parameter.root = unsigned(*root);
+      parameter.dimension = unsigned(*dimension);
+    }
     if (const json::Array *scope = one->getArray("scope")) {
       std::optional<int64_t> lower = scope->size() == 2 ? (*scope)[0].getAsInteger() : std::nullopt;
       std::optional<int64_t> upper = scope->size() == 2 ? (*scope)[1].getAsInteger() : std::nullopt;
@@ -294,7 +299,20 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
     std::optional<int64_t> argument = entry ? entry->getInteger("argument") : std::nullopt;
     std::optional<int64_t> lower = entry ? entry->getInteger("lower") : std::nullopt;
     std::optional<int64_t> upper = entry ? entry->getInteger("upper") : std::nullopt;
-    if (!argument || !lower || !upper || *argument < 0)
+    // A range of an extent of a root: `root` and `dimension`, and no `argument`.
+    std::optional<int64_t> root = entry ? entry->getInteger("root") : std::nullopt;
+    std::optional<int64_t> dimension = entry ? entry->getInteger("dimension") : std::nullopt;
+    if (!argument && root && dimension && lower && upper && *root >= 0 && *dimension >= 0) {
+      ContractScopeEntry one;
+      one.lower = *lower;
+      one.upper = *upper;
+      one.isExtent = true;
+      one.root = unsigned(*root);
+      one.dimension = unsigned(*dimension);
+      c.scope.push_back(one);
+      continue;
+    }
+    if (!argument || !lower || !upper || *argument < 0 || root || dimension)
       return refuse("the record is incomplete: an entry of `nest.scope` is ill-formed");
     c.scope.push_back({unsigned(*argument), *lower, *upper});
   }
@@ -449,6 +467,79 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
       c.parametricExtents.push_back(std::move(one));
     }
 
+  // A nest whose extents are symbols (GemmOpt/DynamicBounds.h): the claim and its guard, as
+  // the record states them. Ill-formed is refused; absent is absent.
+  if (const json::Object *dynamic = gemm->getObject("dynamic_bounds")) {
+    const json::Object *inBounds = fields.object(*dynamic, "in_bounds", "gemm.dynamic_bounds");
+    const json::Array *guards = fields.array(*dynamic, "runtime_guard", "gemm.dynamic_bounds");
+    std::optional<StringRef> boundsStatus =
+        inBounds ? fields.string(*inBounds, "status", "gemm.dynamic_bounds.in_bounds") : std::nullopt;
+    std::optional<StringRef> boundsTier =
+        inBounds ? fields.string(*inBounds, "tier", "gemm.dynamic_bounds.in_bounds") : std::nullopt;
+    if (!guards || !boundsStatus || !boundsTier)
+      return refuse("");
+    ContractDynamicBounds bounds;
+    bounds.inBoundsStatus = boundsStatus->str();
+    bounds.inBoundsTier = boundsTier->str();
+    for (const json::Value &value : *guards) {
+      const json::Object *guard = value.getAsObject();
+      std::optional<StringRef> kind = guard ? guard->getString("kind") : std::nullopt;
+      std::optional<int64_t> root = guard ? guard->getInteger("root") : std::nullopt;
+      std::optional<int64_t> dimension = guard ? guard->getInteger("dimension") : std::nullopt;
+      std::optional<int64_t> constant = guard ? guard->getInteger("constant") : std::nullopt;
+      const json::Array *parameters = guard ? guard->getArray("parameters") : nullptr;
+      if (!kind || *kind != "extent_at_least" || !root || !dimension || !constant || !parameters || *root < 0 ||
+          *dimension < 0)
+        return refuse("the record is incomplete: a conjunct of `gemm.dynamic_bounds.runtime_guard` is ill-formed, "
+                      "or of a kind this tool does not know");
+      ContractExtentGuard one;
+      one.root = unsigned(*root);
+      one.dimension = unsigned(*dimension);
+      one.constant = *constant;
+      for (const json::Value &termValue : *parameters) {
+        const json::Object *term = termValue.getAsObject();
+        std::optional<int64_t> coefficient = term ? term->getInteger("coefficient") : std::nullopt;
+        std::optional<StringRef> source = term ? term->getString("source") : std::nullopt;
+        ContractGuardTerm read;
+        bool good = coefficient && source;
+        if (good && *source == "argument") {
+          std::optional<int64_t> argument = term->getInteger("argument");
+          good = argument && *argument >= 0;
+          if (good)
+            read.argument = unsigned(*argument);
+        } else if (good && *source == "extent") {
+          std::optional<int64_t> termRoot = term->getInteger("root"), termDimension = term->getInteger("dimension");
+          good = termRoot && termDimension && *termRoot >= 0 && *termDimension >= 0;
+          if (good) {
+            read.isExtent = true;
+            read.root = unsigned(*termRoot);
+            read.dimension = unsigned(*termDimension);
+          }
+        } else {
+          good = false;
+        }
+        if (!good)
+          return refuse("the record is incomplete: a term of `gemm.dynamic_bounds.runtime_guard` is ill-formed");
+        read.coefficient = *coefficient;
+        one.terms.push_back(read);
+      }
+      bounds.guards.push_back(std::move(one));
+    }
+    c.dynamicBounds = std::move(bounds);
+  } else if (gemm->get("dynamic_bounds")) {
+    return refuse("the record is incomplete: `gemm.dynamic_bounds` is no object");
+  }
+  // The extents the types of the function's roots fix, from the input (the roots are the
+  // record's: checked above).
+  for (const auto &[value, id] : roots->number)
+    if (auto type = llvm::dyn_cast<MemRefType>(value.getType())) {
+      std::vector<int64_t> extents;
+      for (int64_t extent : type.getShape())
+        extents.push_back(ShapedType::isDynamic(extent) ? -1 : extent);
+      c.rootExtents.emplace_back(int(id), std::move(extents));
+    }
+  llvm::sort(c.rootExtents);
+
   // The operands and the update.
   const json::Object *views = fields.object(*gemm, "views", "gemm");
   if (!views || !readView(fields, *views, "C", c.c) || !readView(fields, *views, "A", c.a) ||
@@ -567,6 +658,14 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
       c.unitAxes = said;
     c.batchOutputsMayShareCells =
         !share.empty() && (c.notMappedOnlyForBatch || (c.notMappedOnlyForUnitAxes && batchRefusal));
+    // A box whose extents are symbols: every refusal an upper bound that is no constant.
+    c.notMappedOnlyForDynamicExtents =
+        c.status == "VERIFIED_NOT_MAPPED" && !c.refusals.empty() &&
+        llvm::all_of(c.refusals,
+                     [](const std::string &text) {
+                       return StringRef(text).starts_with("no constant extent: the upper bound of level ");
+                     }) &&
+        levelsOf("P") == 0 && levelsOf("I") == 1 && levelsOf("J") == 1 && levelsOf("K") == 1;
     // A box whose every refusal is that two logical outputs may share a cell of C.
     c.notMappedOnlyForSharedCells =
         c.status == "VERIFIED_NOT_MAPPED" && !c.refusals.empty() &&

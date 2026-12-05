@@ -33,6 +33,7 @@
 #include "GemmOpt/AffineMatmulAnalysis.h"
 #include "GemmOpt/Backend/ContractFromRecord.h"
 #include "GemmOpt/Backend/GemmBackend.h"
+#include "GemmOpt/DynamicBounds.h"
 #include "GemmOpt/NestBinding.h"
 #include "GemmOpt/NestRecordGate.h"
 #include "GeneralizedGemm/NestRecord.h"
@@ -113,7 +114,9 @@ static cl::opt<unsigned> indexWidth(
     "index-bit-width", cl::init(0),
     cl::desc("Index width of the claims (default: the module's data layout, 64 without one)"));
 static cl::opt<std::string> scopeText(
-    "scope", cl::init(""), cl::desc("argument:lower:upper,... over the function's arguments, as signed decimals"));
+    "scope", cl::init(""),
+    cl::desc("argument:lower:upper,... over the function's arguments, as signed decimals; "
+             "dim(root.dimension):lower:upper for an extent of a root whose type leaves it open"));
 static cl::opt<std::string> authorize(
     "authorize", cl::init(""), cl::desc("Comma separated separation names over the function's roots, e.g. "
                                         "\"roots 0 and 2 are separate\""));
@@ -245,8 +248,19 @@ static int writeRecords(ModuleOp module, llvm::raw_ostream &os) {
       llvm::SmallVector<llvm::StringRef> parts;
       item.split(parts, ':');
       NestScopeEntry entry;
-      if (parts.size() != 3 || parts[0].getAsInteger(10, entry.argument) ||
-          parts[1].getAsInteger(10, entry.lower) || parts[2].getAsInteger(10, entry.upper)) {
+      bool malformed = parts.size() != 3 || parts[1].getAsInteger(10, entry.lower) ||
+                       parts[2].getAsInteger(10, entry.upper);
+      // dim(ROOT.DIMENSION): an extent of a root of the function that its type leaves open.
+      llvm::StringRef subject = malformed ? llvm::StringRef() : parts[0].trim();
+      if (!malformed && subject.consume_front("dim(") && subject.consume_back(")")) {
+        std::pair<llvm::StringRef, llvm::StringRef> pair = subject.split('.');
+        entry.isExtent = true;
+        malformed = pair.first.trim().getAsInteger(10, entry.root) ||
+                    pair.second.trim().getAsInteger(10, entry.dimension);
+      } else if (!malformed) {
+        malformed = parts[0].getAsInteger(10, entry.argument);
+      }
+      if (malformed) {
         llvm::errs() << "gemm-opt: malformed --scope\n";
         return 2;
       }
@@ -285,9 +299,26 @@ static int writeRecords(ModuleOp module, llvm::raw_ostream &os) {
       }
       continue;
     }
+    // The extents of the function's roots, by their types: for GemmOpt/DynamicBounds.h.
+    std::vector<gemm_opt::RootExtents> rootExtents;
+    {
+      gemm_opt::FunctionRoots numbered = gemm_opt::numberFunctionRoots(function);
+      rootExtents.resize(numbered.roots.size());
+      for (const auto &[value, id] : numbered.number)
+        if (auto type = llvm::dyn_cast<MemRefType>(value.getType()); type && id < rootExtents.size())
+          for (int64_t extent : type.getShape())
+            rootExtents[id].extents.push_back(ShapedType::isDynamic(extent) ? -1 : extent);
+    }
+    SmtLimits solverLimits;
+    solverLimits.timeoutMilliseconds = options.timeoutMs;
+    solverLimits.resourceLimit = options.resourceLimit;
     std::vector<NestRecord> records;
-    for (const OutlinedNest &nest : outline.nests)
+    for (const OutlinedNest &nest : outline.nests) {
       records.push_back(analyzeNest(nest, options, backend));
+      // A nest whose extents are symbols: whether every access is inside its root.
+      if (rootExtents.size() == outline.roots.size())
+        gemm_opt::analyzeDynamicBounds(records.back(), rootExtents, backend, solverLimits);
+    }
     functions.push_back(toJSON(outline, records));
   }
 

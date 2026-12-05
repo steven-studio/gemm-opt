@@ -1,4 +1,6 @@
-add_executable(gemm-opt gemm-opt.cpp)
+# GemmOpt/DynamicBounds.h is compiled with the tool: it reads a record (generalized-gemm-nest)
+# and asks the solver, and no library a backend links needs either.
+add_executable(gemm-opt gemm-opt.cpp "${PROJECT_SOURCE_DIR}/lib/GemmOpt/DynamicBounds.cpp")
 target_link_libraries(gemm-opt PRIVATE
   generalized-gemm-nest generalized-gemm-z3 gemm-opt-core gemm-opt-backend-records
   MLIRAffineDialect MLIRArithDialect MLIRControlFlowDialect MLIRFuncDialect

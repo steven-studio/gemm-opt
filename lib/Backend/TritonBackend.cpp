@@ -131,7 +131,7 @@ Refusals plan(const GemmContract &contract, const BackendOptions &options, Trito
   if (rows) {
     // The scope the shim checks is the row count's, so the contract's scope must be that
     // and nothing more.
-    if (contract.scope.size() != 1 || contract.scope[0].argument != *rows->argument ||
+    if (contract.scope.size() != 1 || contract.scope[0].isExtent || contract.scope[0].argument != *rows->argument ||
         contract.scope[0].lower != rows->scope->first || contract.scope[0].upper != rows->scope->second)
       out.push_back("the contract's scope is not the range of the row-count argument alone, and the host shim "
                     "checks that range only");

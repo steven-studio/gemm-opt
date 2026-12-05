@@ -303,13 +303,37 @@ NestRecord analyzeNest(const OutlinedNest &nest, const NestAnalysisOptions &opti
   if (!options.scope.empty()) {
     scope.allParameters = false;
     for (const Parameter &parameter : program.parameters) {
+      // An extent of a root whose type leaves it open: scoped by the function's root.
+      if (parameter.kind == Parameter::Dimension) {
+        for (const NestRoot &root : nest.roots) {
+          if (root.outlined != parameter.argument)
+            continue;
+          for (const NestScopeEntry &entry : options.scope) {
+            if (!entry.isExtent || entry.root != root.root || entry.dimension != parameter.dimension)
+              continue;
+            unsigned width = parameter.sort.width;
+            APInt low(64, entry.lower, /*isSigned=*/true), high(64, entry.upper, /*isSigned=*/true);
+            if (!low.isSignedIntN(width) || !high.isSignedIntN(width)) {
+              r.refusals.push_back("the scope of extent " + std::to_string(entry.dimension) + " of root " +
+                                   std::to_string(entry.root) + " does not fit its width");
+              return r;
+            }
+            scope.ranges.push_back({parameter.id, low.trunc(width), high.trunc(width)});
+            r.scope.push_back(entry);
+            r.assumptions.push_back("extent " + std::to_string(entry.dimension) + " of root " +
+                                    std::to_string(entry.root) + " is in [" + std::to_string(entry.lower) + ", " +
+                                    std::to_string(entry.upper) + "]: the scope of every claim");
+          }
+        }
+        continue;
+      }
       if (parameter.kind != Parameter::Scalar)
         continue;
       for (const NestScalar &scalar : nest.scalars) {
         if (scalar.outlined != parameter.argument || scalar.source != NestScalar::FunctionArgument)
           continue;
         for (const NestScopeEntry &entry : options.scope) {
-          if (entry.argument != scalar.argument)
+          if (entry.isExtent || entry.argument != scalar.argument)
             continue;
           unsigned width = parameter.sort.width;
           APInt low(64, entry.lower, /*isSigned=*/true), high(64, entry.upper, /*isSigned=*/true);
@@ -777,13 +801,22 @@ NestRecord analyzeNest(const OutlinedNest &nest, const NestAnalysisOptions &opti
           const Parameter &parameter = program.parameters[id];
           if (parameter.kind == Parameter::Dimension) {
             one.source = "extent";
+            if (int root = functionRoot(parameter.argument); root >= 0) {
+              one.root = unsigned(root);
+              one.dimension = parameter.dimension;
+              for (const NestScopeEntry &entry : r.scope)
+                if (entry.isExtent && entry.root == unsigned(root) && entry.dimension == parameter.dimension) {
+                  one.scopeLower = entry.lower;
+                  one.scopeUpper = entry.upper;
+                }
+            }
           } else {
             for (const NestScalar &scalar : nest.scalars)
               if (scalar.outlined == parameter.argument && scalar.source == NestScalar::FunctionArgument) {
                 one.source = "argument";
                 one.argument = scalar.argument;
                 for (const NestScopeEntry &entry : r.scope)
-                  if (entry.argument == scalar.argument) {
+                  if (!entry.isExtent && entry.argument == scalar.argument) {
                     one.scopeLower = entry.lower;
                     one.scopeUpper = entry.upper;
                   }
@@ -1116,7 +1149,14 @@ json::Object toJSON(const NestRecord &r, const std::vector<FunctionRoot> &roots)
   json::Array scopeEntries;
   for (const NestScopeEntry &entry : r.scope)
     scopeEntries.push_back(
-        json::Object{{"argument", (int64_t)entry.argument}, {"lower", entry.lower}, {"upper", entry.upper}});
+        entry.isExtent
+            // Additive under generalized-gemm-nest/2: a range of an extent of a root. It has no
+            // `argument`, so a reader that knows only ranges of arguments reads no entry in it.
+            ? json::Object{{"root", (int64_t)entry.root},
+                           {"dimension", (int64_t)entry.dimension},
+                           {"lower", entry.lower},
+                           {"upper", entry.upper}}
+            : json::Object{{"argument", (int64_t)entry.argument}, {"lower", entry.lower}, {"upper", entry.upper}});
   json::Array distinctGroups;
   for (const std::vector<unsigned> &group : r.distinct) {
     json::Array arguments;
@@ -1296,14 +1336,21 @@ json::Object toJSON(const NestRecord &r, const std::vector<FunctionRoot> &roots)
     }
     auto parametersJSON = [](const std::vector<NestBoundParameter> &parameters) {
       json::Array out;
-      for (const NestBoundParameter &one : parameters)
-        out.push_back(json::Object{
+      for (const NestBoundParameter &one : parameters) {
+        json::Object entry{
             {"parameter", (int64_t)one.parameter},
             {"coefficient", one.coefficient},
             {"source", one.source},
             {"argument", one.argument ? json::Value((int64_t)*one.argument) : json::Value(nullptr)},
             {"scope", one.scopeLower ? json::Value(json::Array{*one.scopeLower, *one.scopeUpper})
-                                     : json::Value(nullptr)}});
+                                     : json::Value(nullptr)}};
+        // Additive: which extent of which root, for a parameter that is one.
+        if (one.root && one.dimension) {
+          entry["root"] = (int64_t)*one.root;
+          entry["dimension"] = (int64_t)*one.dimension;
+        }
+        out.push_back(std::move(entry));
+      }
       return out;
     };
     json::Array extents;
@@ -1358,6 +1405,51 @@ json::Object toJSON(const NestRecord &r, const std::vector<FunctionRoot> &roots)
       extents.push_back(std::move(one));
     }
     gemm["parametric_extents"] = std::move(extents);
+    // Additive under generalized-gemm-nest/2 (GemmOpt/DynamicBounds.h): only for a nest whose
+    // extents are symbols. A claim of its own, beside `tiers`.
+    if (r.dynamicBounds.applies) {
+      const NestDynamicBounds &dynamic = r.dynamicBounds;
+      static const char *const viewNames[3] = {"C", "A", "B"};
+      json::Array guards, obligations;
+      for (const NestExtentGuard &guard : dynamic.guards) {
+        json::Array terms;
+        for (const NestGuardTerm &term : guard.terms)
+          terms.push_back(term.isExtent ? json::Object{{"coefficient", term.coefficient},
+                                                       {"source", "extent"},
+                                                       {"root", (int64_t)term.root},
+                                                       {"dimension", (int64_t)term.dimension}}
+                                        : json::Object{{"coefficient", term.coefficient},
+                                                       {"source", "argument"},
+                                                       {"argument", (int64_t)term.argument}});
+        guards.push_back(json::Object{{"kind", "extent_at_least"},
+                                      {"root", (int64_t)guard.root},
+                                      {"dimension", (int64_t)guard.dimension},
+                                      {"constant", guard.constant},
+                                      {"parameters", std::move(terms)},
+                                      {"text", guard.text}});
+      }
+      for (const NestBoundsObligation &one : dynamic.obligations)
+        obligations.push_back(json::Object{{"view", viewNames[one.view % 3]},
+                                           {"dimension", (int64_t)one.dimension},
+                                           {"index", one.index},
+                                           {"extent", one.extent},
+                                           {"without_guard", one.overScope},
+                                           {"proved", one.proved},
+                                           {"answer", one.answer}});
+      gemm["dynamic_bounds"] = json::Object{
+          {"in_bounds", json::Object{{"status", dynamic.status},
+                                     {"tier", dynamic.status == "PROVEN" ? "SYMBOLIC" : "PROPOSED"},
+                                     {"reason", dynamic.reason},
+                                     {"holds_for", "every value of the parameters at the index width that is at "
+                                                   "least 1 and satisfies the runtime guard, and every value of the "
+                                                   "levels within their bounds; no range of the scope is a premise"},
+                                     {"parameters_at_least", (int64_t)1},
+                                     {"queries", (int64_t)dynamic.queries},
+                                     {"solver_ms", dynamic.solverMilliseconds},
+                                     {"solver", dynamic.solver},
+                                     {"obligations", std::move(obligations)}}},
+          {"runtime_guard", std::move(guards)}};
+    }
     out["gemm"] = std::move(gemm);
   } else {
     out["gemm"] = nullptr;

@@ -52,8 +52,10 @@
 #include "GemmOpt/Backend/GemmBackend.h"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <map>
+#include <tuple>
 
 namespace mlir::gemm_opt::backend {
 namespace {
@@ -75,6 +77,291 @@ std::optional<int64_t> checkedMul(int64_t a, int64_t b) {
   return product;
 }
 
+//===----------------------------------------------------------------------===//
+// A box whose extents are symbols (GemmContract::notMappedOnlyForDynamicExtents).
+//===----------------------------------------------------------------------===//
+
+/// A parameter of the contract: an argument (false, argument, 0, 0) or an extent of a root
+/// (true, 0, root, dimension).
+using ContractSymbol = std::tuple<bool, unsigned, unsigned, unsigned>;
+
+std::string symbolText(const ContractSymbol &symbol) {
+  return std::get<0>(symbol) ? "extent " + std::to_string(std::get<3>(symbol)) + " of root " +
+                                   std::to_string(std::get<2>(symbol))
+                             : "argument " + std::to_string(std::get<1>(symbol));
+}
+
+/// constant + the sum of coefficient * symbol.
+struct SymbolForm {
+  int64_t constant = 0;
+  std::map<ContractSymbol, int64_t> terms;
+};
+
+/// The least (or the greatest) value of a form over the ranges of its symbols, in 64 bits:
+/// nothing when a symbol it reads has no range, or the arithmetic overflows.
+std::optional<int64_t> extremeOver(const SymbolForm &form,
+                                   const std::map<ContractSymbol, std::pair<int64_t, int64_t>> &ranges, bool least) {
+  std::optional<int64_t> value = form.constant;
+  for (const auto &[symbol, coefficient] : form.terms) {
+    if (coefficient == 0)
+      continue;
+    auto range = ranges.find(symbol);
+    if (range == ranges.end())
+      return std::nullopt;
+    const bool low = (coefficient > 0) == least;
+    std::optional<int64_t> term = checkedMul(coefficient, low ? range->second.first : range->second.second);
+    value = term && value ? checkedAdd(*value, *term) : std::nullopt;
+    if (!value)
+      return std::nullopt;
+  }
+  return value;
+}
+
+/// What the hand-off of a box whose extents are symbols rests on, from the contract alone:
+/// the levels are three ascending loops from 0 by 1, each to a constant or to one parameter;
+/// every parameter a level runs to is named by the scope the checkers verified the nest over;
+/// the record proves the accesses inside their roots; and they are, by the contract's own
+/// data, at every value of the parameters that is at least 1, whatever the scope: for every
+/// dimension of every view, the greatest subscript plus one, a form of the parameters that
+/// does not overflow 64 bits, is at most the extent of the root there, which is known from
+/// the root's type or from a conjunct of the runtime guard whose right-hand side does not
+/// overflow either. Evaluated exactly, in integers: a subscript is a sum of products of values
+/// that are not negative, so its greatest value is at the last value of each level, and a
+/// form of the parameters has its least value over [1, the greatest 64-bit value] at a corner.
+/// The second evaluation is this tool's own: a record whose guard was taken away is refused
+/// here whatever its claim says.
+///
+/// No range of the scope bounds the run: the lowering guards no range. What the checkers
+/// verified (the ordered fold, Theorem 13) they verified over the scope, and the hand-off
+/// says so; at other values the tiles rest on the in-bounds claim and on the lowering's own
+/// reading of the nest.
+void dynamicExtentRefusals(const GemmContract &contract, Refusals &out) {
+  if (!contract.box || contract.guard != "true" || contract.levels.size() != 3 || contract.groupAxis) {
+    out.push_back("the contract's extents are symbols, and its domain is no box of three levels without a guard");
+    return;
+  }
+  // The ranges of the scope, by parameter: what the checkers verified the nest over.
+  std::map<ContractSymbol, std::pair<int64_t, int64_t>> scopeRanges;
+  for (const ContractScopeEntry &entry : contract.scope) {
+    ContractSymbol symbol = entry.isExtent ? ContractSymbol{true, 0, entry.root, entry.dimension}
+                                           : ContractSymbol{false, entry.argument, 0, 0};
+    if (entry.lower > entry.upper) {
+      out.push_back("the range of " + symbolText(symbol) + " in the contract's scope is empty");
+      return;
+    }
+    auto [at, fresh] = scopeRanges.emplace(symbol, std::make_pair(entry.lower, entry.upper));
+    if (!fresh) {
+      at->second.first = std::max(at->second.first, entry.lower);
+      at->second.second = std::min(at->second.second, entry.upper);
+    }
+  }
+  // The values of the run: a level's upper bound that is a parameter is any value from 1.
+  std::map<ContractSymbol, std::pair<int64_t, int64_t>> ranges;
+  // Each level: where it stops.
+  struct Upper {
+    bool constant = false;
+    int64_t value = 0;
+    ContractSymbol symbol;
+  };
+  std::array<Upper, 3> upperOf;
+  std::array<bool, 3> seen{false, false, false};
+  for (unsigned l = 0; l < 3; ++l) {
+    const ContractLevel &level = contract.levels[l];
+    const int axis = level.axis == 'I' ? 0 : level.axis == 'J' ? 1 : level.axis == 'K' ? 2 : -1;
+    if (axis < 0 || seen[axis] || level.descending || level.stride != 1 || !level.lower || *level.lower != 0) {
+      out.push_back("level " + std::to_string(l) + " of the contract is no ascending loop from 0 by 1 of one of I, "
+                    "J and K");
+      return;
+    }
+    seen[axis] = true;
+    if (level.upper) {
+      if (*level.upper < 1) {
+        out.push_back("level " + std::to_string(l) + " of the contract has no value");
+        return;
+      }
+      upperOf[l].constant = true;
+      upperOf[l].value = *level.upper;
+      continue;
+    }
+    const ContractParametricExtent *extent = nullptr;
+    for (const ContractParametricExtent &one : contract.parametricExtents)
+      if (one.level == l)
+        extent = &one;
+    const ContractBoundParameter *parameter =
+        extent && extent->affine && extent->uniformOverGroups && !extent->movesWithOuterLevels &&
+                extent->lowerConstant == 0 && extent->lowerParameters.empty() && extent->upperConstant == 0 &&
+                extent->upperParameters.size() == 1 && extent->upperParameters[0].coefficient == 1
+            ? &extent->upperParameters[0]
+            : nullptr;
+    if (parameter && parameter->source == "argument" && parameter->argument)
+      upperOf[l].symbol = ContractSymbol{false, *parameter->argument, 0, 0};
+    else if (parameter && parameter->source == "extent" && parameter->root && parameter->dimension)
+      upperOf[l].symbol = ContractSymbol{true, 0, *parameter->root, *parameter->dimension};
+    else {
+      out.push_back("the upper bound of level " + std::to_string(l) + " of the contract is neither a constant nor "
+                    "one argument of the function or one extent of a root, taken once");
+      return;
+    }
+    if (!scopeRanges.count(upperOf[l].symbol)) {
+      out.push_back("level " + std::to_string(l) + " of the contract runs to " + symbolText(upperOf[l].symbol) +
+                    ", which has no range in the contract's scope: the checkers verified the nest at no value of it");
+      return;
+    }
+    ranges[upperOf[l].symbol] = {1, std::numeric_limits<int64_t>::max()};
+    // The range the level's own entry repeats is the scope's.
+    if (auto range = scopeRanges.find(upperOf[l].symbol);
+        !parameter->scope || parameter->scope->first != range->second.first ||
+        parameter->scope->second != range->second.second) {
+      out.push_back("level " + std::to_string(l) + " of the contract gives " + symbolText(upperOf[l].symbol) +
+                    " another range than the contract's scope does");
+      return;
+    }
+  }
+  // The record's own claim.
+  if (!contract.dynamicBounds || contract.dynamicBounds->inBoundsStatus != "PROVEN" ||
+      contract.dynamicBounds->inBoundsTier != "SYMBOLIC") {
+    out.push_back("the contract's extents are symbols, and the record does not prove that every access of the nest "
+                  "is inside its root (gemm.dynamic_bounds.in_bounds)");
+    return;
+  }
+  // The same, from the contract's own data.
+  const std::pair<const char *, const ContractView *> views[3] = {
+      {"C", &contract.c}, {"A", &contract.a}, {"B", &contract.b}};
+  for (const auto &[name, view] : views) {
+    if (!view->proved || !view->affine) {
+      out.push_back(std::string("the view of ") + name + " has no proved affine closed form, and a box whose extents "
+                    "are symbols is lowered by closed forms only");
+      continue;
+    }
+    const std::vector<int64_t> *fixed = nullptr;
+    for (const auto &[id, extents] : contract.rootExtents)
+      if (id == view->root.id)
+        fixed = &extents;
+    for (size_t d = 0; d < view->dimensions.size(); ++d) {
+      const ContractViewDimension &dimension = view->dimensions[d];
+      const std::string where = "dimension " + std::to_string(d) + " of the view of " + name;
+      bool readable = dimension.affine && dimension.parameters == 0 && dimension.constant >= 0;
+      // The greatest subscript plus one, as a form of the parameters.
+      SymbolForm needed;
+      std::optional<int64_t> constant = checkedAdd(dimension.constant, 1);
+      for (const auto &[level, coefficient] : dimension.levels) {
+        readable = readable && level < 3 && coefficient >= 0;
+        if (!readable)
+          break;
+        if (upperOf[level].constant) {
+          std::optional<int64_t> last = checkedMul(coefficient, upperOf[level].value - 1);
+          constant = constant && last ? checkedAdd(*constant, *last) : std::nullopt;
+        } else {
+          constant = constant ? checkedAdd(*constant, -coefficient) : std::nullopt;
+          std::optional<int64_t> sum = checkedAdd(needed.terms[upperOf[level].symbol], coefficient);
+          if (!sum)
+            constant = std::nullopt;
+          else
+            needed.terms[upperOf[level].symbol] = *sum;
+        }
+      }
+      if (!readable || !constant) {
+        out.push_back(where + " is no affine form of the levels with no negative coefficient or constant: whether "
+                      "it stays inside its root is not evaluated here");
+        continue;
+      }
+      needed.constant = *constant;
+      std::optional<int64_t> most = extremeOver(needed, ranges, /*least=*/false);
+      bool inside = false;
+      // The extent the root's type fixes.
+      if (most && fixed && d < fixed->size() && (*fixed)[d] >= 0)
+        inside = *most <= (*fixed)[d];
+      // A conjunct of the runtime guard on this extent: guard - needed is never negative.
+      for (size_t g = 0; !inside && most && g < contract.dynamicBounds->guards.size(); ++g) {
+        const ContractExtentGuard &guard = contract.dynamicBounds->guards[g];
+        if (int(guard.root) != view->root.id || guard.dimension != d)
+          continue;
+        SymbolForm slack, right;
+        right.constant = guard.constant;
+        std::optional<int64_t> difference = checkedAdd(guard.constant, -needed.constant);
+        bool evaluated = difference.has_value() && needed.constant != std::numeric_limits<int64_t>::min();
+        for (const ContractGuardTerm &term : guard.terms) {
+          ContractSymbol symbol = term.isExtent ? ContractSymbol{true, 0, term.root, term.dimension}
+                                                : ContractSymbol{false, term.argument, 0, 0};
+          std::optional<int64_t> sum = checkedAdd(slack.terms[symbol], term.coefficient);
+          evaluated = evaluated && sum.has_value();
+          if (sum)
+            slack.terms[symbol] = *sum;
+          std::optional<int64_t> rightSum = checkedAdd(right.terms[symbol], term.coefficient);
+          evaluated = evaluated && rightSum.has_value() && term.coefficient >= 0;
+          if (rightSum)
+            right.terms[symbol] = *rightSum;
+        }
+        // The guard's right-hand side is in 64 bits at every value: it compares what it says.
+        evaluated = evaluated && guard.constant >= 0 && extremeOver(right, ranges, /*least=*/false).has_value();
+        for (const auto &[symbol, coefficient] : needed.terms) {
+          std::optional<int64_t> sum = checkedAdd(slack.terms[symbol], -coefficient);
+          evaluated = evaluated && sum.has_value();
+          if (sum)
+            slack.terms[symbol] = *sum;
+        }
+        if (!evaluated)
+          continue;
+        slack.constant = *difference;
+        std::optional<int64_t> least = extremeOver(slack, ranges, /*least=*/true);
+        inside = least && *least >= 0;
+      }
+      if (!inside)
+        out.push_back(where + " is not kept inside root " + std::to_string(view->root.id) +
+                      " by the contract's runtime guard: " +
+                      (most ? std::string("neither the root's type nor a conjunct of the guard says the extent is "
+                                          "as much as its greatest subscript plus one at every value of the run")
+                            : std::string("its greatest subscript plus one overflows 64 bits at some value of the "
+                                          "run")));
+    }
+  }
+}
+
+/// The hand-off's lines of a box whose extents are symbols.
+std::string dynamicLines(const GemmContract &contract) {
+  std::string out = "extents:";
+  const char *names[3] = {"M", "N", "K"};
+  const char axes[3] = {'I', 'J', 'K'};
+  std::string atLeast;
+  for (unsigned a = 0; a < 3; ++a) {
+    out += std::string(a ? ", " : " ") + names[a] + " ";
+    std::optional<unsigned> level = contract.levelOf(axes[a]);
+    if (level && contract.levels[*level].upper) {
+      out += std::to_string(*contract.levels[*level].upper);
+      continue;
+    }
+    const ContractBoundParameter *parameter = nullptr;
+    for (const ContractParametricExtent &extent : contract.parametricExtents)
+      if (level && extent.level == *level && extent.upperParameters.size() == 1)
+        parameter = &extent.upperParameters[0];
+    if (!parameter) {
+      out += "?";
+      continue;
+    }
+    const std::string name =
+        parameter->source == "extent" && parameter->root && parameter->dimension
+            ? "extent " + std::to_string(*parameter->dimension) + " of root " + std::to_string(*parameter->root)
+            : "argument " + std::to_string(parameter->argument.value_or(0));
+    out += name;
+    atLeast += "runtime guard: " + name + " >= 1\n";
+  }
+  out += "\ndynamic: the extents are values of the run; the lowering compares each level's upper bound with the "
+         "nest's own, and runs the tiles where the runtime guard holds, at every value of the extents, the nest as "
+         "written elsewhere\n";
+  for (const ContractScopeEntry &entry : contract.scope)
+    out += std::string("verified scope: ") +
+           (entry.isExtent ? "extent " + std::to_string(entry.dimension) + " of root " + std::to_string(entry.root)
+                           : "argument " + std::to_string(entry.argument)) +
+           " in [" + std::to_string(entry.lower) + ", " + std::to_string(entry.upper) + "]\n";
+  out += "beyond the verified scope: the checkers' claims (the ordered fold, Theorem 13) are of the scope alone; at "
+         "other values the tiles rest on gemm.dynamic_bounds.in_bounds, proved at every value, and on the "
+         "lowering's own reading of the nest as one multiply-accumulate\n";
+  out += atLeast;
+  if (contract.dynamicBounds)
+    for (const ContractExtentGuard &guard : contract.dynamicBounds->guards)
+      out += "runtime guard: " + printExtentGuard(guard) + "\n";
+  return out;
+}
 
 /// Whether a level of the contract is of the batch axis P.
 bool hasBatchLevel(const GemmContract &contract) {
@@ -262,8 +549,10 @@ public:
     const bool splitAxes = contract.notMappedOnlyForSplitAxes;
     const bool splitStepped = splitAxes && contract.splitAxesStepped;
     const bool shared = contract.notMappedOnlyForSharedCells;
+    // A box whose extents are symbols: its scope is what the checkers verified, and bounds no run.
+    const bool dynamic = contract.notMappedOnlyForDynamicExtents;
     if (contract.status == "VERIFIED_NOT_MAPPED" && !tables && !batched && !splitAxes && !stepped && !unit &&
-        !shared) {
+        !shared && !dynamic) {
       // The record's first refusal, as the gate prints it; of a record that is batched or has a
       // coordinate without a level and says more, the first refusal that is neither.
       std::string first = !contract.refusalBeyondBatchAndUnit.empty()
@@ -276,7 +565,7 @@ public:
     } else if (contract.status == "VERIFIED" && !contract.refusals.empty()) {
       out.push_back("the record has refusals: " + contract.refusals.front());
     }
-    if (!contract.scope.empty())
+    if (!contract.scope.empty() && !dynamic)
       out.push_back("the contract's claims hold for a range of arguments only, and this lowering is for every value");
     if (contract.distinctIsPremise && !contract.distinct.empty())
       out.push_back("the contract assumes arguments pairwise distinct, and this lowering checks no such premise");
@@ -470,6 +759,8 @@ public:
       else if (outputsApartWithinOutermost(contract, uint64_t(1) << 20) == std::optional<bool>(false))
         out.push_back("two outputs of one iteration of level 0 of the contract share a cell of C: with that level's "
                       "loop kept as a batch loop, the GEMM of one of its iterations would write a cell twice");
+    } else if (dynamic) {
+      dynamicExtentRefusals(contract, out);
     } else {
       if (!contract.box)
         out.push_back("the contract's domain is no box");
@@ -507,8 +798,10 @@ public:
     if (!out.empty())
       return out;
     artifact = "handoff: " + contract.where() + ", binding sha256 " + contract.bindingSha256 + "\n" +
-               (contract.notMappedOnlyForSplitAxes || contract.notMappedOnlyForStrides ? std::string()
-                                                                                       : extentsLine(contract)) +
+               (contract.notMappedOnlyForDynamicExtents
+                    ? dynamicLines(contract)
+                    : contract.notMappedOnlyForSplitAxes || contract.notMappedOnlyForStrides ? std::string()
+                                                                                             : extentsLine(contract)) +
                (contract.notMappedOnlyForStrides
                     ? "steps: a level has a stride above 1; the lowering reads each loop's step from the nest and "
                       "compares it with the level's stride\n"

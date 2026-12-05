@@ -37,7 +37,27 @@ Refusals commonRuntimeRefusals(const GemmContract &contract, const RuntimeBindin
         return given.value;
     return std::nullopt;
   };
+  auto extent = [&](unsigned root, unsigned dimension) -> std::optional<int64_t> {
+    for (const RuntimeBindings::Extent &given : bindings.extents)
+      if (given.root == root && given.dimension == dimension)
+        return given.value;
+    // An extent the root's type fixes needs no binding.
+    for (const auto &[id, extents] : contract.rootExtents)
+      if (id == int(root) && dimension < extents.size() && extents[dimension] >= 0)
+        return extents[dimension];
+    return std::nullopt;
+  };
   for (const ContractScopeEntry &entry : contract.scope) {
+    if (entry.isExtent) {
+      const std::string name = "extent " + std::to_string(entry.dimension) + " of root " + std::to_string(entry.root);
+      std::optional<int64_t> value = extent(entry.root, entry.dimension);
+      if (!value)
+        out.push_back(name + " has a range in the contract's scope and no value in this run");
+      else if (*value < entry.lower || *value > entry.upper)
+        out.push_back(name + " is " + std::to_string(*value) + ", outside the contract's scope [" +
+                      std::to_string(entry.lower) + ", " + std::to_string(entry.upper) + "]");
+      continue;
+    }
     std::optional<int64_t> value = argument(entry.argument);
     if (!value) {
       out.push_back("argument " + std::to_string(entry.argument) +
@@ -49,6 +69,30 @@ Refusals commonRuntimeRefusals(const GemmContract &contract, const RuntimeBindin
                     ", outside the contract's scope [" + std::to_string(entry.lower) + ", " +
                     std::to_string(entry.upper) + "]");
   }
+
+  // The run-time guard of a nest whose extents are symbols: each conjunct, with the run's
+  // values, in 64 bits; a sum that overflows is a guard that does not hold.
+  if (contract.dynamicBounds)
+    for (const ContractExtentGuard &guard : contract.dynamicBounds->guards) {
+      const std::string name = "extent " + std::to_string(guard.dimension) + " of root " + std::to_string(guard.root);
+      std::optional<int64_t> have = extent(guard.root, guard.dimension);
+      int64_t need = guard.constant;
+      bool known = have.has_value(), overflow = false;
+      for (const ContractGuardTerm &term : guard.terms) {
+        std::optional<int64_t> value = term.isExtent ? extent(term.root, term.dimension) : argument(term.argument);
+        known = known && value.has_value();
+        int64_t product = 0;
+        if (value)
+          overflow = overflow || __builtin_mul_overflow(term.coefficient, *value, &product) ||
+                     __builtin_add_overflow(need, product, &need);
+      }
+      if (!known)
+        out.push_back("the contract's runtime guard on " + name + " reads a value this run does not give");
+      else if (overflow || *have < 0 || need < 0 || *have < need)
+        out.push_back("the contract's runtime guard does not hold: " + name + " is " + std::to_string(*have) +
+                      (overflow ? ", and what the nest's accesses need overflows 64 bits"
+                                : ", and the nest's accesses need " + std::to_string(need)));
+    }
 
   if (contract.distinctIsPremise)
     for (const std::vector<unsigned> &group : contract.distinct) {
@@ -121,6 +165,22 @@ void printView(std::ostringstream &os, const char *name, const ContractView &vie
 
 } // namespace
 
+std::string printExtentGuard(const ContractExtentGuard &guard) {
+  std::string need;
+  for (const ContractGuardTerm &term : guard.terms) {
+    need += need.empty() ? "" : " + ";
+    if (term.coefficient != 1)
+      need += std::to_string(term.coefficient) + " * ";
+    need += term.isExtent ? "extent " + std::to_string(term.dimension) + " of root " + std::to_string(term.root)
+                          : "argument " + std::to_string(term.argument);
+  }
+  if (guard.constant != 0 || need.empty())
+    need += need.empty() ? std::to_string(guard.constant)
+                         : (guard.constant < 0 ? " - " : " + ") +
+                               std::to_string(guard.constant < 0 ? -guard.constant : guard.constant);
+  return "extent " + std::to_string(guard.dimension) + " of root " + std::to_string(guard.root) + " >= " + need;
+}
+
 std::string printContract(const GemmContract &contract) {
   std::ostringstream os;
   os << "contract: " << contract.where() << " (" << contract.loop << ")\n";
@@ -144,6 +204,8 @@ std::string printContract(const GemmContract &contract) {
     os << "the outputs of two batch iterations may share a cell of C\n";
   if (contract.notMappedOnlyForSharedCells)
     os << "not mapped only because two outputs may share a cell of C\n";
+  if (contract.notMappedOnlyForDynamicExtents)
+    os << "not mapped only because the extents are symbols: levels that run to a value of the run\n";
   if (contract.notMappedOnlyForUnitAxes) {
     os << "not mapped for a coordinate of one value and no level only:";
     for (unsigned a = 0; a < 3; ++a)
@@ -182,6 +244,8 @@ std::string printContract(const GemmContract &contract) {
       os << "; upper reads " << parameter.source;
       if (parameter.argument)
         os << " " << *parameter.argument;
+      if (parameter.root && parameter.dimension)
+        os << " " << *parameter.dimension << " of root " << *parameter.root;
       os << " * " << parameter.coefficient;
       if (parameter.scope)
         os << " in [" << parameter.scope->first << ", " << parameter.scope->second << "]";
@@ -198,8 +262,20 @@ std::string printContract(const GemmContract &contract) {
      << "; other writes " << contract.update.otherWrites << "\n";
   os << "reassociation: " << (contract.reassociation.permitted ? "permitted" : "not permitted") << " (basis: "
      << contract.reassociation.basis << ")\n";
-  for (const ContractScopeEntry &entry : contract.scope)
-    os << "premise: argument " << entry.argument << " in [" << entry.lower << ", " << entry.upper << "]\n";
+  for (const ContractScopeEntry &entry : contract.scope) {
+    if (entry.isExtent)
+      os << "premise: extent " << entry.dimension << " of root " << entry.root;
+    else
+      os << "premise: argument " << entry.argument;
+    os << " in [" << entry.lower << ", " << entry.upper << "]\n";
+  }
+  if (contract.dynamicBounds) {
+    os << "in bounds: " << contract.dynamicBounds->inBoundsStatus << " at " << contract.dynamicBounds->inBoundsTier
+       << ", at every value of the extents that is at least 1, under " << contract.dynamicBounds->guards.size()
+       << " guard(s); no range of the scope is a premise of it\n";
+    for (const ContractExtentGuard &guard : contract.dynamicBounds->guards)
+      os << "runtime guard: " << printExtentGuard(guard) << "\n";
+  }
   for (const std::vector<unsigned> &group : contract.distinct) {
     os << (contract.distinctIsPremise ? "premise" : "search only") << ": arguments";
     for (unsigned number : group)

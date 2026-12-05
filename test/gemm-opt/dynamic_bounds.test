@@ -1,0 +1,172 @@
+# A GEMM whose loops run to values of the run (Inputs/dynamic_bounds.mlir): for i = 0 to %M,
+# with %M an argument of the function, over roots whose types may leave their extents open
+# (memref<?x?xf32>). Two claims, of two scopes:
+#
+#   the checkers' (the ordered fold, the coordinates, Theorem 13) are over the scope the
+#   command line gives: a range of each argument and, with dim(ROOT.DIMENSION), of each open
+#   extent. The record is VERIFIED_NOT_MAPPED only because its levels have no constant extent;
+#
+#   gemm.dynamic_bounds.in_bounds (GemmOpt/DynamicBounds.h) is of every value: the solver
+#   proves, with no range of the scope as a premise, that for every M, N and K of the index
+#   width that is at least 1 and satisfies the runtime guard (extent >= M, ...), every access
+#   is inside its root.
+#
+# The first layer of the refusal-only gate (the systolic target) takes the contract only when
+# its own evaluation of the contract's data says the same at every value, and its hand-off
+# guards no range: the tiles run at every size. It says which values the checkers verified.
+#
+# Every line below is what the tool printed when the test was written.
+DEFINE: %{opts} = --index-bit-width=64 "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=1 --timeout-ms=30000 --max-points=1024
+
+# 1. Open extents: nothing says that M rows are there, so the claim needs a guard, one
+# conjunct per subscript. The checkers' scope is [1, 2] for every value.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots %{opts} "--scope=3:1:2,4:1:2,5:1:2,dim(0.0):1:2,dim(0.1):1:2,dim(1.0):1:2,dim(1.1):1:2,dim(2.0):1:2,dim(2.1):1:2" -o %t.open.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --target=abstract --records=%t.open.json | FileCheck %s --check-prefix=OPEN
+OPEN:      nest 0 of open_roots: target abstract: accepted
+OPEN:      status: VERIFIED_NOT_MAPPED; ordered fold verified; computation verified at the symbolic tier; holds for runs that complete
+OPEN-NEXT: not mapped: no constant extent: the upper bound of level 0 (axis I) is (param:bv64 0); it reads parameter 0 (argument 3 of the function)
+OPEN-NEXT: not mapped: no constant extent: the upper bound of level 1 (axis J) is (param:bv64 1); it reads parameter 1 (argument 4 of the function)
+OPEN-NEXT: not mapped: no constant extent: the upper bound of level 2 (axis K) is (param:bv64 2); it reads parameter 2 (argument 5 of the function)
+OPEN-NEXT: not mapped only because the extents are symbols: levels that run to a value of the run
+OPEN:      domain: box, guard true
+OPEN-NEXT: extents: not constant
+OPEN-NEXT: parametric extent: M on role I (level 0), affine, uniform over groups; upper reads argument 3 * 1 in [1, 2]
+OPEN-NEXT: parametric extent: N on role J (level 1), affine, uniform over groups; upper reads argument 4 * 1 in [1, 2]
+OPEN-NEXT: parametric extent: K on role K (level 2), affine, uniform over groups; upper reads argument 5 * 1 in [1, 2]
+OPEN-NEXT: view C: root 2 (argument 2, memref<?x?xf32>), affine, proved: [level0, level1]
+OPEN-NEXT: view A: root 0 (argument 0, memref<?x?xf32>), affine, proved: [level0, level2]
+OPEN-NEXT: view B: root 1 (argument 1, memref<?x?xf32>), affine, proved: [level2, level1]
+OPEN:      premise: argument 3 in [1, 2]
+OPEN-NEXT: premise: argument 4 in [1, 2]
+OPEN-NEXT: premise: argument 5 in [1, 2]
+OPEN-NEXT: premise: extent 0 of root 0 in [1, 2]
+OPEN-NEXT: premise: extent 1 of root 0 in [1, 2]
+OPEN-NEXT: premise: extent 0 of root 1 in [1, 2]
+OPEN-NEXT: premise: extent 1 of root 1 in [1, 2]
+OPEN-NEXT: premise: extent 0 of root 2 in [1, 2]
+OPEN-NEXT: premise: extent 1 of root 2 in [1, 2]
+OPEN-NEXT: in bounds: PROVEN at SYMBOLIC, at every value of the extents that is at least 1, under 6 guard(s); no range of the scope is a premise of it
+OPEN-NEXT: runtime guard: extent 0 of root 2 >= argument 3
+OPEN-NEXT: runtime guard: extent 1 of root 2 >= argument 4
+OPEN-NEXT: runtime guard: extent 0 of root 0 >= argument 3
+OPEN-NEXT: runtime guard: extent 1 of root 0 >= argument 5
+OPEN-NEXT: runtime guard: extent 0 of root 1 >= argument 5
+OPEN-NEXT: runtime guard: extent 1 of root 1 >= argument 4
+# The claims of the checkers behind it, in the record itself: the coordinates exact and
+# Theorem 13 at the symbolic tier, over the scope; the claim of this tool beside them.
+RUN: FileCheck %s --check-prefix=OPEN-RECORD < %t.open.json
+OPEN-RECORD: "dynamic_bounds":{"in_bounds":{"holds_for":"every value of the parameters at the index width that is at least 1 and satisfies the runtime guard, and every value of the levels within their bounds; no range of the scope is a premise"
+OPEN-RECORD: "without_guard":false
+OPEN-RECORD: "parameters_at_least":1
+OPEN-RECORD: "reason":"every subscript is below its extent at every value of the parameters that is at least 1, under the runtime guard"
+OPEN-RECORD: "status":"PROVEN","tier":"SYMBOLIC"},"runtime_guard":[{"constant":0,"dimension":0,"kind":"extent_at_least","parameters":[{"argument":3,"coefficient":1,"source":"argument"}],"root":2,
+OPEN-RECORD: "coordinate":{"finite":"POINT","symbolic":"SYMBOLIC_EXACT"}
+OPEN-RECORD: "theorem13":{"holds_for":"runs that complete","logical_tier":"SYMBOLIC","reason":"G4a and Theorem 12 over the scope","status":"VERIFIED","tier":"SYMBOLIC"}
+OPEN-RECORD: "scope":[{"argument":3,"lower":1,"upper":2},{"argument":4,"lower":1,"upper":2},{"argument":5,"lower":1,"upper":2},{"dimension":0,"lower":1,"root":0,"upper":2},
+# The first layer accepts it. The hand-off guards no range of a size: each extent of the run
+# at least 1, and the six conjuncts. The scope is named as what the checkers verified.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --target=systolic --records=%t.open.json | FileCheck %s --check-prefix=OPEN-HANDOFF
+OPEN-HANDOFF:      nest 0 of open_roots: target systolic: accepted
+OPEN-HANDOFF:      extents: M argument 3, N argument 4, K argument 5
+OPEN-HANDOFF-NEXT: dynamic: the extents are values of the run; the lowering compares each level's upper bound with the nest's own, and runs the tiles where the runtime guard holds, at every value of the extents, the nest as written elsewhere
+OPEN-HANDOFF-NEXT: verified scope: argument 3 in [1, 2]
+OPEN-HANDOFF:      verified scope: extent 1 of root 2 in [1, 2]
+OPEN-HANDOFF-NEXT: beyond the verified scope: the checkers' claims (the ordered fold, Theorem 13) are of the scope alone; at other values the tiles rest on gemm.dynamic_bounds.in_bounds, proved at every value, and on the lowering's own reading of the nest as one multiply-accumulate
+OPEN-HANDOFF-NEXT: runtime guard: argument 3 >= 1
+OPEN-HANDOFF-NEXT: runtime guard: argument 4 >= 1
+OPEN-HANDOFF-NEXT: runtime guard: argument 5 >= 1
+OPEN-HANDOFF-NEXT: runtime guard: extent 0 of root 2 >= argument 3
+OPEN-HANDOFF-NEXT: runtime guard: extent 1 of root 2 >= argument 4
+OPEN-HANDOFF-NEXT: runtime guard: extent 0 of root 0 >= argument 3
+OPEN-HANDOFF-NEXT: runtime guard: extent 1 of root 0 >= argument 5
+OPEN-HANDOFF-NEXT: runtime guard: extent 0 of root 1 >= argument 5
+OPEN-HANDOFF-NEXT: runtime guard: extent 1 of root 1 >= argument 4
+OPEN-HANDOFF-NEXT: operands: the record's closed forms of the views
+OPEN-HANDOFF:      // 1 accepted, 0 refused
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --target=systolic --records=%t.open.json | FileCheck %s --check-prefix=NORANGE
+NORANGE-NOT: runtime guard: {{.*}} in [
+# The claim is of the index width: at 32 bits as well.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --index-bit-width=32 "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=1 --timeout-ms=30000 --max-points=1024 "--scope=3:1:2,4:1:2,5:1:2,dim(0.0):1:2,dim(0.1):1:2,dim(1.0):1:2,dim(1.1):1:2,dim(2.0):1:2,dim(2.1):1:2" -o %t.open32.json
+RUN: FileCheck %s --check-prefix=OPEN32 < %t.open32.json
+OPEN32: "status":"PROVEN","tier":"SYMBOLIC"},"runtime_guard":[{"constant":0,"dimension":0,"kind":"extent_at_least"
+
+# 2. The same record with one conjunct of the guard taken away: nothing in it says any more
+# that A has K columns. The edit is made (the files differ), the record's own claim still
+# reads PROVEN, and the first layer refuses by its own evaluation of the contract; nothing
+# is handed off.
+RUN: sed 's/{"constant":0,"dimension":1,"kind":"extent_at_least","parameters":\[{"argument":5,"coefficient":1,"source":"argument"}\],"root":0,"text":"extent 1 of root 0 >= argument 5"},//' %t.open.json > %t.noguard.json
+RUN: not diff -q %t.open.json %t.noguard.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --target=systolic --records=%t.noguard.json | FileCheck %s --check-prefix=NOGUARD
+NOGUARD:     nest 0 of open_roots: target systolic: refused: dimension 1 of the view of A is not kept inside root 0 by the contract's runtime guard: neither the root's type nor a conjunct of the guard says the extent is as much as its greatest subscript plus one at every value of the run
+NOGUARD-NOT: handoff:
+NOGUARD-NOT: command:
+NOGUARD:     // 0 accepted, 1 refused
+RUN: not %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --target=systolic --records=%t.noguard.json --artifact-only 2>&1 | FileCheck %s --check-prefix=NOGUARD-ARTIFACT
+NOGUARD-ARTIFACT-NOT: systolic-opt
+# The record's claim taken away instead, its guard left: refused as well.
+RUN: sed 's/"status":"PROVEN","tier":"SYMBOLIC"},"runtime_guard"/"status":"UNKNOWN","tier":"PROPOSED"},"runtime_guard"/' %t.open.json > %t.noclaim.json
+RUN: not diff -q %t.open.json %t.noclaim.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --target=systolic --records=%t.noclaim.json | FileCheck %s --check-prefix=NOCLAIM
+NOCLAIM: nest 0 of open_roots: target systolic: refused: the contract's extents are symbols, and the record does not prove that every access of the nest is inside its root (gemm.dynamic_bounds.in_bounds)
+NOCLAIM: // 0 accepted, 1 refused
+# A conjunct whose right-hand side may overflow at some value of the run (2 * K) is no
+# conjunct the first layer counts: refused.
+RUN: sed 's/"parameters":\[{"argument":5,"coefficient":1,"source":"argument"}\],"root":0,"text":"extent 1 of root 0 >= argument 5"/"parameters":[{"argument":5,"coefficient":2,"source":"argument"}],"root":0,"text":"extent 1 of root 0 >= 2 * argument 5"/' %t.open.json > %t.twice.json
+RUN: not diff -q %t.open.json %t.twice.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --target=systolic --records=%t.twice.json | FileCheck %s --check-prefix=TWICE
+TWICE: nest 0 of open_roots: target systolic: refused: dimension 1 of the view of A is not kept inside root 0 by the contract's runtime guard
+# The scope the checkers verified, edited where the record names it and not where level 0
+# repeats it: the record no longer agrees with itself on what was verified. Refused.
+RUN: sed 's/{"argument":3,"lower":1,"upper":2}/{"argument":3,"lower":1,"upper":9}/' %t.open.json > %t.wide.json
+RUN: not diff -q %t.open.json %t.wide.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --target=systolic --records=%t.wide.json | FileCheck %s --check-prefix=WIDE
+WIDE: nest 0 of open_roots: target systolic: refused: level 0 of the contract gives argument 3 another range than the contract's scope does
+WIDE: // 0 accepted, 1 refused
+
+# 3. A scope is still what the checkers need. With no range for the open extents the scope
+# has more points than the checkers run, they make no claim, and there is no contract: the
+# in-bounds claim is of every value, the ordered fold is not.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots %{opts} --scope=3:1:2,4:1:2,5:1:2 -o %t.noscope.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --target=systolic --records=%t.noscope.json | FileCheck %s --check-prefix=NOSCOPE
+NOSCOPE:     nest 0 of open_roots: no contract: the record's status is NOT_VERIFIED: the ordered fold is not verified: Theorem 13 is UNKNOWN (not checked)
+NOSCOPE-NOT: handoff:
+NOSCOPE:     // 0 accepted, 1 refused
+RUN: FileCheck %s --check-prefix=NOSCOPE-RECORD < %t.noscope.json
+NOSCOPE-RECORD:     "gate":"UNKNOWN","gate_reason":"the scope has more points than the limit"
+NOSCOPE-RECORD-NOT: "dynamic_bounds"
+
+# 4. Roots whose types fix every extent at 4. M, N and K are any value at run time, so the
+# guard compares the fixed extents with them whatever the checkers' scope was ([1, 4] here,
+# which the types alone would hold). With the conjunct for the rows of C taken away the
+# first layer refuses: the type says 4, and M may be anything.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=fixed_roots %{opts} --scope=3:1:4,4:1:4,5:1:4 -o %t.fixed.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=fixed_roots --target=systolic --records=%t.fixed.json | FileCheck %s --check-prefix=FIXED
+FIXED:      nest 0 of fixed_roots: target systolic: accepted
+FIXED:      extents: M argument 3, N argument 4, K argument 5
+FIXED:      verified scope: argument 5 in [1, 4]
+FIXED:      runtime guard: argument 5 >= 1
+FIXED-NEXT: runtime guard: extent 0 of root 2 >= argument 3
+FIXED-NEXT: runtime guard: extent 1 of root 2 >= argument 4
+FIXED-NEXT: runtime guard: extent 0 of root 0 >= argument 3
+FIXED-NEXT: runtime guard: extent 1 of root 0 >= argument 5
+FIXED-NEXT: runtime guard: extent 0 of root 1 >= argument 5
+FIXED-NEXT: runtime guard: extent 1 of root 1 >= argument 4
+FIXED-NEXT: operands: the record's closed forms of the views
+RUN: sed 's/{"constant":0,"dimension":0,"kind":"extent_at_least","parameters":\[{"argument":3,"coefficient":1,"source":"argument"}\],"root":2,"text":"extent 0 of root 2 >= argument 3"},//' %t.fixed.json > %t.fixed-noguard.json
+RUN: not diff -q %t.fixed.json %t.fixed-noguard.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=fixed_roots --target=systolic --records=%t.fixed-noguard.json | FileCheck %s --check-prefix=FIXED-NOGUARD
+FIXED-NOGUARD: nest 0 of fixed_roots: target systolic: refused: dimension 0 of the view of C is not kept inside root 2 by the contract's runtime guard: neither the root's type nor a conjunct of the guard says the extent is as much as its greatest subscript plus one at every value of the run
+
+# 5. affine.for with the extents as symbols: the same guard, the same hand-off.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=affine_symbols %{opts} "--scope=3:1:2,4:1:2,5:1:2,dim(0.0):2:2,dim(0.1):2:2,dim(1.0):2:2,dim(1.1):2:2,dim(2.0):2:2,dim(2.1):2:2" -o %t.affine.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=affine_symbols --target=systolic --records=%t.affine.json | FileCheck %s --check-prefix=AFFINE
+AFFINE:      nest 0 of affine_symbols: target systolic: accepted
+AFFINE:      extents: M argument 3, N argument 4, K argument 5
+AFFINE:      verified scope: extent 1 of root 2 in [2, 2]
+AFFINE:      runtime guard: argument 3 >= 1
+AFFINE:      runtime guard: extent 1 of root 1 >= argument 4
+AFFINE-NEXT: operands: the record's closed forms of the views
+
+# A malformed scope is an error of the command line.
+RUN: not %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots %{opts} "--scope=dim(0):1:2" 2>&1 | FileCheck %s --check-prefix=MALFORMED
+MALFORMED: gemm-opt: malformed --scope

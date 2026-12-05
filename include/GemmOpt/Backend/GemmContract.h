@@ -80,6 +80,7 @@ struct ContractBoundParameter {
   int64_t coefficient = 0;
   std::string source; // "argument", "extent" or "value".
   std::optional<unsigned> argument;
+  std::optional<unsigned> root, dimension;          // For "extent": which extent of which root.
   std::optional<std::pair<int64_t, int64_t>> scope; // Inclusive, when the record has one.
 };
 
@@ -118,10 +119,40 @@ struct ContractReassociation {
   bool integerReorderProven = false, floatReorderProven = false;
 };
 
-/// A premise: the claims hold for lower <= argument <= upper only.
+/// A premise: the claims hold for lower <= argument <= upper only. With `isExtent`, the
+/// range is of an extent of a root of the function whose type leaves it open
+/// (memref<?x?xf32>): lower <= extent `dimension` of `root` <= upper, and `argument` is unset.
 struct ContractScopeEntry {
   unsigned argument = 0;
   int64_t lower = 0, upper = 0;
+  bool isExtent = false;
+  unsigned root = 0, dimension = 0;
+};
+
+/// A parameter of the nest with a coefficient: a scalar argument of the function, or an
+/// extent of one of its roots.
+struct ContractGuardTerm {
+  int64_t coefficient = 0;
+  bool isExtent = false;
+  unsigned argument = 0;
+  unsigned root = 0, dimension = 0;
+};
+
+/// One conjunct of the run-time guard: extent `dimension` of `root` >= constant + the sum of
+/// the terms, compared as unsigned values of the index width. A premise, like the scope.
+struct ContractExtentGuard {
+  unsigned root = 0, dimension = 0;
+  int64_t constant = 0;
+  std::vector<ContractGuardTerm> terms;
+};
+
+/// The record's `gemm.dynamic_bounds` (GemmOpt/DynamicBounds.h): of a nest whose extents are
+/// symbols, whether every access stays inside its root for every value of the parameters in
+/// the scope that satisfies the guards. Data only: a backend checks what it rests on.
+struct ContractDynamicBounds {
+  std::string inBoundsStatus; // "PROVEN", or anything else.
+  std::string inBoundsTier;   // "SYMBOLIC" of a proof.
+  std::vector<ContractExtentGuard> guards;
 };
 
 struct ContractSeparation {
@@ -191,6 +222,12 @@ struct GemmContract {
   /// one GEMM over the two other coordinates per iteration, in the nest's order, when C's view
   /// is one to one within each of its iterations.
   bool notMappedOnlyForSharedCells = false;
+  /// The status is VERIFIED_NOT_MAPPED and every refusal says only that the upper bound of a
+  /// level is no constant ("no constant extent: the upper bound of level"); one level each for
+  /// I, J and K and none for P. A box whose extents are symbols: loops that run to a value of
+  /// the run. The fold, the coordinates and the views are verified as for a box, over the
+  /// scope. What a backend needs besides is in `dynamicBounds`.
+  bool notMappedOnlyForDynamicExtents = false;
   /// With notMappedOnlyForBatch, or notMappedOnlyForUnitAxes and a batch level: a further
   /// refusal says that two logical outputs may share a cell of C. The record does not prove
   /// that the outputs of two batch iterations are two cells (C[i + k][j] at several k). A
@@ -213,6 +250,12 @@ struct GemmContract {
   std::optional<std::array<uint64_t, 3>> extents; // M, N, K: set when the box is constant.
   std::optional<ContractGroupAxis> groupAxis;
   std::vector<ContractParametricExtent> parametricExtents;
+  /// Set when the record has `gemm.dynamic_bounds`.
+  std::optional<ContractDynamicBounds> dynamicBounds;
+  /// The extents of the roots of C, A and B (by the views' root ids) that their types fix:
+  /// per root id, per dimension, the extent or -1 where the type leaves it open. Read off the
+  /// roots' types as the record prints them; empty for a root whose type was not read.
+  std::vector<std::pair<int, std::vector<int64_t>>> rootExtents;
 
   // The operands and the update.
   ContractView c, a, b;
@@ -244,6 +287,9 @@ struct GemmContract {
 /// The contract as text, one field a line, in a fixed order: what the abstract target
 /// prints, and what a test compares.
 std::string printContract(const GemmContract &contract);
+
+/// One conjunct of the run-time guard as text: "extent 0 of root 2 >= argument 3".
+std::string printExtentGuard(const ContractExtentGuard &guard);
 
 } // namespace mlir::gemm_opt::backend
 
