@@ -7,3 +7,17 @@
 # RULE: unknown rule 'nonesuch'
 # FORM: unknown form of gather 'sideways'
 # GUARD: unknown guard of gather 'luck'
+
+# The rules, forms and guards the tool knows are the ones of the rule table.
+# RUN: %rule-verifier --list-rules | FileCheck %s --check-prefix=LIST
+# LIST: rule table {{[0-9a-f]+}}: 9 rules
+# LIST: gather.pull
+# LIST: guards : bounds injective(optional)
+# LIST: action : gather-then-gemm -> rule_rewrites
+# LIST: tail-split
+# LIST: guards : k-nonneg(optional) t-positive
+# LIST: reassoc.pipe2
+# LIST: dynamic-bounds.signed
+# LIST: features: subscript-is-one-level level-ascends-from-zero-by-one level-upper-is-constant-or-symbol level-compares-signed
+# LIST: action : claim-access-in-bounds -> gemm.dynamic_bounds.in_bounds
+# LIST: verified at: element int32; index width 8 16 32 64

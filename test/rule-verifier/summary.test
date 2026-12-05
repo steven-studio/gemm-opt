@@ -20,3 +20,8 @@
 # CHECK: reassoc tree4, fp32 REFUTED
 # CHECK: reassoc tree8, int32 VERIFIED
 # CHECK: reassoc tree8, fp32 REFUTED
+# CHECK: dynamic-bounds signed, guard E>=U, U>=1 VERIFIED
+# CHECK: dynamic-bounds signed, U>=1 dropped VERIFIED
+# CHECK: dynamic-bounds signed, E>=U dropped REFUTED
+# CHECK: dynamic-bounds unsigned, guard E>=U, U>=1 VERIFIED
+# CHECK: dynamic-bounds unsigned, E>=U dropped REFUTED

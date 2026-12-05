@@ -153,6 +153,12 @@ struct ContractDynamicBounds {
   std::string inBoundsStatus; // "PROVEN", or anything else.
   std::string inBoundsTier;   // "SYMBOLIC" of a proof.
   std::vector<ContractExtentGuard> guards;
+  /// Where the record says the proof was made: "live_z3" (the solver was asked about this
+  /// nest), "offline_rule_spec" (every subscript is an instance of a rule of the rule table
+  /// that the build verified; `verifiedRules` are their ids), or empty for a record that does
+  /// not say. No backend decides by it: each evaluates the guards itself.
+  std::string verifiedBy;
+  std::vector<std::string> verifiedRules;
 };
 
 struct ContractSeparation {

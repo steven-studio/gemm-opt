@@ -36,6 +36,7 @@
 #include "GemmOpt/DynamicBounds.h"
 #include "GemmOpt/NestBinding.h"
 #include "GemmOpt/NestRecordGate.h"
+#include "GemmOpt/RuleFastPathMatcher.h"
 #include "GeneralizedGemm/NestRecord.h"
 #include "GeneralizedGemm/Z3Backend.h"
 
@@ -124,6 +125,11 @@ static cl::opt<bool> indexInvariants(
     "index-invariants", cl::init(false),
     cl::desc("Search for inductive invariants over the integer state at each nest's loop headers (a "
              "subscript carried by iter_args)"));
+static cl::opt<bool> ruleFastPath(
+    "rule-fast-path", cl::init(true),
+    cl::desc("State a claim that is an instance of a rule of the rule table, which the build verified, without "
+             "asking the solver again (GemmOpt/RuleFastPathMatcher.h). On by default; with =false every claim "
+             "is made by asking the solver about the nest"));
 static cl::opt<unsigned> timeoutMs("timeout-ms", cl::init(10000), cl::cat(analysisCategory));
 static cl::opt<unsigned> resourceLimit("rlimit", cl::init(20000000), cl::cat(analysisCategory));
 static cl::opt<uint64_t> maxPoints("max-points", cl::init(256), cl::cat(analysisCategory));
@@ -276,6 +282,11 @@ static int writeRecords(ModuleOp module, llvm::raw_ostream &os) {
   }
 
   Z3Backend backend;
+  // The rules the build verified (GemmOpt/RuleFastPathMatcher.h). A nest, or a claim, that is
+  // no instance of one of them goes to the solver as it did.
+  const gemm_opt::RuleFastPathMatcher fastPath;
+  if (ruleFastPath && !fastPath.enabled())
+    llvm::errs() << "gemm-opt: the rule fast path is off: " << fastPath.disabledReason() << "\n";
   std::vector<llvm::json::Value> functions;
   for (auto function : module.getOps<func::FuncOp>()) {
     if (function.isExternal())
@@ -314,9 +325,27 @@ static int writeRecords(ModuleOp module, llvm::raw_ostream &os) {
     solverLimits.resourceLimit = options.resourceLimit;
     std::vector<NestRecord> records;
     for (const OutlinedNest &nest : outline.nests) {
+      // Before any analysis: a nest that has the pattern of a rule with a rewrite action. The
+      // checkers make no claim of such a nest (its trace depends on memory contents), so they
+      // are not run; the record says so, and carries the rule's claim and nothing else.
+      NestRuleRewrite rewrite;
+      if (ruleFastPath && fastPath.matchRewrite(nest, options.indexBitWidth, rewrite)) {
+        NestRecord record = recordOfNest(nest, options);
+        record.status = NestRecord::NotVerified;
+        record.checkersSkipped = true;
+        record.refusals.push_back("the checkers were not run: the nest has the pattern of rule " + rewrite.rule +
+                                  " of the rule table, and what is said of it is that rule's claim "
+                                  "(`rule_rewrites`), which the build verified");
+        record.ruleRewrites.push_back(std::move(rewrite));
+        records.push_back(std::move(record));
+        continue;
+      }
       records.push_back(analyzeNest(nest, options, backend));
-      // A nest whose extents are symbols: whether every access is inside its root.
-      if (rootExtents.size() == outline.roots.size())
+      // A nest whose extents are symbols: whether every access is inside its root. When every
+      // subscript is an instance of a rule the build verified, the claim is that rule's and
+      // the solver is not asked; otherwise it is asked about each subscript.
+      if (rootExtents.size() == outline.roots.size() &&
+          !(ruleFastPath && fastPath.claimAccessesInBounds(records.back(), rootExtents)))
         gemm_opt::analyzeDynamicBounds(records.back(), rootExtents, backend, solverLimits);
     }
     functions.push_back(toJSON(outline, records));

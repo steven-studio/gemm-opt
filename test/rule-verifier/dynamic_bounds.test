@@ -1,0 +1,35 @@
+# Rule 4, an access under a level whose upper bound is a value of the run: the claim
+# gemm.dynamic_bounds.in_bounds for a subscript that is one level (GemmOpt/DynamicBounds.h).
+# l, U and E are symbolic bit-vectors of the index width. Under the guard E >=u U no level
+# value is at or past the extent, at 32 and at 64 bits, for a level compared as signed and
+# for one compared as unsigned.
+
+# RUN: %rule-verifier --rule dynamic-bounds --form signed | FileCheck %s
+# RUN: %rule-verifier --rule dynamic-bounds --form signed --width 64 | FileCheck %s
+# RUN: %rule-verifier --rule dynamic-bounds --form unsigned --width 64 | FileCheck %s
+
+# CHECK: guard : E >=u U U >= 1
+# CHECK: check access.in-bounds UNSAT
+# CHECK: check search.out-of-bounds(small) UNSAT
+# CHECK: check search.out-of-bounds UNSAT
+# CHECK-NOT: {{ SAT [0-9]}}
+# CHECK: verdict: VERIFIED
+
+# U >= 1 is a premise of the record's claim that the proof does not need: a level that has
+# a value has 0 < U.
+# RUN: %rule-verifier --rule dynamic-bounds --form signed --drop upper-positive | FileCheck %s --check-prefix=POSITIVE
+# POSITIVE: guard : E >=u U{{$}}
+# POSITIVE-NOT: {{ SAT [0-9]}}
+# POSITIVE: verdict: VERIFIED
+
+# The control: without E >=u U the extent may be less than the level's upper bound. Z3 finds
+# such a pair, and the replay (a loop and a comparison, no Z3) reads past the extent.
+# RUN: not %rule-verifier --rule dynamic-bounds --form signed --drop extent-covers --width 64 > %t.out
+# RUN: FileCheck %s --check-prefix=COVERS < %t.out
+# COVERS: guard : U >= 1{{$}}
+# COVERS: check access.in-bounds SAT
+# COVERS: check search.out-of-bounds(small) SAT
+# COVERS-NEXT: counterexample l = [[L:[0-9]+]] U = {{[0-9]+}} E = {{[0-9]+}}
+# COVERS-NEXT: replay: the loop takes l = [[L]] and reads X[[[L]]] of an extent of {{[0-9]+}}: OUT OF BOUNDS
+# COVERS-NEXT: replay: CONFIRMED
+# COVERS: verdict: REFUTED

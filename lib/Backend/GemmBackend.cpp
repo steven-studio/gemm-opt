@@ -272,7 +272,14 @@ std::string printContract(const GemmContract &contract) {
   if (contract.dynamicBounds) {
     os << "in bounds: " << contract.dynamicBounds->inBoundsStatus << " at " << contract.dynamicBounds->inBoundsTier
        << ", at every value of the extents that is at least 1, under " << contract.dynamicBounds->guards.size()
-       << " guard(s); no range of the scope is a premise of it\n";
+       << " guard(s); no range of the scope is a premise of it";
+    if (!contract.dynamicBounds->verifiedBy.empty()) {
+      os << "; verified by " << contract.dynamicBounds->verifiedBy;
+      for (size_t n = 0; n < contract.dynamicBounds->verifiedRules.size(); ++n)
+        os << (n ? ", " : " (") << contract.dynamicBounds->verifiedRules[n]
+           << (n + 1 == contract.dynamicBounds->verifiedRules.size() ? ")" : "");
+    }
+    os << "\n";
     for (const ContractExtentGuard &guard : contract.dynamicBounds->guards)
       os << "runtime guard: " << printExtentGuard(guard) << "\n";
   }

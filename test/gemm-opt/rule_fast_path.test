@@ -1,0 +1,115 @@
+# The rule fast path (GemmOpt/RuleFastPathMatcher.h). A claim that is an instance of a rule of
+# the rule table (GemmOpt/RewriteRuleSpec.h) is stated by that rule: the build verified the
+# table before gemm-opt was compiled (test/rule-verifier/gate.test is that gate), gemm-opt
+# compares the nest with the rule's pattern and instantiates the rule's guards, and the solver
+# is not asked about the nest. The record says so: `verified_by` is "offline_rule_spec", with
+# the rule and the digest of the table; a claim the solver was asked about says "live_z3".
+#
+# What the fast path is not: the checkers' claims (the ordered fold, the coordinates, Theorem
+# 13) have no rule in the table, and no hit states them. For the dynamic bounds the record is
+# still the checkers'; only the in-bounds queries are not made.
+#
+# Every line below is what the tool printed when the test was written.
+DEFINE: %{opts} = "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=1 --timeout-ms=30000 --max-points=1024
+DEFINE: %{scope} = "--scope=3:1:2,4:1:2,5:1:2,dim(0.0):1:2,dim(0.1):1:2,dim(1.0):1:2,dim(1.1):1:2,dim(2.0):1:2,dim(2.1):1:2"
+DEFINE: %{apart} = "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate,roots 0 and 3 are separate,roots 1 and 3 are separate,roots 2 and 3 are separate"
+
+# 1. The dynamic bounds (Inputs/dynamic_bounds.mlir, open_roots: loops to M, N and K, roots
+# whose types leave every extent open). Every subscript is one level, so each of the six is an
+# instance of the rule dynamic-bounds: gemm.dynamic_bounds.in_bounds is PROVEN with no query,
+# under the six conjuncts that are the rule's guard E >=u U on each subscript.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --index-bit-width=64 %{opts} %{scope} -o %t.fast.json
+RUN: FileCheck %s --check-prefix=FAST < %t.fast.json
+FAST:      "dynamic_bounds":{"in_bounds":{"holds_for":"every value of the parameters at the index width that is at least 1 and satisfies the runtime guard, and every value of the levels within their bounds; no range of the scope is a premise"
+FAST-SAME: "obligations":[{"answer":"not asked: an instance of rule dynamic-bounds.unsigned","dimension":0,"extent":"extent 0 of root 2","index":"level0","proved":true,"view":"C","without_guard":false},
+FAST-SAME: "queries":0,"reason":"every subscript is below its extent at every value of the parameters that is at least 1, under the runtime guard","solver":"Z3 {{[0-9.]+}}, when the tool was built","solver_ms":0,"status":"PROVEN","tier":"SYMBOLIC"},
+FAST-SAME: "runtime_guard":[{"constant":0,"dimension":0,"kind":"extent_at_least","parameters":[{"argument":3,"coefficient":1,"source":"argument"}],"root":2,"text":"extent 0 of root 2 >= argument 3"},
+FAST-SAME: "verified_by":"offline_rule_spec","verified_rule":{"index_width":64,"match_us":{{[0-9.e+-]+}},"proved":"when the tool was built: gemm-rule-verifier --verify-all-rules, before gemm-opt was compiled","rule_table":"{{[0-9a-f]+}}","rules":["dynamic-bounds.unsigned"]}}
+# The record is otherwise the checkers' own: they ran, and their claims are theirs.
+FAST:      "theorem13":{"holds_for":"runs that complete","logical_tier":"SYMBOLIC","reason":"G4a and Theorem 12 over the scope","status":"VERIFIED","tier":"SYMBOLIC"}
+FAST:      "status":"VERIFIED_NOT_MAPPED"
+FAST-NOT:  "rule_rewrites"
+# The contract carries the mark, and the first layer of the refusal-only gate, which evaluates
+# the guards itself, takes it as it takes the solver's.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --target=abstract --records=%t.fast.json | FileCheck %s --check-prefix=CONTRACT
+CONTRACT:      nest 0 of open_roots: target abstract: accepted
+CONTRACT:      in bounds: PROVEN at SYMBOLIC, at every value of the extents that is at least 1, under 6 guard(s); no range of the scope is a premise of it; verified by offline_rule_spec (dynamic-bounds.unsigned)
+CONTRACT-NEXT: runtime guard: extent 0 of root 2 >= argument 3
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --target=systolic --records=%t.fast.json | FileCheck %s --check-prefix=HANDOFF
+HANDOFF: nest 0 of open_roots: target systolic: accepted
+HANDOFF: runtime guard: extent 1 of root 1 >= argument 4
+HANDOFF: // 1 accepted, 0 refused
+
+# 2. The same input with the fast path off: the solver is asked twelve times, and says the
+# same. The two records differ in where the proof was made and in nothing else
+# (Inputs/strip_proof_source.py takes those fields out of both).
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --index-bit-width=64 %{opts} %{scope} --rule-fast-path=false -o %t.live.json
+RUN: FileCheck %s --check-prefix=LIVE < %t.live.json
+LIVE:      "obligations":[{"answer":"unsat","dimension":0,"extent":"extent 0 of root 2","index":"level0","proved":true,"view":"C","without_guard":false},
+LIVE-SAME: "queries":12,
+LIVE-SAME: "solver":"z3 {{[0-9.]+}}",
+LIVE-SAME: "status":"PROVEN","tier":"SYMBOLIC"},
+LIVE-SAME: "verified_by":"live_z3"}
+LIVE-NOT:  "verified_rule"
+LIVE-NOT:  offline_rule_spec
+RUN: %python %S/Inputs/strip_proof_source.py %t.fast.json > %t.fast.stripped
+RUN: %python %S/Inputs/strip_proof_source.py %t.live.json > %t.live.stripped
+RUN: diff %t.fast.stripped %t.live.stripped
+RUN: not diff -q %t.fast.json %t.live.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --target=abstract --records=%t.live.json | FileCheck %s --check-prefix=LIVE-CONTRACT
+LIVE-CONTRACT: in bounds: PROVEN at SYMBOLIC, at every value of the extents that is at least 1, under 6 guard(s); no range of the scope is a premise of it; verified by live_z3{{$}}
+
+# 3. A miss falls back to the solver, with nothing said of it. The build verified the rule at
+# the index widths the table lists (8, 16, 32 and 64), and 24 bits is none of them: the same
+# nest, the same claim, asked of the solver.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --index-bit-width=24 %{opts} %{scope} -o %t.w24.json
+RUN: FileCheck %s --check-prefix=W24 < %t.w24.json
+W24:      "queries":12,
+W24-SAME: "status":"PROVEN","tier":"SYMBOLIC"},
+W24-SAME: "verified_by":"live_z3"}
+W24-NOT:  offline_rule_spec
+
+# 4. The non-affine gather (Inputs/rule_fast_path.mlir, gather_rows): the row of B is read
+# through an index table, C[i][j] += A[i][k] * B[ids[k]][j] over i32. The nest has every
+# feature of the pattern of gather.pull, which the build verified at 64 bits: the record
+# carries that rule's claim, with the rule's guard `bounds` on this nest as the run-time
+# guard. The checkers are not run on it and the record says so: its status is NOT_VERIFIED,
+# and no contract is made of it.
+RUN: %gemm-opt %S/Inputs/rule_fast_path.mlir --function=gather_rows --index-bit-width=64 %{apart} -o %t.gather.json
+RUN: FileCheck %s --check-prefix=GATHER < %t.gather.json
+GATHER:      "checkers_skipped":true
+GATHER:      "gemm":null
+GATHER:      "ordered_fold_verified":false
+GATHER:      "refusals":["the checkers were not run: the nest has the pattern of rule gather.pull of the rule table, and what is said of it is that rule's claim (`rule_rewrites`), which the build verified"]
+GATHER:      "rule_rewrites":[{"action":"gather-then-gemm","element":"int32","extents":{"K":{"argument":6,"source":"argument"},"M":{"argument":4,"source":"argument"},"N":{"argument":5,"source":"argument"}},
+GATHER-SAME: "index_width":64,
+GATHER-SAME: "pattern":["three-counted-loops","update-is-multiply-accumulate","row-of-b-through-table","table-is-read-only","written-root-apart","element-is-wrapping-int32"],
+GATHER-SAME: "premises":["roots 0 and 2 are separate (authorized)","roots 1 and 2 are separate (authorized)","roots 2 and 3 are separate (authorized)","the nest writes C only: A, B and the table are the same before and after it","M, N and K are not negative as signed values: the rule's loops compare as unsigned and the nest's as signed, and for such values both take the same level values"],
+GATHER-SAME: "rule":"gather.pull","rule_table":"{{[0-9a-f]+}}",
+GATHER-SAME: "runtime_guard":[{"count":{"argument":6,"source":"argument"},"dimension":0,"kind":"table_entries_below","root":1,"table":3,"text":"every entry of root 3 at an index below argument 6 is below extent 0 of root 1 (unsigned, at the index width)"}],
+GATHER-SAME: "solver":"Z3 {{[0-9.]+}}",
+GATHER-SAME: "verified_by":"offline_rule_spec"}]
+GATHER:      "status":"NOT_VERIFIED"
+RUN: %gemm-opt %S/Inputs/rule_fast_path.mlir --function=gather_rows --index-bit-width=64 %{apart} --target=abstract | FileCheck %s --check-prefix=GATHER-CONTRACT
+GATHER-CONTRACT: nest 0 of gather_rows: no contract: the record's status is NOT_VERIFIED: the checkers were not run: the nest has the pattern of rule gather.pull
+GATHER-CONTRACT: // 0 accepted, 1 refused
+
+# 5. Nests that are no instance of the rule go to the checkers as they did, which make no
+# claim of them (the trace depends on memory contents); no record names a rule.
+#   the fast path off;
+RUN: %gemm-opt %S/Inputs/rule_fast_path.mlir --function=gather_rows --index-bit-width=64 %{apart} --rule-fast-path=false | FileCheck %s --check-prefix=MISS
+#   an element the rule is not stated for (f32);
+RUN: %gemm-opt %S/Inputs/rule_fast_path.mlir --function=gather_f32 --index-bit-width=64 %{apart} | FileCheck %s --check-prefix=MISS
+#   an addition that does not wrap (nsw);
+RUN: %gemm-opt %S/Inputs/rule_fast_path.mlir --function=gather_nsw --index-bit-width=64 %{apart} | FileCheck %s --check-prefix=MISS
+#   a row that is not table[k];
+RUN: %gemm-opt %S/Inputs/rule_fast_path.mlir --function=gather_shifted --index-bit-width=64 %{apart} | FileCheck %s --check-prefix=MISS
+#   C not known apart from the table (no authorization for roots 2 and 3);
+RUN: %gemm-opt %S/Inputs/rule_fast_path.mlir --function=gather_rows --index-bit-width=64 %{opts} | FileCheck %s --check-prefix=MISS
+#   an index width the build did not verify the rule at (the table lists 32 and 64).
+RUN: %gemm-opt %S/Inputs/rule_fast_path.mlir --function=gather_rows --index-bit-width=16 %{apart} | FileCheck %s --check-prefix=MISS
+MISS-NOT: rule_rewrites
+MISS-NOT: offline_rule_spec
+MISS-NOT: checkers_skipped
+MISS:     "refusals":[{{.*}}the gate is UNSUPPORTED (the trace depends on memory contents)
+MISS:     "status":"NOT_VERIFIED"

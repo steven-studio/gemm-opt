@@ -259,7 +259,7 @@ std::vector<std::string> flagNames(unsigned flags, bool isFloat) {
   return out;
 }
 
-NestRecord analyzeNest(const OutlinedNest &nest, const NestAnalysisOptions &options, SmtBackend &backend) {
+NestRecord recordOfNest(const OutlinedNest &nest, const NestAnalysisOptions &options) {
   NestRecord r;
   r.function = nest.function;
   r.loop = nest.loop;
@@ -277,12 +277,20 @@ NestRecord analyzeNest(const OutlinedNest &nest, const NestAnalysisOptions &opti
   r.indexWidth = options.indexBitWidth;
   if (!nest.unsupported.empty()) {
     r.outlineRefusal = nest.unsupported;
-    r.refusals.push_back("the nest has no faithful copy: " + nest.unsupported);
     return r;
   }
   r.outlinedName = nest.outlinedName;
   r.scalars = nest.scalars;
   r.constantsCopied = nest.constantsCopied;
+  return r;
+}
+
+NestRecord analyzeNest(const OutlinedNest &nest, const NestAnalysisOptions &options, SmtBackend &backend) {
+  NestRecord r = recordOfNest(nest, options);
+  if (!nest.unsupported.empty()) {
+    r.refusals.push_back("the nest has no faithful copy: " + nest.unsupported);
+    return r;
+  }
 
   // The domain driver's pipeline, on the copy.
   func::FuncOp function = nest.outlined();
@@ -1449,6 +1457,23 @@ json::Object toJSON(const NestRecord &r, const std::vector<FunctionRoot> &roots)
                                      {"solver", dynamic.solver},
                                      {"obligations", std::move(obligations)}}},
           {"runtime_guard", std::move(guards)}};
+      // Additive: where the proof of `in_bounds` was made (GemmOpt/RuleFastPathMatcher.h). The
+      // keys sort after `runtime_guard`, so a reader of the two keys above reads what it read.
+      if (!dynamic.verifiedBy.empty()) {
+        json::Object &bounds = *gemm["dynamic_bounds"].getAsObject();
+        bounds["verified_by"] = dynamic.verifiedBy;
+        if (dynamic.verifiedBy == "offline_rule_spec") {
+          json::Array ids;
+          for (const std::string &id : dynamic.rules)
+            ids.push_back(id);
+          bounds["verified_rule"] = json::Object{{"rules", std::move(ids)},
+                                                 {"rule_table", dynamic.ruleTable},
+                                                 {"index_width", (int64_t)r.indexWidth},
+                                                 {"proved", "when the tool was built: gemm-rule-verifier "
+                                                            "--verify-all-rules, before gemm-opt was compiled"},
+                                                 {"match_us", dynamic.matchMicroseconds}};
+        }
+      }
     }
     out["gemm"] = std::move(gemm);
   } else {
@@ -1491,6 +1516,66 @@ json::Object toJSON(const NestRecord &r, const std::vector<FunctionRoot> &roots)
                  "again; the record's status is still read off the checkers' verdicts"}};
   }
   out["refusals"] = std::move(refusals);
+  // GemmOpt/RuleFastPathMatcher.h: printed only for a nest that matched a rule with a rewrite
+  // action, so that no other record changes.
+  if (!r.ruleRewrites.empty()) {
+    auto countJSON = [](bool isArgument, unsigned argument, int64_t constant) {
+      json::Object out;
+      out["source"] = isArgument ? "argument" : "constant";
+      if (isArgument)
+        out["argument"] = (int64_t)argument;
+      else
+        out["constant"] = constant;
+      return out;
+    };
+    auto extentJSON = [&](const NestRuleRewrite::Extent &extent) {
+      return countJSON(extent.isArgument, extent.argument, extent.constant);
+    };
+    json::Array rewrites;
+    for (const NestRuleRewrite &rewrite : r.ruleRewrites) {
+      json::Array features, premises, guards;
+      for (const std::string &feature : rewrite.features)
+        features.push_back(feature);
+      for (const std::string &premise : rewrite.premises)
+        premises.push_back(premise);
+      for (const NestTableGuard &guard : rewrite.guards)
+        guards.push_back(json::Object{
+            {"kind", "table_entries_below"},
+            {"table", (int64_t)guard.table},
+            {"count", countJSON(guard.countIsArgument, guard.countArgument, guard.countConstant)},
+            {"root", (int64_t)guard.root},
+            {"dimension", (int64_t)guard.dimension},
+            {"text", guard.text}});
+      rewrites.push_back(json::Object{
+          {"rule", rewrite.rule},
+          {"verified_by", "offline_rule_spec"},
+          {"rule_table", rewrite.ruleTable},
+          {"solver", rewrite.solver},
+          {"proved", "when the tool was built: gemm-rule-verifier --verify-all-rules, before gemm-opt was compiled"},
+          {"index_width", (int64_t)r.indexWidth},
+          {"element", rewrite.element},
+          {"action", rewrite.action},
+          {"statement", rewrite.statement},
+          {"pattern", std::move(features)},
+          {"operands", json::Object{{"C", rootJSON(rewrite.rootC)},
+                                    {"A", rootJSON(rewrite.rootA)},
+                                    {"B", rootJSON(rewrite.rootB)},
+                                    {"table", rootJSON(rewrite.rootTable)}}},
+          {"extents", json::Object{{"M", extentJSON(rewrite.extents[0])},
+                                   {"N", extentJSON(rewrite.extents[1])},
+                                   {"K", extentJSON(rewrite.extents[2])}}},
+          {"runtime_guard", std::move(guards)},
+          {"premises", std::move(premises)},
+          {"holds_for", "every value of the extents and every content of the table at the index width that "
+                        "satisfies the runtime guard, by induction on the trip counts over the rule's "
+                        "obligations (the induction itself is not checked by the solver)"},
+          {"not_claimed", "that the accesses of A and C, and the column of B, are inside their roots; that the "
+                          "checkers' claims (the ordered fold, Theorem 13) hold: they were not run on this nest"},
+          {"match_us", rewrite.matchMicroseconds}});
+    }
+    out["rule_rewrites"] = std::move(rewrites);
+    out["checkers_skipped"] = r.checkersSkipped;
+  }
   return out;
 }
 

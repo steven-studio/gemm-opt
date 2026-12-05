@@ -37,6 +37,7 @@
 #include "GeneralizedGemm/SmtBackend.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace mlir::gemm_opt {
@@ -46,7 +47,37 @@ struct RootExtents {
   std::vector<int64_t> extents;
 };
 
-/// Sets `record.dynamicBounds`. `roots` is indexed by the function's root ids.
+/// A parameter of the nest in the function's terms: an argument, or an extent of a root.
+struct BoundsSymbol {
+  bool isExtent = false;
+  unsigned argument = 0, root = 0, dimension = 0;
+  bool operator<(const BoundsSymbol &other) const;
+  std::string name() const; // As a constant of the solver.
+  std::string text() const; // As the record prints it.
+};
+
+/// Where a level stops: a constant, or a parameter.
+struct LevelUpper {
+  bool constant = false;
+  int64_t value = 0;
+  BoundsSymbol symbol;
+};
+
+/// What the claim is about, read off a record of the shape above.
+struct DynamicBoundsShape {
+  unsigned width = 0;
+  std::vector<LevelUpper> upperOf; // By level.
+};
+
+/// Whether `record` has the shape above (the claim applies to it), and then what its levels
+/// run to. It asks nothing of the solver. analyzeDynamicBounds and the rule fast path
+/// (GemmOpt/RuleFastPathMatcher.h) both start from it, so the two agree on which nests have
+/// the claim.
+bool dynamicBoundsShape(const generalized_gemm::NestRecord &record, const std::vector<RootExtents> &roots,
+                        DynamicBoundsShape &shape);
+
+/// Sets `record.dynamicBounds`, with `verifiedBy` "live_z3" when the claim applies: the solver
+/// is asked about each subscript of this nest. `roots` is indexed by the function's root ids.
 void analyzeDynamicBounds(generalized_gemm::NestRecord &record, const std::vector<RootExtents> &roots,
                           generalized_gemm::SmtBackend &backend, const generalized_gemm::SmtLimits &limits);
 

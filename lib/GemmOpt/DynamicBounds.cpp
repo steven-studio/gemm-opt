@@ -16,30 +16,25 @@
 using namespace mlir;
 using namespace mlir::generalized_gemm;
 
+using mlir::gemm_opt::BoundsSymbol;
+using mlir::gemm_opt::DynamicBoundsShape;
+using mlir::gemm_opt::LevelUpper;
+
+bool BoundsSymbol::operator<(const BoundsSymbol &o) const {
+  return std::tie(isExtent, argument, root, dimension) < std::tie(o.isExtent, o.argument, o.root, o.dimension);
+}
+std::string BoundsSymbol::name() const {
+  return isExtent ? "e" + std::to_string(root) + "_" + std::to_string(dimension) : "a" + std::to_string(argument);
+}
+std::string BoundsSymbol::text() const {
+  return isExtent ? "extent " + std::to_string(dimension) + " of root " + std::to_string(root)
+                  : "argument " + std::to_string(argument);
+}
+
 namespace {
 
-/// A parameter of the nest in the function's terms: an argument, or an extent of a root.
-struct Symbol {
-  bool isExtent = false;
-  unsigned argument = 0, root = 0, dimension = 0;
-  bool operator<(const Symbol &o) const {
-    return std::tie(isExtent, argument, root, dimension) < std::tie(o.isExtent, o.argument, o.root, o.dimension);
-  }
-  std::string name() const {
-    return isExtent ? "e" + std::to_string(root) + "_" + std::to_string(dimension) : "a" + std::to_string(argument);
-  }
-  std::string text() const {
-    return isExtent ? "extent " + std::to_string(dimension) + " of root " + std::to_string(root)
-                    : "argument " + std::to_string(argument);
-  }
-};
-
-/// Where a level stops: a constant, or a parameter.
-struct Upper {
-  bool constant = false;
-  int64_t value = 0;
-  Symbol symbol;
-};
+using Symbol = BoundsSymbol;
+using Upper = LevelUpper;
 
 /// A signed constant of the index width, as SMT-LIB.
 std::string literal(int64_t value, unsigned width) {
@@ -60,36 +55,34 @@ std::string affine(int64_t constant, const std::vector<std::pair<std::string, in
 
 } // namespace
 
-void mlir::gemm_opt::analyzeDynamicBounds(NestRecord &r, const std::vector<RootExtents> &roots, SmtBackend &backend,
-                                          const SmtLimits &limits) {
-  NestDynamicBounds &out = r.dynamicBounds;
-  out = NestDynamicBounds();
-
+bool mlir::gemm_opt::dynamicBoundsShape(const NestRecord &r, const std::vector<RootExtents> &roots,
+                                        DynamicBoundsShape &shape) {
   // ---- The shape. Anything else has no claim here. ----
   if (r.status != NestRecord::VerifiedNotMapped || !r.orderedFoldVerified || r.refusals.empty())
-    return;
+    return false;
   for (const std::string &refusal : r.refusals)
     if (!llvm::StringRef(refusal).starts_with("no constant extent: the upper bound of level "))
-      return;
+      return false;
   if (!r.box || r.guard != "true" || r.levels.size() != 3 || r.groupAxis || r.indexWidth == 0 || r.indexWidth > 64)
-    return;
-  const unsigned width = r.indexWidth;
-  std::vector<Upper> upperOf(3);
+    return false;
+  shape.width = r.indexWidth;
+  std::vector<Upper> &upperOf = shape.upperOf;
+  upperOf.assign(3, Upper());
   {
     bool seen[3] = {false, false, false};
     for (unsigned l = 0; l < 3; ++l) {
       const NestLevel &level = r.levels[l];
       if ((level.axis != 'I' && level.axis != 'J' && level.axis != 'K') || level.descending || level.stride != 1 ||
           !level.lower || *level.lower != 0)
-        return;
+        return false;
       unsigned axis = level.axis == 'I' ? 0 : level.axis == 'J' ? 1 : 2;
       if (seen[axis])
-        return;
+        return false;
       seen[axis] = true;
       // A level of a constant extent beside the others: its upper bound is that constant.
       if (level.upper) {
         if (*level.upper < 0)
-          return;
+          return false;
         upperOf[l].constant = true;
         upperOf[l].value = *level.upper;
         continue;
@@ -100,30 +93,43 @@ void mlir::gemm_opt::analyzeDynamicBounds(NestRecord &r, const std::vector<RootE
           extent = &one;
       if (!extent || !extent->affine || extent->readsLevels || extent->lowerConstant != 0 ||
           !extent->lowerParameters.empty() || extent->upperConstant != 0 || extent->upperParameters.size() != 1)
-        return;
+        return false;
       const NestBoundParameter &parameter = extent->upperParameters.front();
       if (parameter.coefficient != 1)
-        return;
+        return false;
       if (parameter.source == "argument" && parameter.argument)
         upperOf[l].symbol = {false, *parameter.argument, 0, 0};
       else if (parameter.source == "extent" && parameter.root && parameter.dimension)
         upperOf[l].symbol = {true, 0, *parameter.root, *parameter.dimension};
       else
-        return;
+        return false;
     }
   }
   for (const NestView &view : r.views) {
     if (!view.proved || !view.affine || view.root < 0 || size_t(view.root) >= roots.size() ||
         view.dimensions.size() != roots[view.root].extents.size())
-      return;
+      return false;
     for (const NestViewDimension &dimension : view.dimensions) {
       if (!dimension.affine || !dimension.parameters.empty())
-        return;
+        return false;
       for (const auto &[level, coefficient] : dimension.levels)
         if (level >= 3)
-          return;
+          return false;
     }
   }
+  return true;
+}
+
+void mlir::gemm_opt::analyzeDynamicBounds(NestRecord &r, const std::vector<RootExtents> &roots, SmtBackend &backend,
+                                          const SmtLimits &limits) {
+  NestDynamicBounds &out = r.dynamicBounds;
+  out = NestDynamicBounds();
+  DynamicBoundsShape shape;
+  if (!dynamicBoundsShape(r, roots, shape))
+    return;
+  const unsigned width = shape.width;
+  const std::vector<Upper> &upperOf = shape.upperOf;
+  out.verifiedBy = "live_z3";
   out.applies = true;
   out.solver = backend.version();
 

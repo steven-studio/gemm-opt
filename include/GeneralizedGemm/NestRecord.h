@@ -234,6 +234,47 @@ struct NestDynamicBounds {
   unsigned queries = 0;
   double solverMilliseconds = 0; // The solver's wall time over all the queries.
   std::string solver;
+  /// Where the claim's proof was made. "live_z3": the solver was asked about this nest, in this
+  /// run (GemmOpt/DynamicBounds.h). "offline_rule_spec": no query was made in this run; every
+  /// subscript is an instance of a rule of the rule table that the build verified
+  /// (GemmOpt/RuleFastPathMatcher.h), and `rules`, `ruleTable` and `matchMicroseconds` say which.
+  std::string verifiedBy;
+  std::vector<std::string> rules; // The ids of the rules the subscripts are instances of.
+  std::string ruleTable;          // The digest of the rule table.
+  double matchMicroseconds = 0;   // The matcher's wall time.
+};
+
+/// One conjunct of the run-time guard of a rule rewrite: every entry of an index table below
+/// a count is below an extent of a root.
+struct NestTableGuard {
+  unsigned table = 0;                 // The table's root.
+  bool countIsArgument = false;       // The count: an argument of the function, or a constant.
+  unsigned countArgument = 0;
+  int64_t countConstant = 0;
+  unsigned root = 0, dimension = 0;   // The extent the entries are below.
+  std::string text;
+};
+
+/// GemmOpt/RuleFastPathMatcher.h. A rewrite of the nest that a rule of the rule table permits:
+/// the nest has the rule's pattern, and the rule was verified when the tool was built. It is a
+/// claim of its own, beside the checkers' (which, for such a nest, were not run), and no
+/// backend of this repository reads it.
+struct NestRuleRewrite {
+  std::string rule, action, statement; // The rule's id, its action, and what the claim says.
+  std::string ruleTable, solver;       // The table's digest, and the solver of the build's proof.
+  std::string element;                 // The element type the rule was verified at.
+  std::vector<std::string> features;   // The pattern's features, each of which the nest has.
+  // The nest's operands and extents, in the function's terms.
+  unsigned rootC = 0, rootA = 0, rootB = 0, rootTable = 0;
+  struct Extent {
+    bool isArgument = false;
+    unsigned argument = 0;
+    int64_t constant = 0;
+  };
+  std::array<Extent, 3> extents; // M, N, K.
+  std::vector<NestTableGuard> guards;
+  std::vector<std::string> premises; // What the rule's proof takes as given, and the nest's basis for it.
+  double matchMicroseconds = 0;
 };
 
 struct NestRecord {
@@ -308,6 +349,12 @@ struct NestRecord {
 
   // GemmOpt/DynamicBounds.h: only for a nest whose extents are symbols.
   NestDynamicBounds dynamicBounds;
+
+  // GemmOpt/RuleFastPathMatcher.h: only for a nest that has the pattern of a rule of the rule
+  // table with a rewrite action. `checkersSkipped`: the importer and the checkers were not run
+  // on the nest, because it matched such a rule; the status is then NOT_VERIFIED.
+  std::vector<NestRuleRewrite> ruleRewrites;
+  bool checkersSkipped = false;
 };
 
 const char *stringifyNestStatus(NestRecord::Status status);
@@ -330,6 +377,11 @@ std::vector<std::string> mappingRefusals(const NestRecord &record, const NestMap
 
 /// Names of the bits of a reduction's or a multiplication's flags.
 std::vector<std::string> flagNames(unsigned flags, bool isFloat);
+
+/// The record of a nest before any analysis: where it is, its copy, its roots, its binding and
+/// the index width. Its status is Unsupported and it has no refusal yet. analyzeNest starts
+/// from it; so does a caller that does not run the checkers on the nest.
+NestRecord recordOfNest(const OutlinedNest &nest, const NestAnalysisOptions &options);
 
 /// Runs the importer and the analyses on the nest's copy, and reads the record off
 /// their results.

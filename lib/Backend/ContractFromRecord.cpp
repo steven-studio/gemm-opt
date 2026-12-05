@@ -525,6 +525,13 @@ ContractAtNest mlir::gemm_opt::backend::contractFromRecord(const NestRecordFile 
       }
       bounds.guards.push_back(std::move(one));
     }
+    // Additive: where the proof was made. A record that does not say is read as it was.
+    if (std::optional<StringRef> by = dynamic->getString("verified_by"))
+      bounds.verifiedBy = by->str();
+    if (const json::Object *rule = dynamic->getObject("verified_rule"))
+      if (const json::Array *ids = rule->getArray("rules"))
+        if (!readNames(*ids, bounds.verifiedRules))
+          return refuse("the record is incomplete: `gemm.dynamic_bounds.verified_rule.rules` holds no names");
     c.dynamicBounds = std::move(bounds);
   } else if (gemm->get("dynamic_bounds")) {
     return refuse("the record is incomplete: `gemm.dynamic_bounds` is no object");
