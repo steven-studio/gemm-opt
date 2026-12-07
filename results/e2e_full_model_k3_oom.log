@@ -1,0 +1,17 @@
+# bench_full_model.py started 2026-12-07 09:52:49 +0800
+# command: .venv-moe/bin/python tools/grouped-gemm-triton/bench/bench_full_model.py --parts B --stack-layers 3 --tokens 1,32,128,512 --warmup 2 --rounds 1 --iters 5 --out /tmp/claude-1000/s/897206655570/scratchpad/k3
+# env: {"gpu": "NVIDIA GeForce RTX 2080 SUPER", "torch": "2.12.0+cu130", "cuda": "13.0", "triton": "3.7.0", "transformers": "5.24.1", "python": "3.13.9", "vram_gib": 7.600830078125}
+# allow_tf32 = False; warmup 2, 1 rounds x 5 iters
+# model Qwen/Qwen1.5-MoE-A2.7B: 24 layers, total_size 28,631,568,384 bytes (bf16), snapshot /home/steven-studio/.cache/huggingface/hub/models--Qwen--Qwen1.5-MoE-A2.7B/snapshots/1a758c50ecb6350748b9ce0a99d2352fd9fc11c9
+# corpus /home/steven-studio/.cache/huggingface/hub/datasets--Salesforce--wikitext/snapshots/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1/test-00000-of-00001.parquet sha256 5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91; 512 tokens, first 12 [271, 284, 8397, 425, 10965, 465, 284, 76325, 8397, 425, 10965, 465]
+[B] transformers reference (3 layers, CPU fp32, Qwen2MoeSparseMoeBlock, attn sdpa): missing ['norm.weight'] unexpected []; 47.1 s
+[B] resident on NVIDIA GeForce RTX 2080 SUPER: embedding (bf16) + 3 decoder layers (fp32) = 6.956 GiB in 53 tensors, all is_cuda; allocated 6.958 GiB, free 0.397 GiB
+[B N=   1] caps [1, 1, 1]; max|out| 8.681e+01; vs transformers: Loop=7.629e-06 Dyn-Pad=2.384e-06 CP (Ours)=3.242e-05; vs Loop: Loop=0.000e+00 Dyn-Pad=7.629e-06 CP (Ours)=2.670e-05; CP guard flags [False, False, False]
+[B N=   1] eager ms loop=17.762 dynpad=16.161 cp=4.586 base_anr=1.644 base_shared=2.236 | graph ms loop=17.414 dynpad=15.313 cp=3.071 base_anr=0.684 base_shared=1.796 | graph vs Loop(eager) loop=0.0e+00 dynpad=7.6e-06 cp=2.7e-05
+[B N=  32] caps [7, 8, 8]; max|out| 8.681e+01; vs transformers: Loop=5.341e-05 Dyn-Pad=4.578e-05 CP (Ours)=6.866e-05; vs Loop: Loop=0.000e+00 Dyn-Pad=7.629e-06 CP (Ours)=1.907e-05; CP guard flags [False, False, False]
+[B N=  32] eager ms loop=23.798 dynpad=21.345 cp=14.891 base_anr=1.762 base_shared=2.437 | graph ms loop=23.463 dynpad=20.234 cp=13.991 base_anr=1.061 base_shared=2.148 | graph vs Loop(eager) loop=0.0e+00 dynpad=1.9e-06 cp=1.9e-05
+[B N= 128] caps [19, 22, 22]; max|out| 8.681e+01; vs transformers: Loop=1.678e-04 Dyn-Pad=1.526e-04 CP (Ours)=1.450e-04; vs Loop: Loop=0.000e+00 Dyn-Pad=2.670e-05 CP (Ours)=3.433e-05; CP guard flags [False, False, False]
+[B N= 128] eager ms loop=51.933 dynpad=20.250 cp=22.643 base_anr=2.231 base_shared=5.044 | graph ms loop=52.101 dynpad=19.761 cp=21.931 base_anr=2.123 base_shared=5.021 | graph vs Loop(eager) loop=0.0e+00 dynpad=2.9e-05 cp=3.4e-05
+# (appended) the run above ended in torch.OutOfMemoryError in the first Loop forward of the 3-layer stack at N=1:
+# "GPU 0 has a total capacity of 7.60 GiB of which 16.62 MiB is free ... 7.30 GiB is allocated by PyTorch"
+# command: .venv-moe/bin/python tools/grouped-gemm-triton/bench/bench_full_model.py --parts B --stack-layers 3 --warmup 2 --rounds 1 --iters 5

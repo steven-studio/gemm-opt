@@ -339,3 +339,49 @@ this.
   instead of the reference's 1.2 ms; GPU kernel times are not affected by that, the "launch &
   sync" remainder is.
 - `scripts/`, `REPRODUCE.md` and `results/reproduce_table6/` are newer than the pinned commit.
+
+## 8. Full-model forward pass (Qwen1.5-MoE-A2.7B, all 24 MoE layers)
+
+Script: `tools/grouped-gemm-triton/bench/bench_full_model.py` (reuses `Layer`, `LoopNoSync`,
+`PaddedCublas`, `OursNoSync`, `reference` of `bench_moe_real.py` unchanged). Outputs:
+`results/e2e_full_model.md`, `results/e2e_full_model.csv`, per-cell checks
+`results/e2e_full_model_checks.json`, stdout `results/e2e_full_model_raw.log`.
+
+One command (needs all 8 safetensors shards, about 27 GB, in the HF cache; `fetch` downloads them
+on first use):
+
+```
+.venv-moe/bin/python tools/grouped-gemm-triton/bench/bench_full_model.py --parts B,A --stack-layers 2
+# defaults: --tokens 1,32,128,512 --warmup 10 --rounds 5 --iters 10 (50 timed samples per cell)
+```
+
+Reference run: 2026-12-07 09:54-10:08 (+0800), 822.2 s, all checks PASS.
+
+**Why not one resident 24-layer forward pass.** `model.safetensors.index.json` gives
+`total_size` = 28,631,568,384 bytes in bf16; the routed experts alone are
+24 x 60 x 3 x 2048 x 1408 = 12.46e9 parameters. The GPU has 7.60 GiB usable. So the run has two
+parts:
+
+- **Part B**: embedding + the first K decoder layers, all weights resident (fp32; embedding table bf16,
+  cast after the gather, exact), one forward pass per sample, eager and as one CUDA graph. K = 2 is the
+  largest that fits. K = 3 fails reproducibly: `results/e2e_full_model_k3_oom.log`
+  (`torch.OutOfMemoryError` in the first Loop forward, 7.30 GiB allocated by PyTorch). Output
+  checked against transformers 5.24.1 `Qwen2MoeModel` (K layers, CPU, fp32).
+- **Part A**: all 24 layers, loaded one at a time (load outside every timed region), each fed the
+  real output of the previous layer (propagated with Loop). Total = front + sum of per-layer
+  medians + final norm. **It is a sum of separately measured layers, not one end-to-end forward;
+  the bracket is [sum of p25, sum of p75], not an IQR.** Sanity check: next-token perplexity of the
+  propagated 24-layer hidden states on the 512 tokens = 5.853.
+
+Kept in PyTorch, identical in every variant: embedding, RMSNorm, attention (SDPA, causal), router,
+shared expert and its gate. `Attn+Norm+Router` executes the router and discards its output;
+`Attn+Norm+Router+Shared` adds the shared expert; the Amdahl columns use the latter as the
+non-routed time. Dyn-Pad under a graph uses each layer's measured capacity (oracle), as in Table 6.
+In eager mode the variants are interleaved in rotated rounds; in graph mode each variant is
+captured and timed in turn (not interleaved), so a slow drift between variants is not
+cancelled out.
+
+Limits: fp32 only (the generator asserts fp32, `grouped_gemm_triton.py:391`). Batch = one sequence
+(prefill), no KV cache or decode loop. lm_head (fp32) is reported separately. "device used
+(sampled)" is read between measurements and is a lower bound. The Dyn-Pad-beats-CP cells at
+N = 128 are the effect analysed in section 6.
