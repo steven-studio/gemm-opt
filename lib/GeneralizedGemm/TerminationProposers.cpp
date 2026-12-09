@@ -321,6 +321,49 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
     relation(terms.icmp(Predicate::Ule, x, y));
     relation(terms.icmp(Predicate::Ule, y, x));
   }
+  //   4. A state that no loop carries, given one value in the whole program (CutPaths.h,
+  //      onceAssignedDefinitions), that value reading other state: the equality of the state
+  //      with that value. Only for a state that a transition inside a loop reads in its guard
+  //      or in the value it gives a loop-carried variable: a step, a start or a bound computed
+  //      in the outer loop's body (s = i + 1 before the inner loop, j += s inside it). Nothing
+  //      above says anything of such a state: the signs, bounds and orderings are of
+  //      loop-carried variables, and the equalities are to values that read no state. The
+  //      equality holds at the inner loop's cut, where the outer counter stands still, and not
+  //      at the outer loop's, where it has moved: refine keeps it where it holds. A state read
+  //      only by a memory access or a side condition gets none (it bounds no loop). Made last,
+  //      under the same bound as 1 to 3, so those are made as they were.
+  {
+    llvm::SmallVector<std::pair<unsigned, unsigned>> edges;
+    for (const Transition &t : program.transitions)
+      if (t.to != program.exitLocation())
+        edges.push_back({t.from, t.to});
+    std::vector<int> componentOf(program.locationCount, -1);
+    int number = 0;
+    for (const auto &component : cyclicComponents(program.locationCount, edges)) {
+      for (unsigned location : component)
+        componentOf[location] = number;
+      ++number;
+    }
+    llvm::DenseSet<unsigned> readInLoop;
+    for (const Transition &t : program.transitions) {
+      if (t.to == program.exitLocation() || componentOf[t.from] < 0 || componentOf[t.from] != componentOf[t.to])
+        continue;
+      if (t.guard)
+        for (unsigned id : stateSupport(t.guard))
+          readInLoop.insert(id);
+      for (const auto &[id, value] : t.assignments)
+        if (program.state[id].loopCarried)
+          for (unsigned read : stateSupport(value))
+            readInLoop.insert(read);
+    }
+    for (const auto &[id, definition] : onceAssignedDefinitions(program)) { // by state id
+      const StateVar &s = program.state[id];
+      if (s.sort.kind != Sort::BV || s.loopCarried || !readInLoop.count(id) || definition->sort != s.sort ||
+          stateSupport(definition).empty())
+        continue;
+      relation(terms.icmp(Predicate::Eq, stateTerm(id), definition));
+    }
+  }
   return out;
 }
 

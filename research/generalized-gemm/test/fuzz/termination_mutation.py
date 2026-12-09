@@ -115,6 +115,13 @@ MUTANTS = [
      "tryAll(affineRanks(component, inside)) ||\n         tryAll(leastAffineRanks(component, inside))", "false"),
     ("T4 removed", R, "  if (!solve(rest, children))\n    return false;", "  if (!rest.empty())\n    return false;"),
     ("Houdini removed", R, "      for (const CutPath &path : in.set.paths)\n        if (path.to != program.exitLocation())\n          refine(path, active, changed);", "      active.clear();"),
+    # The equality of a state with its one definition (term_definitions.mlir). Neither can make
+    # a verdict wrong, the checker decides: the first loses the proofs that need the equality,
+    # the second makes it for a state that bounds no loop, which the pinned count shows.
+    ("no equality made for a state's one definition", R,
+     "      relation(terms.icmp(Predicate::Eq, stateTerm(id), definition));", "      (void)definition;"),
+    ("a definition's equality made for a state no loop reads", R,
+     " || !readInLoop.count(id) || definition->sort != s.sort", " || definition->sort != s.sort"),
 ]
 
 
@@ -154,6 +161,10 @@ class Worker:
                         "--programs", "120", "--seed", "21", "--jobs", "2", "--catalogue", catalogue]),
             ("unit", [self.build / "generalized-gemm-termination-test", self.build / "loops4.mlir",
                       self.build / "loops8.mlir"]),
+            # The lit file of the proposer's definition equalities, from the snapshot, with
+            # this build's driver (the research CMake project writes the lit configuration).
+            ("lit", [self.args.lit or Path(self.args.llvm_dir).resolve().parents[2] / "bin" / "llvm-lit",
+                     self.build / "lit", "--filter", "term_definitions"]),
         ]
 
     def trial(self, name, filename, old, new):
@@ -181,6 +192,7 @@ def main():
     parser.add_argument("--scratch", required=True)
     parser.add_argument("--llvm-dir", required=True)
     parser.add_argument("--mlir-dir", required=True)
+    parser.add_argument("--lit", default="", help="llvm-lit (default: bin/llvm-lit of the build that holds --llvm-dir)")
     parser.add_argument("--only", default="", help="comma-separated mutant names")
     parser.add_argument("--workers", type=int, default=3)
     args = parser.parse_args()
