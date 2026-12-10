@@ -115,6 +115,19 @@ MUTANTS = [
      "tryAll(affineRanks(component, inside)) ||\n         tryAll(leastAffineRanks(component, inside))", "false"),
     ("T4 removed", R, "  if (!solve(rest, children))\n    return false;", "  if (!rest.empty())\n    return false;"),
     ("Houdini removed", R, "      for (const CutPath &path : in.set.paths)\n        if (path.to != program.exitLocation())\n          refine(path, active, changed);", "      active.clear();"),
+    # The equality of a state with its one definition (term_definitions.mlir). Neither can make
+    # a verdict wrong, the checker decides: the first loses the proofs that need the equality,
+    # the second makes it for a state that bounds no loop, which the pinned count shows.
+    ("no equality made for a state's one definition", R,
+     "      relation(terms.icmp(Predicate::Eq, stateTerm(id), definition));", "      (void)definition;"),
+    ("a definition's equality made for a state no loop reads", R,
+     " || !readInLoop.count(id) || definition->sort != s.sort", " || definition->sort != s.sort"),
+    # The orderings made for each cut (term_cut_orderings.mlir). Proposals again: the first
+    # leaves a cut the live variables only, and loses the nest whose outer counter the inner
+    # loop's exit overwrites; the second gives every cut every loop's variables, the one list
+    # there was before, and loses the fifth nest.
+    ("a cut's orderings over its live variables only", R, "    if (here || nest)\n", "    if (here)\n"),
+    ("a cut's orderings over every loop's variables", R, "    if (here || nest)\n", "    if (true)\n"),
 ]
 
 
@@ -154,6 +167,10 @@ class Worker:
                         "--programs", "120", "--seed", "21", "--jobs", "2", "--catalogue", catalogue]),
             ("unit", [self.build / "generalized-gemm-termination-test", self.build / "loops4.mlir",
                       self.build / "loops8.mlir"]),
+            # The lit files of the proposer's definition equalities and of its orderings, from the snapshot, with
+            # this build's driver (the research CMake project writes the lit configuration).
+            ("lit", [self.args.lit or Path(self.args.llvm_dir).resolve().parents[2] / "bin" / "llvm-lit",
+                     self.build / "lit", "--filter", "term_definitions|term_cut_orderings"]),
         ]
 
     def trial(self, name, filename, old, new):
@@ -181,6 +198,7 @@ def main():
     parser.add_argument("--scratch", required=True)
     parser.add_argument("--llvm-dir", required=True)
     parser.add_argument("--mlir-dir", required=True)
+    parser.add_argument("--lit", default="", help="llvm-lit (default: bin/llvm-lit of the build that holds --llvm-dir)")
     parser.add_argument("--only", default="", help="comma-separated mutant names")
     parser.add_argument("--workers", type=int, default=3)
     args = parser.parse_args()
