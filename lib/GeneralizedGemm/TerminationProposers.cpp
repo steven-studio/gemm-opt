@@ -451,6 +451,70 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
         continue;
       relation(terms.icmp(Predicate::Eq, stateTerm(id), definition));
     }
+
+    //   5. Orderings between a loop-carried variable and a state of 4 (no loop carries it, one
+    //      definition that reads other state), where the two are related by use: a transition
+    //      inside a loop gives the variable a value that reads the state, or has a guard that
+    //      reads both, directly or through the definitions of other such states. An inner
+    //      counter that starts at d = 2 * i and steps by j - d + 1 moves forward only because
+    //      j >= d; 4 says what d is and not how the counter stands to it, and the orderings
+    //      above are of loop-carried variables. Only such pairs, and only at a cut that both
+    //      belong to (as in cutOrderings: live there, or of the cut's nest). They have no
+    //      bound of their own: the pairs are few, and they are made last, so every candidate
+    //      above is made as it was.
+    const std::map<unsigned, Term> definitions = onceAssignedDefinitions(program);
+    auto derived = [&](unsigned id) {
+      auto found = definitions.find(id);
+      const StateVar &s = program.state[id];
+      return found != definitions.end() && s.sort.kind == Sort::BV && !s.loopCarried &&
+             found->second->sort == s.sort && !stateSupport(found->second).empty();
+    };
+    auto derivedBelow = [&](Term root) { // the states of 4 that root reads, through their definitions
+      std::set<unsigned> reached;
+      std::vector<unsigned> work;
+      for (unsigned id : stateSupport(root))
+        work.push_back(id);
+      while (!work.empty()) {
+        unsigned id = work.back();
+        work.pop_back();
+        if (!derived(id) || !reached.insert(id).second)
+          continue;
+        for (unsigned read : stateSupport(definitions.at(id)))
+          work.push_back(read);
+      }
+      return reached;
+    };
+    std::set<std::pair<unsigned, unsigned>> related; // (loop-carried variable, state of 4)
+    for (const Transition &t : program.transitions) {
+      if (t.to == program.exitLocation() || componentOf[t.from] < 0 || componentOf[t.from] != componentOf[t.to])
+        continue;
+      if (t.guard) {
+        std::set<unsigned> below = derivedBelow(t.guard);
+        for (unsigned id : stateSupport(t.guard))
+          if (program.state[id].loopCarried && program.state[id].sort.kind == Sort::BV)
+            for (unsigned other : below)
+              related.insert({id, other});
+      }
+      for (const auto &[id, value] : t.assignments)
+        if (program.state[id].loopCarried && program.state[id].sort.kind == Sort::BV)
+          for (unsigned other : derivedBelow(value))
+            related.insert({id, other});
+    }
+    auto found = live.find(cut);
+    auto belongs = [&](unsigned id) {
+      const StateVar &s = program.state[id];
+      return (found != live.end() && found->second.count(id)) ||
+             (cut < loop.size() && s.location < loop.size() && loop[cut] >= 0 && loop[cut] == loop[s.location]);
+    };
+    for (const auto &[id, other] : related) { // by state ids
+      if (program.state[id].sort != program.state[other].sort || !belongs(id) || !belongs(other))
+        continue;
+      Term x = stateTerm(id), y = stateTerm(other);
+      for (Predicate predicate : {Predicate::Sle, Predicate::Ule, Predicate::Slt, Predicate::Ult}) {
+        addFact(terms.icmp(predicate, x, y));
+        addFact(terms.icmp(predicate, y, x));
+      }
+    }
   }
   return out;
 }

@@ -44,14 +44,15 @@
 // UNREAD: "invariants_kept": 54,
 // UNREAD: "verdict": "PROVEN_TERMINATING"{{$}}
 //
-// A limit, pinned: the equality does not order a counter against such a state. The inner
-// counter starts at %d = 2 * i and steps by j - d + 1, positive only because j >= d. The
-// equality d == 2 * i is kept and does not say so; an ordering of j and d would, and the
-// orderings are of loop-carried variables only.
+// The equality does not order a counter against such a state, and the fifth relation does:
+// the orderings of a loop-carried variable and a state of the fourth relation that a guard or
+// a step relates to it. The inner counter starts at %d = 2 * i and steps by j - d + 1,
+// positive only because j >= d. (Before the fifth relation this was UNKNOWN, "no rank for the
+// SCC at L3": the equality d == 2 * i was kept and did not say so.)
 // RUN: %termreport %s --function=start_scaled | FileCheck %s --check-prefix=SCALED
 // SCALED: "function": "start_scaled"
-// SCALED: "failure": "no rank for the SCC at L3",
-// SCALED: "verdict": "UNKNOWN"
+// SCALED: "failure": "",
+// SCALED: "verdict": "PROVEN_TERMINATING_IF_DEFINED"
 
 func.func @step_next(%n: i8, %m: i8) {
   %c0 = arith.constant 0 : i8

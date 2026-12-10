@@ -128,6 +128,11 @@ MUTANTS = [
     # there was before, and loses the fifth nest.
     ("a cut's orderings over its live variables only", R, "    if (here || nest)\n", "    if (here)\n"),
     ("a cut's orderings over every loop's variables", R, "    if (here || nest)\n", "    if (true)\n"),
+    # The orderings of a loop-carried variable and a state it is related to by use
+    # (term_definitions.mlir, start_scaled; unread pins the count where there is no such pair).
+    ("no ordering made for a variable and a related state", R,
+     "    for (const auto &[id, other] : related) { // by state ids\n      if (",
+     "    for (const auto &[id, other] : related) { // by state ids\n      if (true || "),
 ]
 
 
