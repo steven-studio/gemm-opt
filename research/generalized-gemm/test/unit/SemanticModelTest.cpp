@@ -615,10 +615,17 @@ func.func @f() {
   return
 })", 64, false, "f", limits), K::ResourceLimit, seen);
 
+  // A cf.switch with a repeated case value. Since llvm-project ade4eeb33e5c (2026-11-24,
+  // "[mlir][cf] Reject duplicate case values in cf.switch", #245483, by this repository's
+  // author) MLIR's own verifier rejects it, so the function does not verify and the importer
+  // refuses it as NotVerified before its own check of the cases (SemanticImport.cpp,
+  // "cf.switch with a repeated case", UnsupportedTerminator) is reached. With an MLIR before
+  // that commit the refusal is UnsupportedTerminator. Either way no model is made.
+  // UnsupportedTerminator is still refused above, by llvm.unreachable.
   refused(wrapBody("%v: i8", "i8", R"(
   cf.switch %v : i8, [default: ^t, 1: ^t, 1: ^t]
 ^t:
-  return %v : i8)"), K::UnsupportedTerminator);
+  return %v : i8)"), K::NotVerified);
 
   // Every enumerator has a test above.
   for (int k = (int)K::NotVerified; k <= (int)K::ResourceLimit; ++k) {
