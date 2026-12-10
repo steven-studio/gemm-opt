@@ -357,9 +357,9 @@ holds this.
 **Measurements.** The regression corpus is `loops8.mlir` of the catalogue and the functions of
 `term_verdicts.mlir`, `term_scope.mlir`, `term_records.mlir` and `term_relations.mlir`, 63
 functions; the probes are 50 nested and multi-variable `cf` functions at 8 bits, written for
-this work (their generators are not in the repository). One run of
-`generalized-gemm-termination-report` per function, serially, on an idle machine; times are
-of one run each. "Kept" is `invariants_kept`, "ranks" is `rank_candidates`. The number of
+this work (`test/lit/Inputs/nest_probes_round1.py` and `nest_probes_round2.py`). One run of
+`generalized-gemm-termination-report` per function, serially, on an idle machine
+(`test/fuzz/termination_probe_measure.py`); times are of one run each. "Kept" is `invariants_kept`, "ranks" is `rank_candidates`. The number of
 candidates made before Houdini is not in the report and was not measured.
 
 | | Baseline ff52767 | Step 1 | Step 2 |
