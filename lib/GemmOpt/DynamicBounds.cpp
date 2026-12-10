@@ -253,6 +253,9 @@ void mlir::gemm_opt::analyzeDynamicBounds(NestRecord &r, const std::vector<RootE
       out.reason = "dimension " + std::to_string(one.dimension) + " of the view of " + "CAB"[one.view] +
                    std::string(" is not inside its root without a guard, and its subscript has a negative "
                                "coefficient or constant: no guard is proposed for it");
+      // The guards chosen for the subscripts before this one are no guard of the nest: the
+      // claim is not made, and a reader of the record is given none to rest on.
+      out.guards.clear();
       return;
     }
     NestExtentGuard guard;
