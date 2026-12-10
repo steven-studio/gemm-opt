@@ -1,0 +1,86 @@
+# The records gate (GemmOpt/NestRecordGate.h) under one fault at a time: gemm-opt
+# --check-nest-records runs this project's copy of the gate, and each case below changes one
+# thing of a records file that passes it (nest_records.mlir) or of the input, and reads the
+# gate's reason. A refusal is a line and no failure: the exit code is 0.
+#
+# Which loops a fault reaches says which check found it: the affine GEMMs (@single, @strict)
+# are compared with the recognizer field by field, the scf.for GEMM (@scf_gemm) is checked as
+# a record by itself, and @zero is refused for its status before most checks are reached.
+RUN: %gemm-opt %S/Inputs/gemms.mlir "--authorize=roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=1 --timeout-ms=120000 --rlimit=20000000 -o %t.json
+
+# A record that claims to authorize a lowering is refused whatever else it says: @zero too,
+# before its status is read.
+RUN: sed 's/"authorizes_lowering":false/"authorizes_lowering":true/g' %t.json > %t.auth.json
+RUN: not diff -q %t.json %t.auth.json
+RUN: %gemm-opt %S/Inputs/gemms.mlir --check-nest-records=%t.auth.json | FileCheck %s --check-prefix=AUTH
+AUTH:      nest 0 of single: affine GEMM: record refused: the record claims to authorize a lowering, and no record this pass reads does
+AUTH-NEXT: nest 0 of strict: affine GEMM: record refused: the record claims to authorize a lowering, and no record this pass reads does
+AUTH-NEXT: nest 0 of scf_gemm: record refused: the record claims to authorize a lowering, and no record this pass reads does
+AUTH-NEXT: nest 0 of zero: record refused: the record claims to authorize a lowering, and no record this pass reads does
+AUTH-NEXT: // 0 usable, 4 refused
+
+# A field that is missing: the reason names it, and nothing is read in its place.
+RUN: sed 's/"ordered_fold_verified":true,//' %t.json > %t.nofold.json
+RUN: not diff -q %t.json %t.nofold.json
+RUN: %gemm-opt %S/Inputs/gemms.mlir --check-nest-records=%t.nofold.json | FileCheck %s --check-prefix=FIELD
+FIELD:      nest 0 of single: affine GEMM: record refused: the record is incomplete: `nest.ordered_fold_verified` is no boolean
+FIELD-NEXT: nest 0 of strict: affine GEMM: record refused: the record is incomplete: `nest.ordered_fold_verified` is no boolean
+FIELD-NEXT: nest 0 of scf_gemm: record refused: the record is incomplete: `nest.ordered_fold_verified` is no boolean
+FIELD-NEXT: nest 0 of zero: record refused: the record's status is NO_GEMM
+FIELD-NEXT: // 0 usable, 4 refused
+
+# The function's roots are checked apart from the binding. An argument the nest does not read
+# leaves the nest's binding as it was (the other functions' records still pass) and makes the
+# function another version of itself.
+RUN: sed 's/^func.func @single(\(.*\)) {$/func.func @single(\1, %%u: memref<4xf32>) {/' %S/Inputs/gemms.mlir > %t.roots.mlir
+RUN: not diff -q %S/Inputs/gemms.mlir %t.roots.mlir
+RUN: %gemm-opt %t.roots.mlir --check-nest-records=%t.json | FileCheck %s --check-prefix=ROOTS
+ROOTS:      nest 0 of single: affine GEMM: record refused: the record's function has 3 roots and single has 4: the record is about another version of the function
+ROOTS-NEXT: nest 0 of strict: affine GEMM: record agrees:
+ROOTS-NEXT: nest 0 of scf_gemm: record usable
+ROOTS:      // 2 usable, 2 refused
+
+# A file with the records of one function says nothing of the others.
+RUN: %gemm-opt %S/Inputs/gemms.mlir --function=single "--authorize=roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=1 --timeout-ms=120000 --rlimit=20000000 -o %t.one.json
+RUN: %gemm-opt %S/Inputs/gemms.mlir --check-nest-records=%t.one.json | FileCheck %s --check-prefix=ABSENT
+ABSENT:      nest 0 of single: affine GEMM: record agrees:
+ABSENT-NEXT: nest 0 of strict: affine GEMM: record refused: no record of function strict
+ABSENT-NEXT: nest 0 of scf_gemm: record refused: no record of function scf_gemm
+ABSENT-NEXT: nest 0 of zero: record refused: no record of function zero
+ABSENT-NEXT: // 1 usable, 3 refused
+
+# A record that differs from the recognizer in one field: M. Only the comparison with the
+# recognizer reads the extents, so the record of the scf.for GEMM, which has none, still
+# passes by itself.
+RUN: sed 's/"M":16/"M":15/' %t.json > %t.m.json
+RUN: not diff -q %t.json %t.m.json
+RUN: %gemm-opt %S/Inputs/gemms.mlir --check-nest-records=%t.m.json | FileCheck %s --check-prefix=EXTENT
+EXTENT:      nest 0 of single: affine GEMM: record refused: the record's M is 15 and the lowering's is 16
+EXTENT-NEXT: nest 0 of strict: affine GEMM: record refused: the record's M is 15 and the lowering's is 16
+EXTENT-NEXT: nest 0 of scf_gemm: record usable
+EXTENT:      // 1 usable, 3 refused
+
+# Claims that hold for a range of the arguments only are no claims about every run.
+RUN: sed 's/"scope":\[\]/"scope":[{"argument":0,"lower":1,"upper":2}]/' %t.json > %t.scope.json
+RUN: not diff -q %t.json %t.scope.json
+RUN: %gemm-opt %S/Inputs/gemms.mlir --check-nest-records=%t.scope.json | FileCheck %s --check-prefix=SCOPE
+SCOPE:      nest 0 of single: affine GEMM: record refused: the record's claims hold for a range of arguments only, and the lowering is for every value
+SCOPE-NEXT: nest 0 of strict: affine GEMM: record refused: the record's claims hold for a range of arguments only, and the lowering is for every value
+SCOPE-NEXT: nest 0 of scf_gemm: record refused: the record's claims hold for a range of arguments only, and the lowering is for every value
+SCOPE:      // 0 usable, 4 refused
+
+# The one status other than VERIFIED the gate takes, and only for a loop the affine
+# recognizer finds no GEMM in: VERIFIED_NOT_MAPPED when every refusal says that a view has no
+# affine closed form (B[k * k][j] of Inputs/refusal_gate_negative.mlir).
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --function=k_squared --index-bit-width=64 "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=4 --timeout-ms=30000 --max-rounds=40 -o %t.k.json
+RUN: FileCheck %s --check-prefix=TABLES-RECORD < %t.k.json
+TABLES-RECORD: "status":"VERIFIED_NOT_MAPPED"
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --function=k_squared --check-nest-records=%t.k.json | FileCheck %s --check-prefix=TABLES
+TABLES:      nest 0 of k_squared: record usable (views by tables)
+TABLES-NEXT: // 1 usable, 0 refused
+# Any other refusal beside it, and the record is refused for its status.
+RUN: sed 's/"refusals":\["/"refusals":["another reason","/' %t.k.json > %t.k.more.json
+RUN: not diff -q %t.k.json %t.k.more.json
+RUN: %gemm-opt %S/Inputs/refusal_gate_negative.mlir --function=k_squared --check-nest-records=%t.k.more.json | FileCheck %s --check-prefix=TABLES-MORE
+TABLES-MORE:      nest 0 of k_squared: record refused: the record's status is VERIFIED_NOT_MAPPED: another reason
+TABLES-MORE-NEXT: // 0 usable, 1 refused
