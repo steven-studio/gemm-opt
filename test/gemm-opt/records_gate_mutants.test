@@ -1,0 +1,32 @@
+# The records gate (GemmOpt/NestRecordGate.h) under every mutant of a record that passes it:
+# gemm-opt --check-nest-records on the records of Inputs/gemms.mlir, each with one change
+# (Inputs/mutate_records.py).
+#
+#   - A deletion mutant for every key of the function's object, generated from the record:
+#     the gate must name the key it misses, and a key it does not read changes nothing.
+#   - The edits of Inputs/record_edits.json: one value changed, each for one reason the gate
+#     has to refuse. Those after "What only a contract reads" are of keys the gate does not
+#     read, and it says of them what it says of the record as written.
+#
+# The expected files are what the tool printed when the test was written, one line a mutant.
+# A line that changes is a change of what the gate reads or says.
+RUN: %gemm-opt %S/Inputs/gemms.mlir "--authorize=roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=1 --timeout-ms=120000 --rlimit=20000000 -o %t.json
+
+# @single, an affine GEMM: the record by itself, then field by field against the recognizer.
+RUN: %python %S/Inputs/mutate_records.py --gemm-opt %gemm-opt --input %S/Inputs/gemms.mlir --records %t.json --function single --mode gate --edits %S/Inputs/record_edits.json --scratch %t.mutant.json > %t.single.txt
+RUN: diff %S/Inputs/records_gate_mutants.expected %t.single.txt
+
+# @scf_gemm, in which the affine recognizer finds no GEMM: the record by itself, and so the
+# shorter list of keys.
+RUN: %python %S/Inputs/mutate_records.py --gemm-opt %gemm-opt --input %S/Inputs/gemms.mlir --records %t.json --function scf_gemm --mode gate --scratch %t.mutant.json > %t.scf.txt
+RUN: diff %S/Inputs/records_gate_mutants_scf.expected %t.scf.txt
+
+# What no edit of a record's keys reaches. A file that is no JSON is an error, not a refusal.
+RUN: echo 'no records' > %t.bad.json
+RUN: not %gemm-opt %S/Inputs/gemms.mlir --check-nest-records=%t.bad.json 2>&1 | FileCheck %s --check-prefix=NOJSON
+NOJSON: gemm-opt: --check-nest-records: {{.*}}.bad.json is no JSON:
+# A loop with no binding (Inputs/unbound.mlir reads a memref that is no root of its function)
+# has no record that is about it, whatever the file holds.
+RUN: %gemm-opt %S/Inputs/unbound.mlir --check-nest-records=%t.json | FileCheck %s --check-prefix=UNBOUND
+UNBOUND:      nest 0 of viewed: record refused: no binding: the loop reads a memref that is no root of the function
+UNBOUND-NEXT: // 0 usable, 1 refused
