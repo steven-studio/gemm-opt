@@ -419,3 +419,52 @@ expectation was changed to `NotVerified`; the test passes again (37739 checks, 0
 The whole research CTest was then run again at c97c88f: 30 of 30 passed, 3908 s at `-j 3`
 (`generalized-gemm-synthesis` 865 s of its 900 s limit under that load).
 The refusal was fail-closed throughout.
+
+### Orderings against a state related by use (2026-12-11, base 0df7215)
+
+The probe left above, `c2_step_scaled_distance`, needs the inner counter at or above
+`i2 = 2 * i`, a state that no loop carries. A fifth relation makes the orderings of a
+loop-carried variable and a state of the fourth relation (no loop carries it, one definition
+that reads other state) where the two are related by use: a transition inside a loop gives the
+variable a value that reads the state, or has a guard that reads both, directly or through the
+definitions of other such states. Only such pairs, at the cuts both belong to (live there, or
+of the cut's nest), made last and with no bound of their own. In `c2` the distance and the
+step are values of one block, so they are part of the counter's step and the one pair is the
+counter and `i2`. Proposer only; the checker is unchanged.
+
+Measured as above (`termination_probe_measure.py`, one run a function, one tree after the
+other).
+
+| | main 0df7215 | With the fifth relation (0c575be) |
+| --- | --- | --- |
+| Probes decided / UNKNOWN (of 50) | 49 / 1 | 50 / 0 |
+| Probes: Z3 queries | 4344 | 3920 |
+| Probes: kept | 5186 | 5208 |
+| Probes: ranks | 239 | 200 |
+| Probes: seconds | 40.9 | 38.1 |
+| Regression decided / UNKNOWN (of 63) | 57 / 6 | 57 / 6 |
+| Regression: Z3 queries | 3421 | 3416 |
+| Regression: kept | 2618 | 2674 |
+| Regression: ranks | 281 | 281 |
+| Regression: seconds | 44.0 | 41.9 |
+| Research CTest passed (of 30, `-j 3`, one run) | 30, 3908 s | 29, 4147 s |
+| `generalized-gemm-termination` alone | 144.2 s | 140.7 s |
+| `generalized-gemm-synthesis` alone | 494.0 s (see below) | 639.5 s |
+
+`c2_step_scaled_distance` goes from UNKNOWN (456 queries, 2.26 s) to
+PROVEN_TERMINATING_IF_DEFINED (37 queries, 0.28 s). No other verdict changed, of the probes
+or of the regression corpus; the pinned counts of `term_relations.mlir` (105, 84, 105) are as
+they were, and `step_first` and `step_first_literal` keep more (188 to 216, 161 to 189). The
+exhaustive oracle over the probes gives 0 disagreements. `start_scaled` of
+`term_definitions.mlir`, pinned as UNKNOWN before, is now pinned as proved; one more mutant in
+`termination_mutation.py` (no ordering made for such a pair), killed by that file, with the
+five proposer mutants before it.
+
+**The CTest row.** The one test that did not pass is `generalized-gemm-synthesis`, at its
+900 s limit with three tests running at once; alone on the same tree it passes in 639.5 s. On
+main under the same load it took 865 s of the 900. The two numbers of the last row are not
+one experiment: the 494.0 s on main was measured by the repository's author in a separate
+run (with `generalized-gemm-synthesis-programs` at 178.2 s), the 639.5 s here, at another
+time, once each. Whether this change makes that test slower is therefore not known. What is
+known is that its limit leaves no margin under load, at main as here.
+
