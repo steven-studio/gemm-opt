@@ -25,3 +25,12 @@ foreach(target gemm-opt-nest-binding gemm-opt-core)
     target_compile_options(${target} PUBLIC -fno-rtti)
   endif()
 endforeach()
+
+# The unit test of the exact integer linear algebra (GemmOpt/IntegerLattice.h): one case per
+# public function, its exact result and its std::nullopt fallback.
+if(GEMM_OPT_ENABLE_TESTS)
+  add_executable(integer-lattice-test "${PROJECT_SOURCE_DIR}/test/integer-lattice/IntegerLatticeTest.cpp")
+  target_link_libraries(integer-lattice-test PRIVATE gemm-opt-core)
+  target_compile_options(integer-lattice-test PRIVATE -Wall -Wextra -Wpedantic)
+  add_test(NAME integer-lattice-unit COMMAND integer-lattice-test)
+endif()
