@@ -375,6 +375,7 @@ candidates made before Houdini is not in the report and was not measured.
 | Regression: ranks | 281 | 281 | 281 |
 | Regression: seconds | 46.8 | 46.9 | 46.6 |
 | Research CTest passed (of 30, `-j 3`) | 28 | 29 | 29 |
+| The same, after the unit test's expectation was changed (c97c88f) | | | 30 |
 
 No verdict of the regression corpus changed in either step, and the three pinned counts of
 `term_relations.mlir` (105, 84, 105) are as they were. Other counts of that file moved:
@@ -415,4 +416,6 @@ with a repeated case value to be refused as `UnsupportedTerminator`. Since llvm-
 ade4eeb33e5c (2026-11-24, #245483) MLIR's verifier rejects such a switch itself, so the
 importer refuses the function as `NotVerified` before its own check is reached. The
 expectation was changed to `NotVerified`; the test passes again (37739 checks, 0 failures).
+The whole research CTest was then run again at c97c88f: 30 of 30 passed, 3908 s at `-j 3`
+(`generalized-gemm-synthesis` 865 s of its 900 s limit under that load).
 The refusal was fail-closed throughout.
