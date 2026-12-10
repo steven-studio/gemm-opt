@@ -39,6 +39,9 @@ private:
 
   // Houdini.
   std::vector<Term> invariantCandidates(unsigned cut);
+  std::map<unsigned, std::set<unsigned>> liveStates();
+  std::vector<int> loopOf();
+  std::vector<Term> cutOrderings(unsigned cut);
   Term guarded(Term fact);
   bool refine(const CutPath &path, std::map<unsigned, std::vector<Term>> &active,
               bool &changed);
@@ -77,6 +80,8 @@ private:
   const SemanticProgram &program;
   TermContext &terms;
   std::map<unsigned, Term> known;
+  std::map<unsigned, std::set<unsigned>> live; // liveStates(), made once by invariants()
+  std::vector<int> loop;                       // loopOf(), likewise
   unsigned rankAttempts = 0;
 };
 
@@ -119,8 +124,104 @@ Term Proposer::guarded(Term fact) {
   return terms.logicalOr(excused, fact);
 }
 
+/// The states whose value, or whose shadow, a run that stands at a cut may still read: by the
+/// condition of a path that leaves the cut, by a value such a path writes to memory, by a side
+/// condition of a block reached from the cut, or by the value a path gives a state that is
+/// read after the cut where the path ends. The least such sets, over the paths between cuts.
+/// It only chooses what is proposed: a state wrongly left out costs a candidate, never a proof.
+std::map<unsigned, std::set<unsigned>> Proposer::liveStates() {
+  auto reads = [](Term root, std::set<unsigned> &into) {
+    if (!root)
+      return false;
+    bool grew = false;
+    llvm::DenseSet<Term> seen;
+    std::function<void(Term)> visit = [&](Term t) {
+      if (!seen.insert(t).second)
+        return;
+      if (t->op == TermOp::State || t->op == TermOp::Shadow)
+        grew = into.insert(t->index).second || grew;
+      for (Term a : t->args)
+        visit(a);
+    };
+    visit(root);
+    return grew;
+  };
+  std::map<unsigned, std::set<unsigned>> at;
+  for (unsigned cut : in.cuts)
+    at[cut];
+  for (const StopSite &site : in.set.sites)
+    if (!site.fromEntry && at.count(site.from)) {
+      reads(site.reached, at[site.from]);
+      reads(site.violated, at[site.from]);
+    }
+  for (const CutPath &path : in.set.paths)
+    if (!path.fromEntry && at.count(path.from)) {
+      reads(path.condition, at[path.from]);
+      for (Term written : path.memory)
+        reads(written, at[path.from]);
+    }
+  for (bool changed = true; changed;) {
+    changed = false;
+    for (const CutPath &path : in.set.paths) {
+      if (path.fromEntry || !at.count(path.from) || !at.count(path.to))
+        continue;
+      std::set<unsigned> &source = at[path.from];
+      for (unsigned id : std::set<unsigned>(at[path.to])) // a copy: from and to may be one cut
+        for (Term value : {path.state[id], path.shadow[id]})
+          changed = (value ? reads(value, source) : source.insert(id).second) || changed;
+    }
+  }
+  return at;
+}
+
+/// For each location, the number of the outermost loop it stands in (the cyclic component of
+/// the transitions that do not leave the function), or -1.
+std::vector<int> Proposer::loopOf() {
+  llvm::SmallVector<std::pair<unsigned, unsigned>> edges;
+  for (const Transition &t : program.transitions)
+    if (t.to != program.exitLocation())
+      edges.push_back({t.from, t.to});
+  std::vector<int> componentOf(program.locationCount, -1);
+  int number = 0;
+  for (const auto &component : cyclicComponents(program.locationCount, edges)) {
+    for (unsigned location : component)
+      componentOf[location] = number;
+    ++number;
+  }
+  return componentOf;
+}
+
+/// Orderings between the variables that a loop carries and that belong to `cut`, and the
+/// parameters: the first eight such variables by state id, and parameters up to ten terms in
+/// all. A variable belongs to a cut where it is live (liveStates), or where it is a variable
+/// of the nest the cut stands in (loopOf). The second is needed where the first fails: the
+/// counter of an outer loop that the inner loop's exit overwrites is read by nothing at the
+/// inner loop's cut, and the outer loop's rank still needs the inner counter at or above it.
+std::vector<Term> Proposer::cutOrderings(unsigned cut) {
+  std::vector<Term> ordered, out;
+  auto found = live.find(cut);
+  for (const StateVar &s : program.state) { // by state id
+    if (!s.loopCarried || s.sort.kind != Sort::BV || ordered.size() >= 8)
+      continue;
+    bool here = found != live.end() && found->second.count(s.id);
+    bool nest = cut < loop.size() && s.location < loop.size() && loop[cut] >= 0 && loop[cut] == loop[s.location];
+    if (here || nest)
+      ordered.push_back(terms.state(s.id, s.sort));
+  }
+  for (const Parameter &p : program.parameters)
+    if (p.sort.kind == Sort::BV && ordered.size() < 10)
+      ordered.push_back(terms.param(p.id, p.sort));
+  for (Term x : ordered)
+    for (Term y : ordered) {
+      if (x == y || x->sort != y->sort)
+        continue;
+      for (Predicate predicate : {Predicate::Sle, Predicate::Ule, Predicate::Slt, Predicate::Ult})
+        out.push_back(terms.icmp(predicate, x, y));
+    }
+  return out;
+}
+
 std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
-  (void)cut;
   std::vector<Term> out;
   llvm::DenseSet<Term> unique;
   auto add = [&](Term t) {
@@ -225,25 +326,22 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
     }
   }
 
-  // Orderings between the loop's variables and the parameters.
-  std::vector<Term> ordered;
-  for (const StateVar &s : program.state)
-    if (s.loopCarried && s.sort.kind == Sort::BV && ordered.size() < 8)
-      ordered.push_back(terms.state(s.id, s.sort));
-  for (const Parameter &p : program.parameters)
-    if (p.sort.kind == Sort::BV && ordered.size() < 10)
-      ordered.push_back(terms.param(p.id, p.sort));
-  for (Term x : ordered)
-    for (Term y : ordered) {
-      if (x == y || x->sort != y->sort)
-        continue;
-      addFact(terms.icmp(Predicate::Sle, x, y));
-      addFact(terms.icmp(Predicate::Ule, x, y));
-      addFact(terms.icmp(Predicate::Slt, x, y));
-      addFact(terms.icmp(Predicate::Ult, x, y));
-    }
   if (out.size() > in.limits.maxInvariantCandidates)
     out.resize(in.limits.maxInvariantCandidates);
+
+  // Orderings, for this cut alone: between the loop-carried variables live here and the
+  // parameters (cutOrderings). Everything above is made for every cut alike and cut at the
+  // limit by itself; the orderings have a bound of their own, half the limit, so a function of
+  // many nests, whose variables fill the limit above, still gets the orderings of the nest
+  // that a cut stands in. A variable that nothing reads after the cut gets none.
+  {
+    unique.clear();
+    unique.insert(out.begin(), out.end());
+    const size_t before = out.size(), bound = in.limits.maxInvariantCandidates / 2;
+    for (Term fact : cutOrderings(cut))
+      if (out.size() - before + 2 <= bound)
+        addFact(fact);
+  }
 
   // Relations that the program's own paths state. They are made after the cut above and have a
   // bound of their own, a quarter of the limit: every candidate made before them is made, and
@@ -253,9 +351,9 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
   //   1. A state whose every change, along every path, gives it the value of one other state
   //      that is no constant: their equality. The argument of an scf.while's after region is
   //      given the loop's counter at each iteration, and the rank of the loop needs the two
-  //      equal in the body. (The orderings above say so of the first eight loop-carried
-  //      variables, where the limit leaves them room; an scf.while has two such variables a
-  //      loop, a function of two nests of three has twelve, and the limit cuts orderings first.)
+  //      equal in the body. (The orderings above say so only of the variables that belong to
+  //      a cut, eight at most, and under their bound; an scf.while has two such variables a
+  //      loop, and a nest of three has six of its own.)
   //   2. A state that some path copies into a loop-carried variable, and that a path gives the
   //      sum of another state and a state or a constant: that equality. A counter stepped
   //      before the inner loop is held as such a sum across that loop.
@@ -333,17 +431,7 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
   //      only by a memory access or a side condition gets none (it bounds no loop). Made last,
   //      under the same bound as 1 to 3, so those are made as they were.
   {
-    llvm::SmallVector<std::pair<unsigned, unsigned>> edges;
-    for (const Transition &t : program.transitions)
-      if (t.to != program.exitLocation())
-        edges.push_back({t.from, t.to});
-    std::vector<int> componentOf(program.locationCount, -1);
-    int number = 0;
-    for (const auto &component : cyclicComponents(program.locationCount, edges)) {
-      for (unsigned location : component)
-        componentOf[location] = number;
-      ++number;
-    }
+    const std::vector<int> &componentOf = loop;
     llvm::DenseSet<unsigned> readInLoop;
     for (const Transition &t : program.transitions) {
       if (t.to == program.exitLocation() || componentOf[t.from] < 0 || componentOf[t.from] != componentOf[t.to])
@@ -413,9 +501,10 @@ std::map<unsigned, Term> Proposer::invariants() {
   if (in.cuts.empty())
     return result;
   std::map<unsigned, std::vector<Term>> active;
-  std::vector<Term> candidates = invariantCandidates(0);
+  live = liveStates();
+  loop = loopOf();
   for (unsigned cut : in.cuts)
-    active[cut] = candidates;
+    active[cut] = invariantCandidates(cut);
   try {
     bool changed = true;
     while (changed) {

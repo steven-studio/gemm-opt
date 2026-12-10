@@ -122,6 +122,12 @@ MUTANTS = [
      "      relation(terms.icmp(Predicate::Eq, stateTerm(id), definition));", "      (void)definition;"),
     ("a definition's equality made for a state no loop reads", R,
      " || !readInLoop.count(id) || definition->sort != s.sort", " || definition->sort != s.sort"),
+    # The orderings made for each cut (term_cut_orderings.mlir). Proposals again: the first
+    # leaves a cut the live variables only, and loses the nest whose outer counter the inner
+    # loop's exit overwrites; the second gives every cut every loop's variables, the one list
+    # there was before, and loses the fifth nest.
+    ("a cut's orderings over its live variables only", R, "    if (here || nest)\n", "    if (here)\n"),
+    ("a cut's orderings over every loop's variables", R, "    if (here || nest)\n", "    if (true)\n"),
 ]
 
 
@@ -161,10 +167,10 @@ class Worker:
                         "--programs", "120", "--seed", "21", "--jobs", "2", "--catalogue", catalogue]),
             ("unit", [self.build / "generalized-gemm-termination-test", self.build / "loops4.mlir",
                       self.build / "loops8.mlir"]),
-            # The lit file of the proposer's definition equalities, from the snapshot, with
+            # The lit files of the proposer's definition equalities and of its orderings, from the snapshot, with
             # this build's driver (the research CMake project writes the lit configuration).
             ("lit", [self.args.lit or Path(self.args.llvm_dir).resolve().parents[2] / "bin" / "llvm-lit",
-                     self.build / "lit", "--filter", "term_definitions"]),
+                     self.build / "lit", "--filter", "term_definitions|term_cut_orderings"]),
         ]
 
     def trial(self, name, filename, old, new):
