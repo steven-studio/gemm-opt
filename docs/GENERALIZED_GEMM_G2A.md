@@ -315,3 +315,104 @@ so whether T3 or the search after it finds a rank still depends on the solver; o
 verdict no longer does, for ranks within the bound above. No test requires that it is T3
 that succeeds. `c_wrap` and `j_step_wrap` are `UNKNOWN` as before (Left for G2b). Z3 was not
 downgraded, and no version of it is required.
+
+## Invariant candidates for nests (2026-12-10, Z3 4.13.3, base ff52767)
+
+Two changes to the Houdini candidates of `TerminationProposers.cpp`, for nested loops and
+functions of several nests. Both are in the untrusted proposer: the checker
+(`TerminationCertificate.cpp`, `TerminationObligations.cpp`) is unchanged, and every fact is
+still kept only where the solver shows it on every path into a cut, then checked again in the
+certificate.
+
+**Step 1, the equality of a state with its one definition** (commit 1fecab6). A value computed
+in an outer loop's body and used by the inner loop as its step is held in a state that no loop
+carries. The signs, bounds and orderings were of loop-carried variables only, and the
+equalities were to values that read no state, so nothing was said of such a state and the
+inner loop had no rank. The proposer now makes `s == definition` (`onceAssignedDefinitions`)
+for a BV state that no loop carries and that a transition inside a loop reads in its guard or
+in the value it gives a loop-carried variable, as a fourth relation under the relations' bound
+(a quarter of `maxInvariantCandidates`).
+
+**Step 2, orderings made for each cut.** There was one list of orderings for all cuts: the
+first eight loop-carried variables of the function and the parameters, made last under the
+limit of 600 candidates. A function of four nests of two has eight such variables, so a fifth
+nest got none, and the limit cut the orderings before that. That list is gone. Each cut now
+gets the orderings of the variables that belong to it (still eight at most, and parameters up
+to ten terms), under a bound of their own (half the limit), after the other candidates have
+been cut at the limit by themselves. A loop-carried variable belongs to a cut where
+
+- it is live there: the condition of a path leaving the cut, a value such a path writes to
+  memory, a side condition of a block reached from the cut, or the value given to a state
+  live at the next cut reads it (`liveStates`, a backward fixed point over the cut paths); or
+- it is a variable of the nest the cut stands in (`loopOf`, the cyclic component of the
+  transition graph).
+
+Liveness alone is not enough, and this was measured, not foreseen: with the first rule only,
+five probes that were proved became UNKNOWN (`p04_inner_steps_outer_nsw`, `p05_jump_nsw`,
+`p34_dowhile_nsw`, `b_jump_x1`, `b_jump_x3`). Where the inner loop's exit overwrites the outer
+counter, nothing reads the outer counter at the inner loop's cut, and the outer loop's rank
+still needs the inner counter at or above it there. A mutant of `termination_mutation.py`
+holds this.
+
+**Measurements.** The regression corpus is `loops8.mlir` of the catalogue and the functions of
+`term_verdicts.mlir`, `term_scope.mlir`, `term_records.mlir` and `term_relations.mlir`, 63
+functions; the probes are 50 nested and multi-variable `cf` functions at 8 bits, written for
+this work (their generators are not in the repository). One run of
+`generalized-gemm-termination-report` per function, serially, on an idle machine; times are
+of one run each. "Kept" is `invariants_kept`, "ranks" is `rank_candidates`. The number of
+candidates made before Houdini is not in the report and was not measured.
+
+| | Baseline ff52767 | Step 1 | Step 2 |
+| --- | --- | --- | --- |
+| Probes decided / UNKNOWN (of 50) | 36 / 14 | 43 / 7 | 49 / 1 |
+| Probes: Z3 queries | 9537 | 5687 | 4344 |
+| Probes: kept | 5769 | 5826 | 5186 |
+| Probes: ranks | 680 | 383 | 239 |
+| Probes: seconds | 80.8 | 63.6 | 46.1 |
+| Regression decided / UNKNOWN (of 63) | 57 / 6 | 57 / 6 | 57 / 6 |
+| Regression: Z3 queries | 3401 | 3402 | 3421 |
+| Regression: kept | 2572 | 2584 | 2618 |
+| Regression: ranks | 281 | 281 | 281 |
+| Regression: seconds | 46.8 | 46.9 | 46.6 |
+| Research CTest passed (of 30, `-j 3`) | 28 | 29 | 29 |
+
+No verdict of the regression corpus changed in either step, and the three pinned counts of
+`term_relations.mlir` (105, 84, 105) are as they were. Other counts of that file moved:
+`step_first` 182 to 188 and `step_first_literal` 155 to 161 in step 1; `two_nests` 506 to 532,
+`two_small` 568 to 582 (228 to 243 queries) and `ne_carried` 286 to 280 in step 2.
+
+| Probe | Baseline | Step 1 | Step 2 |
+| --- | --- | --- | --- |
+| `p13_step_derived_nsw`, `a1_step_i_plus_1` (one program) | UNKNOWN, 416 queries | proved, 34 | proved, 34 |
+| `a2_step_n_minus_i` | UNKNOWN, 352 | proved, 34 | proved, 34 |
+| `a3_step_gap` | UNKNOWN, 433 | proved, 36 | proved, 36 |
+| `a7_step_masked` | UNKNOWN, 407 | proved, 35 | proved, 35 |
+| `a11_step_down` | UNKNOWN, 418 | proved, 34 | proved, 34 |
+| `a10_step_two_levels` | UNKNOWN, 1705 | proved, 70 | proved, 70 |
+| `b_jump_x4`, `x5`, `x6` | UNKNOWN, 332, 400, 498 | UNKNOWN | proved, 202, 281, 386 |
+| `b_distance_x4`, `x5`, `x6` | UNKNOWN, 500, 626, 710 | UNKNOWN | proved, 201, 289, 385 |
+| `c2_step_scaled_distance` | UNKNOWN, 431 | UNKNOWN, 456 | UNKNOWN, 456 |
+
+`c2_step_scaled_distance` is left: the inner loop starts at `d = 2 * i`, the equality
+`d == 2 * i` is kept, and the rank needs an ordering between the counter and `d`, a state that
+no loop carries; orderings are of loop-carried variables. `start_scaled` of
+`term_definitions.mlir` pins it.
+
+The exhaustive oracle (`termination_exhaustive.py`) over the probes gives 0 disagreements at
+the baseline and at step 2 (it was not run over them at step 1; the oracle's CTest row passed
+at all three). Of the CTest rows, `generalized-gemm-unit` failed at all three for a
+reason outside this work (below), and `generalized-gemm-synthesis` ran into its 900 s limit at
+the baseline under the load of three tests at once; alone it passes at the baseline and at
+step 1 (545 s and 542 s, 7498 checks).
+
+**Tests.** `term_definitions.mlir` (step 1) and `term_cut_orderings.mlir` (step 2); four
+mutants in `termination_mutation.py`, each killed by those files: no equality made for a
+definition; the equality made for a state no loop reads; a cut's orderings over its live
+variables only; a cut's orderings over every loop's variables.
+
+**`generalized-gemm-unit` and MLIR's verifier.** The unit test's I3 expected a `cf.switch`
+with a repeated case value to be refused as `UnsupportedTerminator`. Since llvm-project
+ade4eeb33e5c (2026-11-24, #245483) MLIR's verifier rejects such a switch itself, so the
+importer refuses the function as `NotVerified` before its own check is reached. The
+expectation was changed to `NotVerified`; the test passes again (37739 checks, 0 failures).
+The refusal was fail-closed throughout.
