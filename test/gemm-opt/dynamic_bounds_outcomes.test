@@ -1,0 +1,70 @@
+# The outcomes of gemm.dynamic_bounds.in_bounds (GemmOpt/DynamicBounds.h) that
+# dynamic_bounds.test and rule_fast_path.test do not reach: PROVEN with no guard, UNKNOWN
+# because no guard is proposed, and a nest the claim does not apply to. The first two are
+# asked of the solver.
+#
+# Every line below is what the tool printed when the test was written.
+DEFINE: %{opts} = "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=1 --timeout-ms=30000 --max-points=1024
+DEFINE: %{scope} = "--scope=3:1:2,4:1:2,5:1:2"
+
+# 1. No guard is needed (Inputs/dynamic_bounds_outcomes.mlir, @wide: extents of 128 at an
+# 8-bit index). The solver is asked once per subscript, without a guard, and each is inside.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=wide --index-bit-width=8 %{opts} %{scope} --rule-fast-path=false -o %t.wide.json
+RUN: FileCheck %s --check-prefix=WIDE < %t.wide.json
+WIDE:      "dynamic_bounds":{"in_bounds":{
+WIDE-SAME: "obligations":[{"answer":"unsat","dimension":0,"extent":"128","index":"level0","proved":true,"view":"C","without_guard":true},
+WIDE-SAME: {"answer":"unsat","dimension":1,"extent":"128","index":"level1","proved":true,"view":"B","without_guard":true}],
+WIDE-SAME: "queries":6,"reason":"every subscript is below its extent at every value of the parameters: no guard is needed",
+WIDE-SAME: "status":"PROVEN","tier":"SYMBOLIC"},"runtime_guard":[],"verified_by":"live_z3"}
+WIDE:      "status":"VERIFIED_NOT_MAPPED"
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=wide --index-bit-width=8 --target=abstract --records=%t.wide.json | FileCheck %s --check-prefix=WIDE-CONTRACT
+WIDE-CONTRACT:     in bounds: PROVEN at SYMBOLIC, at every value of the extents that is at least 1, under 0 guard(s); no range of the scope is a premise of it; verified by live_z3
+WIDE-CONTRACT-NOT: runtime guard:
+# The first layer of the refusal-only gate evaluates the contract's data itself and does not
+# read the index width into it: with no conjunct of a guard it refuses each subscript.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=wide --index-bit-width=8 --target=systolic --records=%t.wide.json | FileCheck %s --check-prefix=WIDE-HANDOFF
+WIDE-HANDOFF: nest 0 of wide: target systolic: refused: dimension 0 of the view of C is not kept inside root 2 by the contract's runtime guard: neither the root's type nor a conjunct of the guard says the extent is as much as its greatest subscript plus one at every value of the run
+WIDE-HANDOFF: // 0 accepted, 1 refused
+# The rule fast path (on by default) states the same nest by the rule dynamic-bounds, whose
+# guard E >=u U it instantiates for each subscript: the weaker claim, under six conjuncts
+# that the solver's answer shows are not needed at this width. No query is made.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=wide --index-bit-width=8 %{opts} %{scope} -o %t.wide.fast.json
+RUN: FileCheck %s --check-prefix=WIDE-FAST < %t.wide.fast.json
+WIDE-FAST:      "obligations":[{"answer":"not asked: an instance of rule dynamic-bounds.unsigned","dimension":0,"extent":"128","index":"level0","proved":true,"view":"C","without_guard":false},
+WIDE-FAST-SAME: "queries":0,"reason":"every subscript is below its extent at every value of the parameters that is at least 1, under the runtime guard",
+WIDE-FAST-SAME: "status":"PROVEN","tier":"SYMBOLIC"},"runtime_guard":[{"constant":0,"dimension":0,"kind":"extent_at_least","parameters":[{"argument":3,"coefficient":1,"source":"argument"}],"root":2,"text":"extent 0 of root 2 >= argument 3"},
+WIDE-FAST-SAME: "verified_by":"offline_rule_spec"
+
+# 2. No guard is proposed (@reversed: A[i][3 - k]). The subscript is no instance of the rule
+# (it is not one level as it is), so the fast path misses and the solver is asked. The first
+# three subscripts get a guard each; the fourth is outside without one and has a negative
+# coefficient, the analysis stops there, and the claim is UNKNOWN: the two subscripts of B
+# are not asked about, and the guards chosen before the stop stay in the record.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed --index-bit-width=64 %{opts} %{scope} -o %t.rev.json
+RUN: FileCheck %s --check-prefix=REV < %t.rev.json
+REV:      "dynamic_bounds":{"in_bounds":{
+REV-SAME: {"answer":"sat","dimension":1,"extent":"4","index":"-level2 + 3","proved":false,"view":"A","without_guard":false},
+REV-SAME: {"answer":"","dimension":0,"extent":"4","index":"level2","proved":false,"view":"B","without_guard":false},
+REV-SAME: "queries":4,"reason":"dimension 1 of the view of A is not inside its root without a guard, and its subscript has a negative coefficient or constant: no guard is proposed for it",
+REV-SAME: "status":"UNKNOWN","tier":"PROPOSED"},
+REV-SAME: "verified_by":"live_z3"}
+REV:      "status":"VERIFIED_NOT_MAPPED"
+REV-NOT:  offline_rule_spec
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed --target=abstract --records=%t.rev.json | FileCheck %s --check-prefix=REV-CONTRACT
+REV-CONTRACT: in bounds: UNKNOWN at PROPOSED, at every value of the extents that is at least 1, under 3 guard(s); no range of the scope is a premise of it; verified by live_z3
+# A claim that is not proved hands nothing off.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed --target=systolic --records=%t.rev.json | FileCheck %s --check-prefix=REV-HANDOFF
+REV-HANDOFF:      nest 0 of reversed: target systolic: refused: the contract's extents are symbols, and the record does not prove that every access of the nest is inside its root (gemm.dynamic_bounds.in_bounds)
+REV-HANDOFF-NEXT: // 0 accepted, 1 refused
+
+# 3. The claim does not apply (Inputs/rule_fast_path.mlir, @past_extent: K is the constant 5
+# over roots of 4 columns). Every run leaves A at k = 4, so no run completes, the checkers
+# have no event to verify, and the record is NOT_VERIFIED: it has no in-bounds claim, by the
+# rule or by the solver.
+RUN: %gemm-opt %S/Inputs/rule_fast_path.mlir --function=past_extent --index-bit-width=64 %{opts} "--scope=3:1:2,4:1:2" -o %t.past.json
+RUN: FileCheck %s --check-prefix=PAST < %t.past.json
+PAST:     "function":"past_extent"
+PAST:     "refusals":["no candidate for the nest: the search is UNKNOWN (no sampled point has events for this group)"]
+PAST:     "status":"NOT_VERIFIED"
+PAST-NOT: "dynamic_bounds"
+PAST-NOT: offline_rule_spec
