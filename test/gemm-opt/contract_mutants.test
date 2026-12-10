@@ -1,0 +1,26 @@
+# The contract of a nest (GemmOpt/Backend/ContractFromRecord.h) under every mutant of a
+# record it is made from: gemm-opt --target=abstract on the records of Inputs/gemms.mlir,
+# each with one change (Inputs/mutate_records.py). The abstract target takes any contract,
+# so a line that says "no contract" is ContractFromRecord's own refusal, and "as written" is
+# a value a contract carries as data and leaves to a target.
+#
+#   - A deletion mutant for every key of the function's object, generated from the record.
+#   - The edits of Inputs/record_edits.json, the same as records_gate_mutants.test: the two
+#     readers are compared on one list.
+#
+# The expected file is what the tool printed when the test was written, one line a mutant.
+RUN: %gemm-opt %S/Inputs/gemms.mlir "--authorize=roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=1 --timeout-ms=120000 --rlimit=20000000 -o %t.json
+RUN: %python %S/Inputs/mutate_records.py --gemm-opt %gemm-opt --input %S/Inputs/gemms.mlir --records %t.json --function single --mode contract --edits %S/Inputs/record_edits.json --scratch %t.mutant.json > %t.single.txt
+RUN: diff %S/Inputs/contract_mutants.expected %t.single.txt
+
+# What no edit of the function's own object reaches. A loop with no binding
+# (Inputs/unbound.mlir) has no contract, whatever the file holds.
+RUN: %gemm-opt %S/Inputs/unbound.mlir --target=abstract --records=%t.json | FileCheck %s --check-prefix=UNBOUND
+UNBOUND:      nest 0 of viewed: no contract: no binding: the loop reads a memref that is no root of the function
+UNBOUND-NEXT: // 0 accepted, 1 refused
+# A file whose records are of other functions.
+RUN: sed 's/"function":"strict"/"function":"other"/g' %t.json > %t.renamed.json
+RUN: not diff -q %t.json %t.renamed.json
+RUN: %gemm-opt %S/Inputs/gemms.mlir --function=strict --target=abstract --records=%t.renamed.json | FileCheck %s --check-prefix=ABSENT
+ABSENT:      nest 0 of strict: no contract: no record of function strict
+ABSENT-NEXT: // 0 accepted, 1 refused

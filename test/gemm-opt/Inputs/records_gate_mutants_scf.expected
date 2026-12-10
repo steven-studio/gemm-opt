@@ -1,0 +1,42 @@
+as written: record usable
+delete authorizes_lowering: record refused: the record is incomplete: `function.authorizes_lowering` is no boolean
+delete function: error: gemm-opt: --check-nest-records: <records>: a function object names no function
+delete nests: error: gemm-opt: --check-nest-records: <records>: function scf_gemm has no list of nests
+delete nests[0].authorizes_lowering: record refused: the record is incomplete: `nest.authorizes_lowering` is no boolean
+delete nests[0].binding: record refused: the record is incomplete: `nest.binding` is no object
+delete nests[0].binding.index_width: record refused: the record is incomplete: `binding.index_width` is no integer
+delete nests[0].binding.scheme: record refused: the record is incomplete: `binding.scheme` is no string
+delete nests[0].binding.sha256: record refused: the record has no binding: 
+delete nests[0].gemm: record refused: the record is incomplete: `nest.gemm` is no object
+delete nests[0].gemm.box: record refused: the record is incomplete: `gemm.box` is no boolean
+delete nests[0].gemm.frame: record refused: the record is incomplete: `gemm.frame` is no object
+delete nests[0].gemm.frame.other_writes: record refused: the record is incomplete: `gemm.frame.other_writes` is no integer
+delete nests[0].gemm.guard: record refused: the record is incomplete: `gemm.guard` is no string
+delete nests[0].gemm.tiers: record refused: the record is incomplete: `gemm.tiers` is no object
+delete nests[0].gemm.tiers.theorem13: record refused: the record is incomplete: `gemm.tiers.theorem13` is no object
+delete nests[0].gemm.tiers.theorem13.holds_for: record refused: the record is incomplete: `gemm.tiers.theorem13.holds_for` is no string
+delete nests[0].gemm.tiers.theorem13.logical_tier: record refused: the record is incomplete: `gemm.tiers.theorem13.logical_tier` is no string
+delete nests[0].gemm.tiers.theorem13.status: record refused: the record is incomplete: `gemm.tiers.theorem13.status` is no string
+delete nests[0].gemm.tiers.theorem13.tier: record refused: the record is incomplete: `gemm.tiers.theorem13.tier` is no string
+delete nests[0].nest: error: gemm-opt: --check-nest-records: <records>: a nest of scf_gemm has no number
+delete nests[0].ordered_fold_verified: record refused: the record is incomplete: `nest.ordered_fold_verified` is no boolean
+delete nests[0].refusals: record refused: the record is incomplete: `nest.refusals` is no array
+delete nests[0].scope: record refused: the record is incomplete: `nest.scope` is no array
+delete nests[0].status: record refused: the record is incomplete: `nest.status` is no string
+delete roots: record refused: the record is incomplete: `function.roots` is no array
+delete roots[0].argument: record refused: the record is incomplete: `roots[].argument` is no integer
+delete roots[0].noalias: record refused: the record is incomplete: `roots[].noalias` is no boolean
+delete roots[0].origin: record refused: the record is incomplete: `roots[].origin` is no string
+delete roots[0].root: record refused: the record is incomplete: `roots[].root` is no integer
+delete roots[0].type: record refused: the record is incomplete: `roots[].type` is no string
+delete roots[1].argument: record refused: the record is incomplete: `roots[].argument` is no integer
+delete roots[1].noalias: record refused: the record is incomplete: `roots[].noalias` is no boolean
+delete roots[1].origin: record refused: the record is incomplete: `roots[].origin` is no string
+delete roots[1].root: record refused: the record is incomplete: `roots[].root` is no integer
+delete roots[1].type: record refused: the record is incomplete: `roots[].type` is no string
+delete roots[2].argument: record refused: the record is incomplete: `roots[].argument` is no integer
+delete roots[2].noalias: record refused: the record is incomplete: `roots[].noalias` is no boolean
+delete roots[2].origin: record refused: the record is incomplete: `roots[].origin` is no string
+delete roots[2].root: record refused: the record is incomplete: `roots[].root` is no integer
+delete roots[2].type: record refused: the record is incomplete: `roots[].type` is no string
+delete schema: error: gemm-opt: --check-nest-records: <records>: a function object is not of the format generalized-gemm-nest/2 (it names none)
