@@ -39,19 +39,20 @@ WIDE-FAST-SAME: "verified_by":"offline_rule_spec"
 # (it is not one level as it is), so the fast path misses and the solver is asked. The first
 # three subscripts get a guard each; the fourth is outside without one and has a negative
 # coefficient, the analysis stops there, and the claim is UNKNOWN: the two subscripts of B
-# are not asked about, and the guards chosen before the stop stay in the record.
+# are not asked about, and the record carries no guard, the three chosen before the stop
+# being no guard of the nest.
 RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed --index-bit-width=64 %{opts} %{scope} -o %t.rev.json
 RUN: FileCheck %s --check-prefix=REV < %t.rev.json
 REV:      "dynamic_bounds":{"in_bounds":{
 REV-SAME: {"answer":"sat","dimension":1,"extent":"4","index":"-level2 + 3","proved":false,"view":"A","without_guard":false},
 REV-SAME: {"answer":"","dimension":0,"extent":"4","index":"level2","proved":false,"view":"B","without_guard":false},
 REV-SAME: "queries":4,"reason":"dimension 1 of the view of A is not inside its root without a guard, and its subscript has a negative coefficient or constant: no guard is proposed for it",
-REV-SAME: "status":"UNKNOWN","tier":"PROPOSED"},
-REV-SAME: "verified_by":"live_z3"}
+REV-SAME: "status":"UNKNOWN","tier":"PROPOSED"},"runtime_guard":[],"verified_by":"live_z3"}
 REV:      "status":"VERIFIED_NOT_MAPPED"
 REV-NOT:  offline_rule_spec
 RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed --target=abstract --records=%t.rev.json | FileCheck %s --check-prefix=REV-CONTRACT
-REV-CONTRACT: in bounds: UNKNOWN at PROPOSED, at every value of the extents that is at least 1, under 3 guard(s); no range of the scope is a premise of it; verified by live_z3
+REV-CONTRACT: in bounds: UNKNOWN at PROPOSED, at every value of the extents that is at least 1, under 0 guard(s); no range of the scope is a premise of it; verified by live_z3
+REV-CONTRACT-NOT: runtime guard:
 # A claim that is not proved hands nothing off.
 RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed --target=systolic --records=%t.rev.json | FileCheck %s --check-prefix=REV-HANDOFF
 REV-HANDOFF:      nest 0 of reversed: target systolic: refused: the contract's extents are symbols, and the record does not prove that every access of the nest is inside its root (gemm.dynamic_bounds.in_bounds)
