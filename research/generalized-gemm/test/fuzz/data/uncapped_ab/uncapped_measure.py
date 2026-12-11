@@ -13,7 +13,7 @@ probes (nest_probes_round1/2.py at 8 bits, written to a tempfile.mkdtemp directo
 regression (loops8.mlir of the build tree, term_verdicts, term_scope, term_records,
 term_relations, with the flags of termination_probe_measure.py).
 The file records the driver (path, sha256, mtime, and --driver-commit as the caller states it:
-the binary does not know its commit) and the commit and state of the checkout of this script.
+the binary does not know its commit), every row the 1-minute load average before its run, and the commit and state of the checkout of this script.
 """
 import argparse, hashlib, json, os, re, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -57,7 +57,7 @@ for group in a.only.split(","):
     for path, flags in CORPUS[group]:
         for name, run in ((n, r) for n in re.findall(r"^func\.func @(\w+)\(.*\{\s*$", open(path).read(), re.M)
                           for r in range(1, a.runs + 1)):
-            row = dict(group=group, file=os.path.basename(path), function=name, run=run)
+            row = dict(group=group, file=os.path.basename(path), function=name, run=run, load1=round(os.getloadavg()[0], 2))
             with open(f"{tmp}/out", "w") as so, open(f"{tmp}/err", "w") as se:
                 t = time.time()
                 p = subprocess.Popen([a.driver, path, f"--function={name}"] + flags, stdout=so, stderr=se, env=env)

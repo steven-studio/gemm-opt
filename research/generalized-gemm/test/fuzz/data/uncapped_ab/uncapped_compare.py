@@ -9,7 +9,7 @@ def load(p):
     print(f"{d['mode']}: driver {d.get('driver', 'not recorded')} sha256 {d.get('driver_sha256', '-')[:12]} "
           f"built from {d.get('driver_commit_stated', 'not recorded')}, runs {d.get('runs', 1)}")
     for r in d["rows"]:
-        k = (r["group"], r["function"]); rest = {x: v for x, v in r.items() if x not in ("seconds", "run")}
+        k = (r["group"], r["file"], r["function"]); rest = {x: v for x, v in r.items() if x not in ("seconds", "run", "load1")}
         if k in out:
             assert {x: v for x, v in out[k].items() if x not in ("seconds", "all_seconds")} == rest, k
             out[k]["all_seconds"].append(r["seconds"])
@@ -20,7 +20,7 @@ def load(p):
     return list(out.values())
 A, B = (load(p) for p in sys.argv[1:3])
 print()
-assert [(r["group"], r["function"]) for r in A] == [(r["group"], r["function"]) for r in B]
+assert [(r["group"], r["file"], r["function"]) for r in A] == [(r["group"], r["file"], r["function"]) for r in B]
 g = lambda r, k: r.get(k, 0) or 0
 print("| corpus | functions | candidates A -> B | queries A -> B | seconds A -> B | x seconds | verdict changes | timeouts B |")
 print("|---|---|---|---|---|---|---|---|")
