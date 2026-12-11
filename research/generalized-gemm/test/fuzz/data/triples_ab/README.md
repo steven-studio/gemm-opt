@@ -48,3 +48,25 @@ branch changes to PROVEN_TERMINATING.
   block give 56 triples, which meets the bound of 150 candidates.
 - A benefit beyond `sum3_stall`, a probe written for this shape.
 - The full CTest, the unit tests and the mutation tests were not run.
+
+## Stress probes: many variables at one header (`stress/`)
+
+`stress/gen_stress.py` writes `stress/multi_var.mlir`: `multi_var_4`, `multi_var_6`, `multi_var_8`,
+one header carrying 4, 6, 8 loop-carried i8 variables. `v0` counts up to the sum of the budgets'
+starts, each step takes one from the first budget that is not 0, and the loop stalls when all are
+0. The invariant that kills the stall is the sum of all N variables, which neither pairs nor
+triples state, so Houdini runs to the end and the verdict is `UNKNOWN` with both drivers.
+
+    python3 stress/run_stress.py <driver A> <driver B>     # three runs each, GG_TERM_CANDIDATE_COUNTS=1
+
+A = `c47c787`, B = this branch's source (default `derived`), measured 2026-12-12, i8, seconds are
+the median of three runs. Raw: `stress/stress.log`, `stress/stress-results.json`.
+
+| function | candidates A -> B | triples | at the triples' bound (150) | queries A -> B | seconds A -> B |
+|---|---|---|---|---|---|
+| `multi_var_4` | 641 -> 673 | 32 | no | 576 -> 576 | 5.33 -> 5.37 |
+| `multi_var_6` | 845 -> 995 | 150 | yes | 979 -> 978 | 20.77 -> 20.77 |
+| `multi_var_8` | 927 -> 1077 | 150 | yes | 1020 -> 1019 | 49.66 -> 49.83 |
+
+No triple is kept in any of the three (`invariants_kept` 53 / 73 / 91 with both drivers). Not
+measured: which triples the bound cuts at 6 and 8 variables; a loop where some triples are kept.
