@@ -4,15 +4,18 @@ verdict, Z3 queries, invariants kept, rank candidates, failure, seconds, and the
 counts the driver prints before Houdini (GG_TERM_CANDIDATE_COUNTS), which a timeout keeps.
 
   uncapped_measure.py --mode capped|uncapped --out <file.json> [--driver <termination-report>]
-                      [--timeout 180] [--only stress,pairs,probes,regression]
+                      [--timeout 180] [--only stress,pairs,probes,regression] [--runs 1]
+                      [--driver-commit <commit the driver was built from>]
 
 uncapped sets GG_TERM_UNCAPPED=1 (branch exp/houdini-uncapped); capped leaves it out.
 Corpora: stress (../triples_ab/stress/multi_var.mlir), pairs (test/lit/term_linear_pairs.mlir),
 probes (nest_probes_round1/2.py at 8 bits, written to a tempfile.mkdtemp directory),
 regression (loops8.mlir of the build tree, term_verdicts, term_scope, term_records,
 term_relations, with the flags of termination_probe_measure.py).
+The file records the driver (path, sha256, mtime, and --driver-commit as the caller states it:
+the binary does not know its commit) and the commit and state of the checkout of this script.
 """
-import argparse, json, os, re, subprocess, sys, tempfile, time
+import argparse, hashlib, json, os, re, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, *[".."] * 6))
 BUILD = os.path.join(ROOT, "build", "research", "generalized-gemm")
@@ -24,6 +27,8 @@ ap.add_argument("--mode", required=True, choices=["capped", "uncapped"])
 ap.add_argument("--timeout", type=float, default=180)
 ap.add_argument("--only", default="stress,pairs,probes,regression")
 ap.add_argument("--out", required=True)
+ap.add_argument("--runs", type=int, default=1)
+ap.add_argument("--driver-commit", default="not stated")
 a = ap.parse_args()
 tmp = tempfile.mkdtemp()
 for n in (1, 2):
@@ -41,11 +46,18 @@ env = dict(os.environ, GG_TERM_CANDIDATE_COUNTS="1")
 env.pop("GG_TERM_TRIPLES", None); env.pop("GG_TERM_UNCAPPED", None)
 if a.mode == "uncapped":
     env["GG_TERM_UNCAPPED"] = "1"
+git = lambda *c: subprocess.run(["git", "-C", ROOT] + list(c), capture_output=True, text=True).stdout.strip()
+meta = dict(mode=a.mode, timeout=a.timeout, runs=a.runs, driver=os.path.abspath(a.driver),
+            driver_sha256=hashlib.sha256(open(a.driver, "rb").read()).hexdigest(),
+            driver_mtime=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(a.driver))),
+            driver_commit_stated=a.driver_commit, script_commit=git("rev-parse", "HEAD"),
+            script_checkout_dirty=bool(git("status", "--porcelain")), measured=time.strftime("%Y-%m-%d %H:%M:%S"))
 rows = []
 for group in a.only.split(","):
     for path, flags in CORPUS[group]:
-        for name in re.findall(r"^func\.func @(\w+)\(.*\{\s*$", open(path).read(), re.M):
-            row = dict(group=group, file=os.path.basename(path), function=name)
+        for name, run in ((n, r) for n in re.findall(r"^func\.func @(\w+)\(.*\{\s*$", open(path).read(), re.M)
+                          for r in range(1, a.runs + 1)):
+            row = dict(group=group, file=os.path.basename(path), function=name, run=run)
             with open(f"{tmp}/out", "w") as so, open(f"{tmp}/err", "w") as se:
                 t = time.time()
                 p = subprocess.Popen([a.driver, path, f"--function={name}"] + flags, stdout=so, stderr=se, env=env)
@@ -71,4 +83,4 @@ for group in a.only.split(","):
             print(f"{group:10} {name:26} {row['verdict']:30} q={row.get('queries','-'):>5} kept={row.get('kept','-'):>4} "
                   f"cand={row.get('candidates','-'):>6} r6={row.get('r6','-'):>5} r7={row.get('r7','-'):>5} tri={row.get('triples','-'):>5} "
                   f"{row['seconds']:7.2f}s {row.get('failure','')}", flush=True)
-json.dump(dict(mode=a.mode, timeout=a.timeout, rows=rows), open(a.out, "w"), indent=1)
+json.dump(dict(meta, rows=rows), open(a.out, "w"), indent=1)
