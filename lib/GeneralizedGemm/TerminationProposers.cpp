@@ -44,7 +44,7 @@ private:
   std::map<unsigned, std::set<unsigned>> liveStates();
   std::vector<int> loopOf();
   std::vector<Term> cutOrderings(unsigned cut);
-  size_t candidatesMade = 0, linearMade = 0, boundsMade = 0; // prototype measurement (GG_TERM_CANDIDATE_COUNTS)
+  size_t candidatesMade = 0, linearMade = 0, boundsMade = 0, triplesMade = 0; // prototype measurement (GG_TERM_CANDIDATE_COUNTS)
   Term guarded(Term fact);
   bool refine(const CutPath &path, std::map<unsigned, std::vector<Term>> &active,
               bool &changed);
@@ -637,6 +637,43 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
           }
       }
     boundsMade += out.size() - beforeBounds;
+
+    // EXPERIMENT (branch exp/houdini-triples only): x + y + z == v for triples of the cut's variables that one
+    // block carries. GG_TERM_TRIPLES=basic: v as in relation 6. =derived: also the one closed
+    // value of a state that no loop carries (constantOf), where it is no constant.
+    // For the whole-corpus run the default is derived; GG_TERM_TRIPLES=off or =basic changes it.
+    const char *modeSet = std::getenv("GG_TERM_TRIPLES");
+    const llvm::StringRef mode = modeSet ? modeSet : "derived";
+    if (mode != "off") {
+      const size_t beforeTriples = out.size();
+      const bool derivedValues = mode == "derived";
+      for (size_t i = 0; i < pairVars.size(); ++i)
+        for (size_t j = i + 1; j < pairVars.size(); ++j)
+          for (size_t k = j + 1; k < pairVars.size(); ++k) {
+            const StateVar &sx = program.state[pairVars[i]], &sy = program.state[pairVars[j]],
+                           &sz = program.state[pairVars[k]];
+            if (sx.sort != sy.sort || sx.sort != sz.sort || sx.location != sy.location ||
+                sx.location != sz.location)
+              continue;
+            std::vector<Term> rhs = pairValues(sx, sy);
+            for (Term v : values[sz.id])
+              if (v->sort == sx.sort && !llvm::is_contained(rhs, v))
+                rhs.push_back(v);
+            if (derivedValues)
+              for (unsigned id = 0; id < program.state.size(); ++id) { // by state id
+                auto found = constantOf.find(id);
+                if (found != constantOf.end() && found->second->op != TermOp::Const &&
+                    found->second->sort == sx.sort && !llvm::is_contained(rhs, found->second))
+                  rhs.push_back(found->second);
+              }
+            Term sum = terms.binary(TermOp::Add, terms.binary(TermOp::Add, stateTerm(sx.id), stateTerm(sy.id)),
+                                    stateTerm(sz.id));
+            for (Term v : rhs)
+              if (out.size() - beforeTriples + 2 <= bound)
+                addFact(terms.icmp(Predicate::Eq, sum, v));
+          }
+      triplesMade += out.size() - beforeTriples;
+    }
   }
   candidatesMade += out.size();
   return out;
@@ -695,7 +732,7 @@ std::map<unsigned, Term> Proposer::invariants() {
   if (std::getenv("GG_TERM_CANDIDATE_COUNTS")) // prototype measurement only
     llvm::errs() << "invariant candidates made: " << candidatesMade << " over " << in.cuts.size()
                  << " cuts, of them linear pairs (relation 6): " << linearMade
-                 << ", pair bounds (relation 7): " << boundsMade << "\n";
+                 << ", pair bounds (relation 7): " << boundsMade << ", triples (experiment): " << triplesMade << "\n";
   try {
     bool changed = true;
     while (changed) {

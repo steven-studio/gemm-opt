@@ -31,11 +31,16 @@
 // BROKEN: "function": "sum_broken"
 // BROKEN: "verdict": "REFUTED_NONTERMINATING"
 //
-// A limit, pinned: three variables, a + b + c == n + k. It terminates; the relations are of
-// pairs, so there is no rank.
+// Three variables, a + b + c == n + k. The relations of pairs give no rank (UNKNOWN at
+// c47c787); the experiment of this branch makes x + y + z == v for three variables that one
+// block carries, v also the closed value of a state that no loop carries (%t = n + k).
 // RUN: %termreport %s --function=sum3_stall | FileCheck %s --check-prefix=THREE
 // THREE: "function": "sum3_stall"
-// THREE: "verdict": "UNKNOWN"
+// THREE: "verdict": "PROVEN_TERMINATING"{{$}}
+// With the values of relation 6 only, n + k is no candidate value and it stays UNKNOWN.
+// RUN: env GG_TERM_TRIPLES=basic %termreport %s --function=sum3_stall | FileCheck %s --check-prefix=THREE-BASIC
+// RUN: env GG_TERM_TRIPLES=off %termreport %s --function=sum3_stall | FileCheck %s --check-prefix=THREE-BASIC
+// THREE-BASIC: "verdict": "UNKNOWN"
 //
 // The seventh relation: bounds on the sum and on the difference of the same pairs, x + y <= v,
 // x + y >= v, y - x <= v and x - y <= v, of the integers the variables stand for (both sides
