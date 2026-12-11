@@ -1,30 +1,30 @@
-stress     multi_var_4                UNKNOWN                        q=  576 kept=  53 cand=   673 r6=  108 r7=  150 tri=   32    5.47s no rank for the SCC at L1
-stress     multi_var_6                UNKNOWN                        q=  978 kept=  73 cand=   995 r6=  150 r7=  150 tri=  150   21.05s no rank for the SCC at L1
-stress     multi_var_8                UNKNOWN                        q= 1019 kept=  91 cand=  1077 r6=  150 r7=  150 tri=  150   49.71s no rank for the SCC at L1
+stress     multi_var_4                UNKNOWN                        q=  576 kept=  53 cand=   673 r6=  108 r7=  150 tri=   32    5.22s no rank for the SCC at L1
+stress     multi_var_6                UNKNOWN                        q=  978 kept=  73 cand=   995 r6=  150 r7=  150 tri=  150   20.75s no rank for the SCC at L1
+stress     multi_var_8                UNKNOWN                        q= 1019 kept=  91 cand=  1077 r6=  150 r7=  150 tri=  150   49.26s no rank for the SCC at L1
 pairs      sum_stall                  PROVEN_TERMINATING             q=   12 kept=  26 cand=   136 r6=   12 r7=   12 tri=    0    0.16s 
 pairs      sum_stall_unsigned         PROVEN_TERMINATING             q=   18 kept=  26 cand=   142 r6=   12 r7=   10 tri=    0    0.26s 
-pairs      diff_step                  PROVEN_TERMINATING_IF_DEFINED  q=   15 kept=  14 cand=   185 r6=   18 r7=   20 tri=    0    0.16s 
-pairs      sum_broken                 REFUTED_NONTERMINATING         q=  308 kept=  25 cand=   139 r6=   12 r7=   12 tri=    0    1.47s no rank for the SCC at L1
+pairs      diff_step                  PROVEN_TERMINATING_IF_DEFINED  q=   15 kept=  14 cand=   185 r6=   18 r7=   20 tri=    0    0.21s 
+pairs      sum_broken                 REFUTED_NONTERMINATING         q=  308 kept=  25 cand=   139 r6=   12 r7=   12 tri=    0    1.42s no rank for the SCC at L1
 pairs      sum3_stall                 PROVEN_TERMINATING             q=   23 kept=  36 cand=   402 r6=   54 r7=   74 tri=    8    0.67s 
 pairs      sum_lower_stall            PROVEN_TERMINATING             q=   22 kept=  25 cand=   159 r6=   12 r7=   12 tri=    0    0.26s 
 pairs      sum_upper_stall            PROVEN_TERMINATING             q=   21 kept=  23 cand=   159 r6=   12 r7=   12 tri=    0    0.26s 
-pairs      sum_lower_wrap             REFUTED_NONTERMINATING         q=  488 kept=  31 cand=   169 r6=   12 r7=   22 tri=    0    3.22s no rank for the SCC at L1
-pairs      sum_lower_broken           REFUTED_NONTERMINATING         q=  584 kept=  24 cand=   162 r6=   12 r7=   12 tri=    0    3.92s no rank for the SCC at L1
-pairs      nest_reset_budget          PROVEN_TERMINATING             q=   35 kept=  70 cand=   398 r6=   72 r7=   24 tri=    0    0.62s 
-probes     p01_tri_up                 PROVEN_TERMINATING             q=   26 kept=  52 cand=   248 r6=   24 r7=    0 tri=    0    0.26s 
+pairs      sum_lower_wrap             REFUTED_NONTERMINATING         q=  488 kept=  31 cand=   169 r6=   12 r7=   22 tri=    0    3.17s no rank for the SCC at L1
+pairs      sum_lower_broken           REFUTED_NONTERMINATING         q=  584 kept=  24 cand=   162 r6=   12 r7=   12 tri=    0    3.82s no rank for the SCC at L1
+pairs      nest_reset_budget          PROVEN_TERMINATING             q=   35 kept=  70 cand=   398 r6=   72 r7=   24 tri=    0    0.57s 
+probes     p01_tri_up                 PROVEN_TERMINATING             q=   26 kept=  52 cand=   248 r6=   24 r7=    0 tri=    0    0.21s 
 probes     p02_tri_down               PROVEN_TERMINATING             q=   45 kept=  42 cand=   212 r6=   24 r7=    0 tri=    0    0.26s 
 probes     p10_shrinking              PROVEN_TERMINATING             q=   32 kept=  52 cand=   286 r6=   24 r7=    0 tri=    0    0.26s 
 probes     p11_step_outer_nsw         PROVEN_TERMINATING             q=   38 kept=  46 cand=   264 r6=   36 r7=    0 tri=    0    0.26s 
-probes     p13_step_derived_nsw       PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=  42 cand=   378 r6=   36 r7=    0 tri=    0    0.36s 
+probes     p13_step_derived_nsw       PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=  42 cand=   378 r6=   36 r7=    0 tri=    0    0.26s 
 probes     p16_bubble                 PROVEN_TERMINATING             q=   41 kept=  62 cand=   286 r6=   24 r7=    0 tri=    0    0.31s 
-probes     p20_window_nsw             PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=  37 cand=   332 r6=   36 r7=    0 tri=    0    0.31s 
+probes     p20_window_nsw             PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=  37 cand=   332 r6=   36 r7=    0 tri=    0    0.26s 
 probes     p26_down_to_outer          PROVEN_TERMINATING             q=   34 kept=  32 cand=   334 r6=   36 r7=    0 tri=    0    0.36s 
-probes     p05_jump_nsw               PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=  30 cand=   298 r6=   36 r7=    0 tri=    0    0.27s 
+probes     p05_jump_nsw               PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=  30 cand=   298 r6=   36 r7=    0 tri=    0    0.26s 
 probes     p37_advance_nsw            PROVEN_TERMINATING_IF_DEFINED  q=   38 kept=  38 cand=   340 r6=   36 r7=    0 tri=    0    0.41s 
 probes     p40_scaled_nsw             PROVEN_TERMINATING_IF_DEFINED  q=   37 kept=  54 cand=   292 r6=   24 r7=    0 tri=    0    0.31s 
 probes     p03_carried_inner          PROVEN_TERMINATING             q=   38 kept=  84 cand=   424 r6=   72 r7=   24 tri=    0    0.41s 
-probes     p04_inner_steps_outer_nsw  PROVEN_TERMINATING_IF_DEFINED  q=   45 kept=  47 cand=   598 r6=  108 r7=   40 tri=    0    0.51s 
-probes     p09_lo_chase               PROVEN_TERMINATING             q=   39 kept=  84 cand=   424 r6=   72 r7=   24 tri=    0    0.41s 
+probes     p04_inner_steps_outer_nsw  PROVEN_TERMINATING_IF_DEFINED  q=   45 kept=  47 cand=   598 r6=  108 r7=   40 tri=    0    0.52s 
+probes     p09_lo_chase               PROVEN_TERMINATING             q=   39 kept=  84 cand=   424 r6=   72 r7=   24 tri=    0    0.36s 
 probes     p06_double_nsw             PROVEN_TERMINATING_IF_DEFINED  q=  122 kept=  22 cand=   134 r6=   12 r7=   12 tri=    0    0.77s 
 probes     p07_offset_nsw             PROVEN_TERMINATING_IF_DEFINED  q=   15 kept=  15 cand=   183 r6=   18 r7=   20 tri=    0    0.21s 
 probes     p07n_offset_nested_nsw     PROVEN_TERMINATING_IF_DEFINED  q=   44 kept=  56 cand=   630 r6=  108 r7=   40 tri=    0    0.52s 
@@ -32,76 +32,76 @@ probes     p08_sum_nsw                PROVEN_TERMINATING             q=    9 kep
 probes     p14_gcd                    PROVEN_TERMINATING             q=   71 kept=  30 cand=   188 r6=   18 r7=   20 tri=    0    0.72s 
 probes     p18_tri3                   PROVEN_TERMINATING             q=   60 kept= 127 cand=   675 r6=  108 r7=    0 tri=    0    0.57s 
 probes     p22_break                  PROVEN_TERMINATING             q=   37 kept=  54 cand=   348 r6=   36 r7=    0 tri=    0    0.41s 
-probes     p34_dowhile_nsw            PROVEN_TERMINATING             q=   39 kept=  40 cand=   348 r6=   36 r7=    0 tri=    0    0.26s 
-probes     p38_remaining_nsw          PROVEN_TERMINATING_IF_DEFINED  q=   32 kept=  54 cand=   348 r6=   36 r7=    0 tri=    0    0.31s 
-probes     p41_step_state_nsw         PROVEN_TERMINATING_IF_DEFINED  q=   52 kept=  69 cand=   684 r6=  132 r7=   56 tri=    0    0.56s 
-probes     p42_outer_step_from_inner_nsw PROVEN_TERMINATING_IF_DEFINED  q=   40 kept=  42 cand=   344 r6=   36 r7=    0 tri=    0    0.37s 
-probes     p43_converge               PROVEN_TERMINATING             q=   29 kept=  76 cand=   430 r6=   72 r7=   24 tri=    0    0.36s 
+probes     p34_dowhile_nsw            PROVEN_TERMINATING             q=   39 kept=  40 cand=   348 r6=   36 r7=    0 tri=    0    0.31s 
+probes     p38_remaining_nsw          PROVEN_TERMINATING_IF_DEFINED  q=   32 kept=  54 cand=   348 r6=   36 r7=    0 tri=    0    0.36s 
+probes     p41_step_state_nsw         PROVEN_TERMINATING_IF_DEFINED  q=   52 kept=  69 cand=   684 r6=  132 r7=   56 tri=    0    0.52s 
+probes     p42_outer_step_from_inner_nsw PROVEN_TERMINATING_IF_DEFINED  q=   40 kept=  42 cand=   344 r6=   36 r7=    0 tri=    0    0.31s 
+probes     p43_converge               PROVEN_TERMINATING             q=   29 kept=  76 cand=   430 r6=   72 r7=   24 tri=    0    0.41s 
 probes     p44_half_nsw               PROVEN_TERMINATING             q=   26 kept=  60 cand=   266 r6=   24 r7=    0 tri=    0    0.21s 
-probes     a1_step_i_plus_1           PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=  42 cand=   378 r6=   36 r7=    0 tri=    0    0.26s 
+probes     a1_step_i_plus_1           PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=  42 cand=   378 r6=   36 r7=    0 tri=    0    0.36s 
 probes     a2_step_n_minus_i          PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=  42 cand=   378 r6=   36 r7=    0 tri=    0    0.26s 
-probes     a7_step_masked             PROVEN_TERMINATING_IF_DEFINED  q=   36 kept=  48 cand=   384 r6=   36 r7=    0 tri=    0    0.31s 
-probes     a11_step_down              PROVEN_TERMINATING             q=   36 kept=  40 cand=   378 r6=   36 r7=    0 tri=    0    0.31s 
-probes     a8_step_entry              PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=  44 cand=   454 r6=   48 r7=    0 tri=    0    0.31s 
+probes     a7_step_masked             PROVEN_TERMINATING_IF_DEFINED  q=   36 kept=  48 cand=   384 r6=   36 r7=    0 tri=    0    0.26s 
+probes     a11_step_down              PROVEN_TERMINATING             q=   36 kept=  40 cand=   378 r6=   36 r7=    0 tri=    0    0.26s 
+probes     a8_step_entry              PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=  44 cand=   454 r6=   48 r7=    0 tri=    0    0.26s 
 probes     a0_step_inline             PROVEN_TERMINATING_IF_DEFINED  q=   36 kept=  38 cand=   340 r6=   36 r7=    0 tri=    0    0.26s 
-probes     a5_step_carried            PROVEN_TERMINATING_IF_DEFINED  q=   40 kept=  62 cand=   594 r6=  108 r7=   40 tri=    0    0.41s 
-probes     a3_step_gap                PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=  42 cand=   378 r6=   36 r7=    0 tri=    0    0.31s 
+probes     a5_step_carried            PROVEN_TERMINATING_IF_DEFINED  q=   40 kept=  62 cand=   594 r6=  108 r7=   40 tri=    0    0.51s 
+probes     a3_step_gap                PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=  42 cand=   378 r6=   36 r7=    0 tri=    0    0.26s 
 probes     a4_step_conserved          PROVEN_TERMINATING_IF_DEFINED  q=   63 kept=  60 cand=   818 r6=  144 r7=   56 tri=    0    0.72s 
-probes     a4b_step_other_counter     PROVEN_TERMINATING_IF_DEFINED  q=   46 kept=  76 cand=   634 r6=  108 r7=   40 tri=    0    0.52s 
+probes     a4b_step_other_counter     PROVEN_TERMINATING_IF_DEFINED  q=   46 kept=  76 cand=   634 r6=  108 r7=   40 tri=    0    0.46s 
 probes     a10_step_two_levels        PROVEN_TERMINATING_IF_DEFINED  q=   73 kept=  90 cand=  1200 r6=  216 r7=    0 tri=    0    0.77s 
-probes     c1_step_distance           PROVEN_TERMINATING_IF_DEFINED  q=   31 kept=  31 cand=   294 r6=   36 r7=    0 tri=    0    0.31s 
+probes     c1_step_distance           PROVEN_TERMINATING_IF_DEFINED  q=   31 kept=  31 cand=   294 r6=   36 r7=    0 tri=    0    0.26s 
 probes     c2_step_scaled_distance    PROVEN_TERMINATING_IF_DEFINED  q=   37 kept=  42 cand=   338 r6=   36 r7=    0 tri=    0    0.31s 
 probes     c3_step_offset_pair        PROVEN_TERMINATING_IF_DEFINED  q=   53 kept=  72 cand=  1044 r6=  216 r7=  156 tri=   12    1.57s 
 probes     b_jump_x1                  PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=  30 cand=   298 r6=   36 r7=    0 tri=    0    0.26s 
-probes     b_jump_x3                  PROVEN_TERMINATING_IF_DEFINED  q=  140 kept= 192 cand=  1440 r6=  108 r7=    0 tri=    0    1.07s 
-probes     b_jump_x4                  PROVEN_TERMINATING_IF_DEFINED  q=  203 kept= 312 cand=  2272 r6=  144 r7=    0 tri=    0    2.17s 
-probes     b_jump_x5                  PROVEN_TERMINATING_IF_DEFINED  q=  285 kept= 460 cand=  3280 r6=  180 r7=    0 tri=    0    3.42s 
-probes     b_jump_x6                  PROVEN_TERMINATING_IF_DEFINED  q=  384 kept= 636 cand=  4464 r6=  216 r7=    0 tri=    0    5.12s 
+probes     b_jump_x3                  PROVEN_TERMINATING_IF_DEFINED  q=  140 kept= 192 cand=  1440 r6=  108 r7=    0 tri=    0    1.37s 
+probes     b_jump_x4                  PROVEN_TERMINATING_IF_DEFINED  q=  203 kept= 312 cand=  2272 r6=  144 r7=    0 tri=    0    2.12s 
+probes     b_jump_x5                  PROVEN_TERMINATING_IF_DEFINED  q=  285 kept= 460 cand=  3280 r6=  180 r7=    0 tri=    0    3.37s 
+probes     b_jump_x6                  PROVEN_TERMINATING_IF_DEFINED  q=  384 kept= 636 cand=  4464 r6=  216 r7=    0 tri=    0    4.67s 
 probes     b_distance_x3              PROVEN_TERMINATING_IF_DEFINED  q=  138 kept= 195 cand=  1404 r6=  108 r7=    0 tri=    0    1.52s 
 probes     b_distance_x4              PROVEN_TERMINATING_IF_DEFINED  q=  202 kept= 316 cand=  2208 r6=  144 r7=    0 tri=    0    2.42s 
 probes     b_distance_x5              PROVEN_TERMINATING_IF_DEFINED  q=  293 kept= 465 cand=  3180 r6=  180 r7=    0 tri=    0    3.72s 
 probes     b_distance_x6              PROVEN_TERMINATING_IF_DEFINED  q=  383 kept= 642 cand=  4320 r6=  216 r7=    0 tri=    0    5.48s 
 regression a_wrap                     PROVEN_TERMINATING             q=    9 kept=  10 cand=    48 r6=    0 r7=    0 tri=    0    0.11s 
 regression a_nsw                      PROVEN_TERMINATING             q=    9 kept=  10 cand=    48 r6=    0 r7=    0 tri=    0    0.11s 
-regression a_le_wrap                  REFUTED_NONTERMINATING         q=  124 kept=   6 cand=    48 r6=    0 r7=    0 tri=    0    0.62s no rank for the SCC at L1
+regression a_le_wrap                  REFUTED_NONTERMINATING         q=  124 kept=   6 cand=    48 r6=    0 r7=    0 tri=    0    0.57s no rank for the SCC at L1
 regression a_le_nsw                   PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=   6 cand=    48 r6=    0 r7=    0 tri=    0    0.11s 
-regression b3_wrap                    PROVEN_TERMINATING             q=   25 kept=   6 cand=    48 r6=    0 r7=    0 tri=    0    0.21s 
-regression b3_nsw                     PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=   7 cand=    48 r6=    0 r7=    0 tri=    0    0.17s 
+regression b3_wrap                    PROVEN_TERMINATING             q=   25 kept=   6 cand=    48 r6=    0 r7=    0 tri=    0    0.16s 
+regression b3_nsw                     PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=   7 cand=    48 r6=    0 r7=    0 tri=    0    0.11s 
 regression b2_wrap                    REFUTED_NONTERMINATING         q=   44 kept=   8 cand=    48 r6=    0 r7=    0 tri=    0    0.21s no rank for the SCC at L1
 regression b2_nsw                     PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=   8 cand=    48 r6=    0 r7=    0 tri=    0    0.11s 
-regression c_wrap                     UNKNOWN                        q=  274 kept=  29 cand=    97 r6=    0 r7=    0 tri=    0    1.32s no rank for the SCC at L1
+regression c_wrap                     UNKNOWN                        q=  274 kept=  29 cand=    97 r6=    0 r7=    0 tri=    0    1.27s no rank for the SCC at L1
 regression c_nsw                      PROVEN_TERMINATING_IF_DEFINED  q=   18 kept=  31 cand=    97 r6=    0 r7=    0 tri=    0    0.16s 
 regression d_dec                      PROVEN_TERMINATING             q=    9 kept=  11 cand=    51 r6=    0 r7=    0 tri=    0    0.11s 
 regression d_dec_ge                   PROVEN_TERMINATING             q=    9 kept=   9 cand=    51 r6=    0 r7=    0 tri=    0    0.11s 
-regression d_dec3                     PROVEN_TERMINATING             q=   13 kept=   9 cand=    51 r6=    0 r7=    0 tri=    0    0.22s 
-regression d_dec3_nsw                 PROVEN_TERMINATING             q=   17 kept=   9 cand=    51 r6=    0 r7=    0 tri=    0    0.16s 
-regression g_u3                       PROVEN_TERMINATING             q=   26 kept=   6 cand=    48 r6=    0 r7=    0 tri=    0    0.21s 
+regression d_dec3                     PROVEN_TERMINATING             q=   13 kept=   9 cand=    51 r6=    0 r7=    0 tri=    0    0.16s 
+regression d_dec3_nsw                 PROVEN_TERMINATING             q=   17 kept=   9 cand=    51 r6=    0 r7=    0 tri=    0    0.11s 
+regression g_u3                       PROVEN_TERMINATING             q=   26 kept=   6 cand=    48 r6=    0 r7=    0 tri=    0    0.16s 
 regression g_u2                       REFUTED_NONTERMINATING         q=   37 kept=   8 cand=    48 r6=    0 r7=    0 tri=    0    0.16s no rank for the SCC at L1
-regression g_ule                      REFUTED_NONTERMINATING         q=  106 kept=   6 cand=    48 r6=    0 r7=    0 tri=    0    0.51s no rank for the SCC at L1
+regression g_ule                      REFUTED_NONTERMINATING         q=  106 kept=   6 cand=    48 r6=    0 r7=    0 tri=    0    0.52s no rank for the SCC at L1
 regression g_uge0                     REFUTED_NONTERMINATING         q=   78 kept=   9 cand=    51 r6=    0 r7=    0 tri=    0    0.31s no rank for the SCC at L1
 regression g_dec3                     PROVEN_TERMINATING             q=   24 kept=   7 cand=    51 r6=    0 r7=    0 tri=    0    0.16s 
-regression g_ne2                      REFUTED_NONTERMINATING         q=   83 kept=  11 cand=    59 r6=    0 r7=    0 tri=    0    0.36s no rank for the SCC at L1
+regression g_ne2                      REFUTED_NONTERMINATING         q=   83 kept=  11 cand=    59 r6=    0 r7=    0 tri=    0    0.37s no rank for the SCC at L1
 regression g_ne1                      PROVEN_TERMINATING             q=   12 kept=   8 cand=    50 r6=    0 r7=    0 tri=    0    0.11s 
 regression g_nuw                      PROVEN_TERMINATING_IF_DEFINED  q=   16 kept=   5 cand=    48 r6=    0 r7=    0 tri=    0    0.11s 
 regression h_even                     REFUTED_NONTERMINATING         q=  122 kept=  13 cand=    53 r6=    0 r7=    0 tri=    0    0.46s no rank for the SCC at L1
 regression h_true                     REFUTED_NONTERMINATING         q=    2 kept=   3 cand=     3 r6=    0 r7=    0 tri=    0    0.03s no rank for the SCC at L1
 regression h_dbl_wrap                 REFUTED_NONTERMINATING         q=   34 kept=   4 cand=    50 r6=    0 r7=    0 tri=    0    0.16s no rank for the SCC at L1
 regression j_dbl_nsw                  PROVEN_TERMINATING_IF_DEFINED  q=   11 kept=  10 cand=    50 r6=    0 r7=    0 tri=    0    0.11s 
-regression j_sq_nsw                   PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=   7 cand=    47 r6=    0 r7=    0 tri=    0    0.17s 
+regression j_sq_nsw                   PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=   7 cand=    47 r6=    0 r7=    0 tri=    0    0.11s 
 regression j_halve                    PROVEN_TERMINATING             q=   16 kept=  11 cand=    55 r6=    0 r7=    0 tri=    0    0.11s 
-regression j_step_wrap                UNKNOWN                        q=   47 kept=   7 cand=   147 r6=   18 r7=   20 tri=    0    0.26s no rank for the SCC at L1
-regression j_step_nsw                 PROVEN_TERMINATING_IF_DEFINED  q=   18 kept=  14 cand=   147 r6=   18 r7=   20 tri=    0    0.21s 
-regression j_collatz                  REFUTED_NONTERMINATING         q=   99 kept=  10 cand=    66 r6=    0 r7=    0 tri=    0    0.41s no rank for the SCC at L1
+regression j_step_wrap                UNKNOWN                        q=   47 kept=   7 cand=   147 r6=   18 r7=   20 tri=    0    0.21s no rank for the SCC at L1
+regression j_step_nsw                 PROVEN_TERMINATING_IF_DEFINED  q=   18 kept=  14 cand=   147 r6=   18 r7=   20 tri=    0    0.16s 
+regression j_collatz                  REFUTED_NONTERMINATING         q=   99 kept=  10 cand=    66 r6=    0 r7=    0 tri=    0    0.36s no rank for the SCC at L1
 regression e_rect                     PROVEN_TERMINATING             q=   34 kept=  42 cand=   340 r6=   36 r7=    0 tri=    0    0.31s 
 regression e_tri                      PROVEN_TERMINATING             q=   30 kept=  34 cand=   294 r6=   36 r7=    0 tri=    0    0.26s 
 regression e_lex                      PROVEN_TERMINATING             q=   30 kept=  26 cand=   138 r6=   12 r7=   12 tri=    0    0.21s 
 regression t3_swap                    PROVEN_TERMINATING             q=  137 kept=   8 cand=   190 r6=   18 r7=   20 tri=    0    0.92s 
 regression t3_two_step                PROVEN_TERMINATING             q=  133 kept=  11 cand=   197 r6=   18 r7=   20 tri=    0    0.87s 
-regression t3_low                     PROVEN_TERMINATING             q=  318 kept=  14 cand=   200 r6=   18 r7=   20 tri=    0    1.87s 
+regression t3_low                     PROVEN_TERMINATING             q=  318 kept=  14 cand=   200 r6=   18 r7=   20 tri=    0    1.82s 
 regression f_div                      PROVEN_TERMINATING_IF_DEFINED  q=   13 kept=  20 cand=    74 r6=    0 r7=    0 tri=    0    0.11s 
-regression f_dead_poison              PROVEN_TERMINATING             q=   10 kept=  10 cand=    53 r6=    0 r7=    0 tri=    0    0.11s 
-regression i_external                 UNKNOWN                        q=    0 kept=   0 cand=     - r6=    - r7=    - tri=    -    0.02s 
-regression helper                     PROVEN_TERMINATING             q=    0 kept=   0 cand=     - r6=    - r7=    - tri=    -    0.06s 
+regression f_dead_poison              PROVEN_TERMINATING             q=   10 kept=  10 cand=    53 r6=    0 r7=    0 tri=    0    0.06s 
+regression i_external                 UNKNOWN                        q=    0 kept=   0 cand=     - r6=    - r7=    - tri=    -    0.01s 
+regression helper                     PROVEN_TERMINATING             q=    0 kept=   0 cand=     - r6=    - r7=    - tri=    -    0.03s 
 regression i_inlined                  PROVEN_TERMINATING             q=   11 kept=  13 cand=    99 r6=   12 r7=    0 tri=    0    0.16s 
 regression i_recursive                UNKNOWN                        q=    0 kept=   0 cand=     - r6=    - r7=    - tri=    -    0.02s 
 regression m_two_exits                PROVEN_TERMINATING             q=    9 kept=  12 cand=    76 r6=    0 r7=    0 tri=    0    0.11s 
@@ -109,18 +109,18 @@ regression m_switch                   PROVEN_TERMINATING             q=   14 kep
 regression s_step                     REFUTED_NONTERMINATING         q=   35 kept=   2 cand=    69 r6=    0 r7=    0 tri=    0    0.16s no rank for the SCC at L1
 regression s_bounds                   PROVEN_TERMINATING             q=   11 kept=   8 cand=    70 r6=    0 r7=    0 tri=    0    0.11s 
 regression m_irreducible              PROVEN_TERMINATING             q=   14 kept=  13 cand=   153 r6=   18 r7=    0 tri=    0    0.11s 
-regression wrap                       PROVEN_TERMINATING             q=   25 kept=   6 cand=    48 r6=    0 r7=    0 tri=    0    0.21s 
+regression wrap                       PROVEN_TERMINATING             q=   25 kept=   6 cand=    48 r6=    0 r7=    0 tri=    0    0.16s 
 regression nsw                        PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=   7 cand=    48 r6=    0 r7=    0 tri=    0    0.11s 
-regression spin                       REFUTED_NONTERMINATING         q=    2 kept=   3 cand=     3 r6=    0 r7=    0 tri=    0    0.03s no rank for the SCC at L1
+regression spin                       REFUTED_NONTERMINATING         q=    2 kept=   3 cand=     3 r6=    0 r7=    0 tri=    0    0.02s no rank for the SCC at L1
 regression piecewise                  UNKNOWN                        q=  274 kept=  29 cand=    97 r6=    0 r7=    0 tri=    0    1.27s no rank for the SCC at L1
-regression external                   UNKNOWN                        q=    0 kept=   0 cand=     - r6=    - r7=    - tri=    -    0.01s 
+regression external                   UNKNOWN                        q=    0 kept=   0 cand=     - r6=    - r7=    - tri=    -    0.00s 
 regression nsw                        PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=   7 cand=    48 r6=    0 r7=    0 tri=    0    0.11s 
 regression f                          PROVEN_TERMINATING             q=    9 kept=  10 cand=    48 r6=    0 r7=    0 tri=    0    0.11s 
-regression two_nests                  PROVEN_TERMINATING_IF_DEFINED  q=  253 kept= 556 cand=  3900 r6=  540 r7=    0 tri=    0   12.49s 
+regression two_nests                  PROVEN_TERMINATING_IF_DEFINED  q=  253 kept= 556 cand=  3900 r6=  540 r7=    0 tri=    0   12.39s 
 regression step_first                 PROVEN_TERMINATING_IF_DEFINED  q=   83 kept= 228 cand=  1584 r6=  270 r7=    0 tri=    0    2.17s 
-regression step_first_literal         PROVEN_TERMINATING_IF_DEFINED  q=   80 kept= 201 cand=  1557 r6=  270 r7=    0 tri=    0    1.82s 
+regression step_first_literal         PROVEN_TERMINATING_IF_DEFINED  q=   80 kept= 201 cand=  1557 r6=  270 r7=    0 tri=    0    1.77s 
 regression hoisted_sum                PROVEN_TERMINATING_IF_DEFINED  q=   75 kept= 105 cand=   573 r6=   54 r7=    0 tri=    0    1.27s 
-regression two_small                  PROVEN_TERMINATING             q=  238 kept= 606 cand=  4158 r6=  702 r7=    0 tri=    0    9.03s 
+regression two_small                  PROVEN_TERMINATING             q=  238 kept= 606 cand=  4158 r6=  702 r7=    0 tri=    0    8.83s 
 regression passed_constant            PROVEN_TERMINATING             q=   35 kept=  84 cand=   360 r6=   60 r7=    0 tri=    0    0.41s 
-regression ne_carried                 PROVEN_TERMINATING             q=  124 kept= 298 cand=  2160 r6=  324 r7=   16 tri=    0    5.07s 
+regression ne_carried                 PROVEN_TERMINATING             q=  124 kept= 298 cand=  2160 r6=  324 r7=   16 tri=    0    5.02s 
 regression scaled_index               PROVEN_TERMINATING_IF_DEFINED  q=   76 kept= 105 cand=   591 r6=   54 r7=    0 tri=    0    1.22s 
