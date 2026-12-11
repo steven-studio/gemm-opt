@@ -44,7 +44,7 @@ private:
   std::map<unsigned, std::set<unsigned>> liveStates();
   std::vector<int> loopOf();
   std::vector<Term> cutOrderings(unsigned cut);
-  size_t candidatesMade = 0, linearMade = 0; // prototype measurement (GG_TERM_CANDIDATE_COUNTS)
+  size_t candidatesMade = 0, linearMade = 0, boundsMade = 0; // prototype measurement (GG_TERM_CANDIDATE_COUNTS)
   Term guarded(Term fact);
   bool refine(const CutPath &path, std::map<unsigned, std::vector<Term>> &active,
               bool &changed);
@@ -223,6 +223,8 @@ std::vector<Term> Proposer::cutOrderings(unsigned cut) {
     }
   return out;
 }
+
+static Term extended(TermContext &terms, Term value, bool isSigned, unsigned width);
 
 std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
   std::vector<Term> out;
@@ -541,31 +543,100 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
       if (here || nest)
         pairVars.push_back(s.id);
     }
+    // The values a pair is held against: the parameters (four at most), zero, and the closed
+    // values either variable takes.
+    auto pairValues = [&](const StateVar &sx, const StateVar &sy) {
+      std::vector<Term> rhs;
+      auto side = [&](Term v) {
+        if (v->sort == sx.sort && !llvm::is_contained(rhs, v))
+          rhs.push_back(v);
+      };
+      for (const Parameter &p : program.parameters)
+        if (p.sort.kind == Sort::BV && rhs.size() < 4)
+          side(terms.param(p.id, p.sort));
+      side(terms.bv(APInt(sx.sort.width, 0)));
+      for (unsigned id : {sx.id, sy.id})
+        for (Term v : values[id])
+          side(v);
+      return rhs;
+    };
     for (size_t i = 0; i < pairVars.size(); ++i)
       for (size_t j = i + 1; j < pairVars.size(); ++j) {
         const StateVar &sx = program.state[pairVars[i]], &sy = program.state[pairVars[j]];
         if (sx.sort != sy.sort)
           continue;
         Term x = stateTerm(sx.id), y = stateTerm(sy.id);
-        std::vector<Term> rhs;
-        auto side = [&](Term v) {
-          if (v->sort == sx.sort && !llvm::is_contained(rhs, v))
-            rhs.push_back(v);
-        };
-        for (const Parameter &p : program.parameters)
-          if (p.sort.kind == Sort::BV && rhs.size() < 4)
-            side(terms.param(p.id, p.sort));
-        side(terms.bv(APInt(sx.sort.width, 0)));
-        for (unsigned id : {sx.id, sy.id})
-          for (Term v : values[id])
-            side(v);
-        for (Term v : rhs)
+        for (Term v : pairValues(sx, sy))
           for (Term combination : {terms.binary(TermOp::Add, x, y), terms.binary(TermOp::Sub, x, y),
                                    terms.binary(TermOp::Sub, y, x)})
             if (out.size() - before + 2 <= bound)
               addFact(terms.icmp(Predicate::Eq, combination, v));
       }
     linearMade += out.size() - before;
+
+    //   7. (Prototype.) Bounds on the sum and on the difference of the same pairs, against the
+    //      same values: x + y <= v, x + y >= v, y - x <= v and x - y <= v. A budget that falls
+    //      no faster than its counter rises keeps a + b >= n and no equality; an inner loop
+    //      reset to j = i + 1 with a budget n - i keeps j + r >= n. They are made of the
+    //      integers the variables stand for and not of the bit-vectors: both sides are
+    //      extended by two bits, so the sum and the difference do not wrap, and the comparison
+    //      is signed at that width. A pair is read as signed, as unsigned, or as both,
+    //      according to the comparisons of the path conditions that read either variable (as
+    //      both where none does, or where they are all eq/ne). Zero is no bound of a
+    //      difference (the orderings of cutOrderings say that), and the unsigned x + y >= 0
+    //      says nothing. Only for two variables that one block carries (the arguments of one
+    //      loop header): made for every pair of a cut, the bounds between the counters of an
+    //      outer and an inner loop were kept where no rank needed them, and the kept counts
+    //      that term_relations.mlir and term_definitions.mlir pin (105, 54) moved. A bound of
+    //      their own, a quarter of the limit, after relation 6.
+    const size_t beforeBounds = out.size();
+    for (size_t i = 0; i < pairVars.size(); ++i)
+      for (size_t j = i + 1; j < pairVars.size(); ++j) {
+        const StateVar &sx = program.state[pairVars[i]], &sy = program.state[pairVars[j]];
+        if (sx.sort != sy.sort || sx.location != sy.location)
+          continue;
+        bool readSigned = false, readUnsigned = false;
+        for (Term atom : atoms) {
+          auto support = stateSupport(atom);
+          if (!llvm::is_contained(support, sx.id) && !llvm::is_contained(support, sy.id))
+            continue;
+          switch (static_cast<Predicate>(atom->aux)) {
+          case Predicate::Slt: case Predicate::Sle: case Predicate::Sgt: case Predicate::Sge:
+            readSigned = true;
+            break;
+          case Predicate::Ult: case Predicate::Ule: case Predicate::Ugt: case Predicate::Uge:
+            readUnsigned = true;
+            break;
+          default:
+            break;
+          }
+        }
+        if (!readSigned && !readUnsigned)
+          readSigned = readUnsigned = true;
+        const unsigned wide = sx.sort.width + 2;
+        Term zero = terms.bv(APInt(sx.sort.width, 0));
+        for (Term v : pairValues(sx, sy))
+          for (bool isSigned : {true, false}) {
+            if (!(isSigned ? readSigned : readUnsigned))
+              continue;
+            Term x = extended(terms, stateTerm(sx.id), isSigned, wide);
+            Term y = extended(terms, stateTerm(sy.id), isSigned, wide);
+            Term bound7 = extended(terms, v, isSigned, wide);
+            std::vector<Term> facts;
+            Term sum = terms.binary(TermOp::Add, x, y);
+            facts.push_back(terms.icmp(Predicate::Sle, sum, bound7));
+            if (isSigned || v != zero)
+              facts.push_back(terms.icmp(Predicate::Sge, sum, bound7));
+            if (v != zero) {
+              facts.push_back(terms.icmp(Predicate::Sle, terms.binary(TermOp::Sub, y, x), bound7));
+              facts.push_back(terms.icmp(Predicate::Sle, terms.binary(TermOp::Sub, x, y), bound7));
+            }
+            for (Term fact : facts)
+              if (out.size() - beforeBounds + 2 <= bound)
+                addFact(fact);
+          }
+      }
+    boundsMade += out.size() - beforeBounds;
   }
   candidatesMade += out.size();
   return out;
@@ -623,7 +694,8 @@ std::map<unsigned, Term> Proposer::invariants() {
     active[cut] = invariantCandidates(cut);
   if (std::getenv("GG_TERM_CANDIDATE_COUNTS")) // prototype measurement only
     llvm::errs() << "invariant candidates made: " << candidatesMade << " over " << in.cuts.size()
-                 << " cuts, of them linear pairs (relation 6): " << linearMade << "\n";
+                 << " cuts, of them linear pairs (relation 6): " << linearMade
+                 << ", pair bounds (relation 7): " << boundsMade << "\n";
   try {
     bool changed = true;
     while (changed) {

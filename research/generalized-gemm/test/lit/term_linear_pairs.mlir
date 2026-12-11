@@ -36,6 +36,41 @@
 // RUN: %termreport %s --function=sum3_stall | FileCheck %s --check-prefix=THREE
 // THREE: "function": "sum3_stall"
 // THREE: "verdict": "UNKNOWN"
+//
+// The seventh relation: bounds on the sum and on the difference of the same pairs, x + y <= v,
+// x + y >= v, y - x <= v and x - y <= v, of the integers the variables stand for (both sides
+// extended by two bits, so nothing wraps), read as signed or as unsigned as the path
+// conditions compare the pair, and made only for two variables that one block carries.
+//
+// a + b >= n and no equality: b falls only at an odd a. The stall (b <= 0) is dead under it.
+// RUN: %termreport %s --function=sum_lower_stall | FileCheck %s --check-prefix=LOWER
+// LOWER: "function": "sum_lower_stall"
+// LOWER: "failure": "",
+// LOWER: "verdict": "PROVEN_TERMINATING"{{$}}
+//
+// a + b <= n: a falls from n, b rises only at an odd a. The stall (b >= n) is dead under it.
+// RUN: %termreport %s --function=sum_upper_stall | FileCheck %s --check-prefix=UPPER
+// UPPER: "function": "sum_upper_stall"
+// UPPER: "verdict": "PROVEN_TERMINATING"{{$}}
+//
+// The inner loop is reset to j = i + 1 with a budget r = n - i, one more than it needs:
+// j + r == n + 1 is no candidate (n + 1 is no parameter), j + r >= n is, and it holds at the
+// reset only because 0 <= i < n there.
+// RUN: %termreport %s --function=nest_reset_budget | FileCheck %s --check-prefix=RESET
+// RESET: "function": "nest_reset_budget"
+// RESET: "verdict": "PROVEN_TERMINATING"{{$}}
+//
+// Control, signedness: the guard is unsigned and the stall's test signed. At n = 200 the
+// budget is -56 and the loop stalls at once. Both readings of the bound are made, neither is
+// kept in a proof, and the cycle is found.
+// RUN: %termreport %s --function=sum_lower_wrap | FileCheck %s --check-prefix=WRAP
+// WRAP: "function": "sum_lower_wrap"
+// WRAP: "verdict": "REFUTED_NONTERMINATING"
+//
+// Control: b falls by 3, the bound is not kept, and the stall is reached (n = 6).
+// RUN: %termreport %s --function=sum_lower_broken | FileCheck %s --check-prefix=LOWBROKEN
+// LOWBROKEN: "function": "sum_lower_broken"
+// LOWBROKEN: "verdict": "REFUTED_NONTERMINATING"
 
 func.func @sum_stall(%n: i8) {
   %c0 = arith.constant 0 : i8
@@ -136,6 +171,143 @@ func.func @sum3_stall(%n: i8, %k: i8) {
   cf.br ^h(%a2, %b, %c3 : i8, i8, i8)
 ^stall:
   cf.br ^h(%a, %b, %c : i8, i8, i8)
+^x:
+  return
+}
+func.func @sum_lower_stall(%n: i8) {
+  %c0 = arith.constant 0 : i8
+  %c1 = arith.constant 1 : i8
+  %c3 = arith.constant 3 : i8
+  cf.br ^h(%c0, %n : i8, i8)
+^h(%a: i8, %b: i8):
+  %g = arith.cmpi slt, %a, %n : i8
+  cf.cond_br %g, ^body, ^x
+^body:
+  %p = arith.cmpi sgt, %b, %c0 : i8
+  cf.cond_br %p, ^go, ^stall
+^go:
+  %a1 = arith.addi %a, %c1 : i8
+  %low = arith.andi %a, %c1 : i8
+  %odd = arith.cmpi ne, %low, %c0 : i8
+  cf.cond_br %odd, ^move, ^keep
+^move:
+  %b1 = arith.subi %b, %c1 : i8
+  cf.br ^h(%a1, %b1 : i8, i8)
+^keep:
+  cf.br ^h(%a1, %b : i8, i8)
+^stall:
+  cf.br ^h(%a, %b : i8, i8)
+^x:
+  return
+}
+
+func.func @sum_upper_stall(%n: i8) {
+  %c0 = arith.constant 0 : i8
+  %c1 = arith.constant 1 : i8
+  %c3 = arith.constant 3 : i8
+  cf.br ^h(%n, %c0 : i8, i8)
+^h(%a: i8, %b: i8):
+  %g = arith.cmpi sgt, %a, %c0 : i8
+  cf.cond_br %g, ^body, ^x
+^body:
+  %p = arith.cmpi slt, %b, %n : i8
+  cf.cond_br %p, ^go, ^stall
+^go:
+  %a1 = arith.subi %a, %c1 : i8
+  %low = arith.andi %a, %c1 : i8
+  %odd = arith.cmpi ne, %low, %c0 : i8
+  cf.cond_br %odd, ^move, ^keep
+^move:
+  %b1 = arith.addi %b, %c1 : i8
+  cf.br ^h(%a1, %b1 : i8, i8)
+^keep:
+  cf.br ^h(%a1, %b : i8, i8)
+^stall:
+  cf.br ^h(%a, %b : i8, i8)
+^x:
+  return
+}
+
+func.func @sum_lower_wrap(%n: i8) {
+  %c0 = arith.constant 0 : i8
+  %c1 = arith.constant 1 : i8
+  %c3 = arith.constant 3 : i8
+  cf.br ^h(%c0, %n : i8, i8)
+^h(%a: i8, %b: i8):
+  %g = arith.cmpi ult, %a, %n : i8
+  cf.cond_br %g, ^body, ^x
+^body:
+  %p = arith.cmpi sgt, %b, %c0 : i8
+  cf.cond_br %p, ^go, ^stall
+^go:
+  %a1 = arith.addi %a, %c1 : i8
+  %low = arith.andi %a, %c1 : i8
+  %odd = arith.cmpi ne, %low, %c0 : i8
+  cf.cond_br %odd, ^move, ^keep
+^move:
+  %b1 = arith.subi %b, %c1 : i8
+  cf.br ^h(%a1, %b1 : i8, i8)
+^keep:
+  cf.br ^h(%a1, %b : i8, i8)
+^stall:
+  cf.br ^h(%a, %b : i8, i8)
+^x:
+  return
+}
+
+func.func @sum_lower_broken(%n: i8) {
+  %c0 = arith.constant 0 : i8
+  %c1 = arith.constant 1 : i8
+  %c3 = arith.constant 3 : i8
+  cf.br ^h(%c0, %n : i8, i8)
+^h(%a: i8, %b: i8):
+  %g = arith.cmpi slt, %a, %n : i8
+  cf.cond_br %g, ^body, ^x
+^body:
+  %p = arith.cmpi sgt, %b, %c0 : i8
+  cf.cond_br %p, ^go, ^stall
+^go:
+  %a1 = arith.addi %a, %c1 : i8
+  %low = arith.andi %a, %c1 : i8
+  %odd = arith.cmpi ne, %low, %c0 : i8
+  cf.cond_br %odd, ^move, ^keep
+^move:
+  %b1 = arith.subi %b, %c3 : i8
+  cf.br ^h(%a1, %b1 : i8, i8)
+^keep:
+  cf.br ^h(%a1, %b : i8, i8)
+^stall:
+  cf.br ^h(%a, %b : i8, i8)
+^x:
+  return
+}
+
+func.func @nest_reset_budget(%n: i8) {
+  %c0 = arith.constant 0 : i8
+  %c1 = arith.constant 1 : i8
+  cf.br ^o(%c0 : i8)
+^o(%i: i8):
+  %g = arith.cmpi slt, %i, %n : i8
+  cf.cond_br %g, ^pre, ^x
+^pre:
+  %j0 = arith.addi %i, %c1 : i8
+  %r0 = arith.subi %n, %i : i8
+  cf.br ^in(%j0, %r0 : i8, i8)
+^in(%j: i8, %r: i8):
+  %h = arith.cmpi slt, %j, %n : i8
+  cf.cond_br %h, ^b, ^l
+^b:
+  %p = arith.cmpi sgt, %r, %c0 : i8
+  cf.cond_br %p, ^go, ^stall
+^go:
+  %j1 = arith.addi %j, %c1 : i8
+  %r1 = arith.subi %r, %c1 : i8
+  cf.br ^in(%j1, %r1 : i8, i8)
+^stall:
+  cf.br ^in(%j, %r : i8, i8)
+^l:
+  %v = arith.addi %i, %c1 : i8
+  cf.br ^o(%v : i8)
 ^x:
   return
 }
