@@ -226,6 +226,14 @@ std::vector<Term> Proposer::cutOrderings(unsigned cut) {
 
 static Term extended(TermContext &terms, Term value, bool isSigned, unsigned width);
 
+// EXPERIMENT (branch exp/houdini-uncapped only): GG_TERM_UNCAPPED lifts the limit of the
+// invariant candidates, and with it the bounds derived from it (the orderings' half, and the
+// quarters of the relations, of relations 6 and 7 and of the triples). Unset, the limit is
+// TerminationLimits::maxInvariantCandidates as before.
+static size_t candidateLimit(const TerminationLimits &limits) {
+  return std::getenv("GG_TERM_UNCAPPED") ? size_t(1000000) : size_t(limits.maxInvariantCandidates);
+}
+
 std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
   std::vector<Term> out;
   llvm::DenseSet<Term> unique;
@@ -331,8 +339,8 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
     }
   }
 
-  if (out.size() > in.limits.maxInvariantCandidates)
-    out.resize(in.limits.maxInvariantCandidates);
+  if (out.size() > candidateLimit(in.limits))
+    out.resize(candidateLimit(in.limits));
 
   // Orderings, for this cut alone: between the loop-carried variables live here and the
   // parameters (cutOrderings). Everything above is made for every cut alike and cut at the
@@ -342,7 +350,7 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
   {
     unique.clear();
     unique.insert(out.begin(), out.end());
-    const size_t before = out.size(), bound = in.limits.maxInvariantCandidates / 2;
+    const size_t before = out.size(), bound = candidateLimit(in.limits) / 2;
     for (Term fact : cutOrderings(cut))
       if (out.size() - before + 2 <= bound)
         addFact(fact);
@@ -369,7 +377,7 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
   //      computed values, as the overflow check of an index's addition is, gets none.)
   unique.clear();
   unique.insert(out.begin(), out.end());
-  const size_t made = out.size(), room = in.limits.maxInvariantCandidates / 4;
+  const size_t made = out.size(), room = candidateLimit(in.limits) / 4;
   auto relation = [&](Term fact) {
     if (out.size() - made + 2 <= room)
       addFact(fact);
@@ -532,7 +540,7 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
   //      in cutOrderings (eight at most), made last and under a bound of their own (a quarter
   //      of the limit), so every candidate above is made as it was.
   {
-    const size_t before = out.size(), bound = in.limits.maxInvariantCandidates / 4;
+    const size_t before = out.size(), bound = candidateLimit(in.limits) / 4;
     auto found = live.find(cut);
     std::vector<unsigned> pairVars;
     for (const StateVar &s : program.state) { // by state id
