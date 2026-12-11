@@ -5,9 +5,11 @@
 
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallString.h"
+#include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <functional>
 #include <set>
 
@@ -42,6 +44,7 @@ private:
   std::map<unsigned, std::set<unsigned>> liveStates();
   std::vector<int> loopOf();
   std::vector<Term> cutOrderings(unsigned cut);
+  size_t candidatesMade = 0, linearMade = 0; // prototype measurement (GG_TERM_CANDIDATE_COUNTS)
   Term guarded(Term fact);
   bool refine(const CutPath &path, std::map<unsigned, std::vector<Term>> &active,
               bool &changed);
@@ -516,6 +519,55 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
       }
     }
   }
+
+  //   6. (Prototype.) Linear relations of two loop-carried variables of this cut: x + y == v,
+  //      x - y == v and y - x == v, where v is a parameter, zero, or a closed value that x or y
+  //      takes (its start). A counter and a budget that move against each other keep their sum
+  //      (a + b == n), two that move together keep their difference (y - x == m), and nothing
+  //      above says either: the orderings and bounds are of one variable against another or
+  //      against a value, never of a combination. The equalities are of bit-vectors, so they
+  //      hold under wrap as they stand. Pairs only, of the variables that belong to the cut as
+  //      in cutOrderings (eight at most), made last and under a bound of their own (a quarter
+  //      of the limit), so every candidate above is made as it was.
+  {
+    const size_t before = out.size(), bound = in.limits.maxInvariantCandidates / 4;
+    auto found = live.find(cut);
+    std::vector<unsigned> pairVars;
+    for (const StateVar &s : program.state) { // by state id
+      if (!s.loopCarried || s.sort.kind != Sort::BV || pairVars.size() >= 8)
+        continue;
+      bool here = found != live.end() && found->second.count(s.id);
+      bool nest = cut < loop.size() && s.location < loop.size() && loop[cut] >= 0 && loop[cut] == loop[s.location];
+      if (here || nest)
+        pairVars.push_back(s.id);
+    }
+    for (size_t i = 0; i < pairVars.size(); ++i)
+      for (size_t j = i + 1; j < pairVars.size(); ++j) {
+        const StateVar &sx = program.state[pairVars[i]], &sy = program.state[pairVars[j]];
+        if (sx.sort != sy.sort)
+          continue;
+        Term x = stateTerm(sx.id), y = stateTerm(sy.id);
+        std::vector<Term> rhs;
+        auto side = [&](Term v) {
+          if (v->sort == sx.sort && !llvm::is_contained(rhs, v))
+            rhs.push_back(v);
+        };
+        for (const Parameter &p : program.parameters)
+          if (p.sort.kind == Sort::BV && rhs.size() < 4)
+            side(terms.param(p.id, p.sort));
+        side(terms.bv(APInt(sx.sort.width, 0)));
+        for (unsigned id : {sx.id, sy.id})
+          for (Term v : values[id])
+            side(v);
+        for (Term v : rhs)
+          for (Term combination : {terms.binary(TermOp::Add, x, y), terms.binary(TermOp::Sub, x, y),
+                                   terms.binary(TermOp::Sub, y, x)})
+            if (out.size() - before + 2 <= bound)
+              addFact(terms.icmp(Predicate::Eq, combination, v));
+      }
+    linearMade += out.size() - before;
+  }
+  candidatesMade += out.size();
   return out;
 }
 
@@ -569,6 +621,9 @@ std::map<unsigned, Term> Proposer::invariants() {
   loop = loopOf();
   for (unsigned cut : in.cuts)
     active[cut] = invariantCandidates(cut);
+  if (std::getenv("GG_TERM_CANDIDATE_COUNTS")) // prototype measurement only
+    llvm::errs() << "invariant candidates made: " << candidatesMade << " over " << in.cuts.size()
+                 << " cuts, of them linear pairs (relation 6): " << linearMade << "\n";
   try {
     bool changed = true;
     while (changed) {
