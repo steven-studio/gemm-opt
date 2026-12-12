@@ -1,0 +1,2 @@
+invariant candidates made: 171 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0
+[inv-cegis] cut L1 path 3 equality: the stall is not enabled, after 0 rounds

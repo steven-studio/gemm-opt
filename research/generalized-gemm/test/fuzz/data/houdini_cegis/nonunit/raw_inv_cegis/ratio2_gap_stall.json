@@ -1,0 +1,1027 @@
+[
+{
+ "assumptions": [],
+ "certificate": {
+  "cuts": [
+   1
+  ],
+  "invariants": [
+   {
+    "cut": 1,
+    "term": {
+     "args": [
+      {
+       "args": [
+        {
+         "args": [
+          {
+           "args": [
+            {
+             "args": [
+              {
+               "args": [
+                {
+                 "args": [
+                  {
+                   "args": [
+                    {
+                     "args": [
+                      {
+                       "args": [
+                        {
+                         "args": [
+                          {
+                           "args": [
+                            {
+                             "args": [
+                              {
+                               "args": [
+                                {
+                                 "args": [
+                                  {
+                                   "args": [
+                                    {
+                                     "args": [
+                                      {
+                                       "args": [
+                                        {
+                                         "args": [
+                                          {
+                                           "args": [],
+                                           "index": 0,
+                                           "op": "State",
+                                           "width": 8
+                                          },
+                                          {
+                                           "args": [],
+                                           "op": "Const",
+                                           "value": "1",
+                                           "width": 8
+                                          }
+                                         ],
+                                         "op": "ICmp",
+                                         "predicate": "eq",
+                                         "width": 1
+                                        },
+                                        {
+                                         "args": [
+                                          {
+                                           "args": [],
+                                           "index": 0,
+                                           "op": "Shadow",
+                                           "width": 1
+                                          },
+                                          {
+                                           "args": [
+                                            {
+                                             "args": [],
+                                             "index": 0,
+                                             "op": "State",
+                                             "width": 8
+                                            },
+                                            {
+                                             "args": [],
+                                             "op": "Const",
+                                             "value": "1",
+                                             "width": 8
+                                            }
+                                           ],
+                                           "op": "ICmp",
+                                           "predicate": "eq",
+                                           "width": 1
+                                          }
+                                         ],
+                                         "op": "Or",
+                                         "width": 1
+                                        }
+                                       ],
+                                       "op": "And",
+                                       "width": 1
+                                      },
+                                      {
+                                       "args": [
+                                        {
+                                         "args": [],
+                                         "index": 1,
+                                         "op": "State",
+                                         "width": 8
+                                        },
+                                        {
+                                         "args": [],
+                                         "op": "Const",
+                                         "value": "2",
+                                         "width": 8
+                                        }
+                                       ],
+                                       "op": "ICmp",
+                                       "predicate": "eq",
+                                       "width": 1
+                                      }
+                                     ],
+                                     "op": "And",
+                                     "width": 1
+                                    },
+                                    {
+                                     "args": [
+                                      {
+                                       "args": [],
+                                       "index": 1,
+                                       "op": "Shadow",
+                                       "width": 1
+                                      },
+                                      {
+                                       "args": [
+                                        {
+                                         "args": [],
+                                         "index": 1,
+                                         "op": "State",
+                                         "width": 8
+                                        },
+                                        {
+                                         "args": [],
+                                         "op": "Const",
+                                         "value": "2",
+                                         "width": 8
+                                        }
+                                       ],
+                                       "op": "ICmp",
+                                       "predicate": "eq",
+                                       "width": 1
+                                      }
+                                     ],
+                                     "op": "Or",
+                                     "width": 1
+                                    }
+                                   ],
+                                   "op": "And",
+                                   "width": 1
+                                  },
+                                  {
+                                   "args": [
+                                    {
+                                     "args": [],
+                                     "index": 0,
+                                     "op": "Shadow",
+                                     "width": 1
+                                    }
+                                   ],
+                                   "op": "Not",
+                                   "width": 1
+                                  }
+                                 ],
+                                 "op": "And",
+                                 "width": 1
+                                },
+                                {
+                                 "args": [
+                                  {
+                                   "args": [],
+                                   "index": 1,
+                                   "op": "Shadow",
+                                   "width": 1
+                                  }
+                                 ],
+                                 "op": "Not",
+                                 "width": 1
+                                }
+                               ],
+                               "op": "And",
+                               "width": 1
+                              },
+                              {
+                               "args": [
+                                {
+                                 "args": [],
+                                 "index": 2,
+                                 "op": "Shadow",
+                                 "width": 1
+                                }
+                               ],
+                               "op": "Not",
+                               "width": 1
+                              }
+                             ],
+                             "op": "And",
+                             "width": 1
+                            },
+                            {
+                             "args": [
+                              {
+                               "args": [],
+                               "index": 3,
+                               "op": "Shadow",
+                               "width": 1
+                              }
+                             ],
+                             "op": "Not",
+                             "width": 1
+                            }
+                           ],
+                           "op": "And",
+                           "width": 1
+                          },
+                          {
+                           "args": [
+                            {
+                             "args": [],
+                             "index": 2,
+                             "op": "State",
+                             "width": 8
+                            },
+                            {
+                             "args": [],
+                             "op": "Const",
+                             "value": "0",
+                             "width": 8
+                            }
+                           ],
+                           "op": "ICmp",
+                           "predicate": "sge",
+                           "width": 1
+                          }
+                         ],
+                         "op": "And",
+                         "width": 1
+                        },
+                        {
+                         "args": [
+                          {
+                           "args": [],
+                           "index": 2,
+                           "op": "Shadow",
+                           "width": 1
+                          },
+                          {
+                           "args": [
+                            {
+                             "args": [],
+                             "index": 2,
+                             "op": "State",
+                             "width": 8
+                            },
+                            {
+                             "args": [],
+                             "op": "Const",
+                             "value": "0",
+                             "width": 8
+                            }
+                           ],
+                           "op": "ICmp",
+                           "predicate": "sge",
+                           "width": 1
+                          }
+                         ],
+                         "op": "Or",
+                         "width": 1
+                        }
+                       ],
+                       "op": "And",
+                       "width": 1
+                      },
+                      {
+                       "args": [
+                        {
+                         "args": [],
+                         "index": 2,
+                         "op": "State",
+                         "width": 8
+                        },
+                        {
+                         "args": [],
+                         "op": "Const",
+                         "value": "0",
+                         "width": 8
+                        }
+                       ],
+                       "op": "ICmp",
+                       "predicate": "uge",
+                       "width": 1
+                      }
+                     ],
+                     "op": "And",
+                     "width": 1
+                    },
+                    {
+                     "args": [
+                      {
+                       "args": [],
+                       "index": 2,
+                       "op": "Shadow",
+                       "width": 1
+                      },
+                      {
+                       "args": [
+                        {
+                         "args": [],
+                         "index": 2,
+                         "op": "State",
+                         "width": 8
+                        },
+                        {
+                         "args": [],
+                         "op": "Const",
+                         "value": "0",
+                         "width": 8
+                        }
+                       ],
+                       "op": "ICmp",
+                       "predicate": "uge",
+                       "width": 1
+                      }
+                     ],
+                     "op": "Or",
+                     "width": 1
+                    }
+                   ],
+                   "op": "And",
+                   "width": 1
+                  },
+                  {
+                   "args": [
+                    {
+                     "args": [],
+                     "index": 3,
+                     "op": "State",
+                     "width": 8
+                    },
+                    {
+                     "args": [],
+                     "op": "Const",
+                     "value": "0",
+                     "width": 8
+                    }
+                   ],
+                   "op": "ICmp",
+                   "predicate": "uge",
+                   "width": 1
+                  }
+                 ],
+                 "op": "And",
+                 "width": 1
+                },
+                {
+                 "args": [
+                  {
+                   "args": [],
+                   "index": 3,
+                   "op": "Shadow",
+                   "width": 1
+                  },
+                  {
+                   "args": [
+                    {
+                     "args": [],
+                     "index": 3,
+                     "op": "State",
+                     "width": 8
+                    },
+                    {
+                     "args": [],
+                     "op": "Const",
+                     "value": "0",
+                     "width": 8
+                    }
+                   ],
+                   "op": "ICmp",
+                   "predicate": "uge",
+                   "width": 1
+                  }
+                 ],
+                 "op": "Or",
+                 "width": 1
+                }
+               ],
+               "op": "And",
+               "width": 1
+              },
+              {
+               "args": [
+                {
+                 "args": [
+                  {
+                   "args": [],
+                   "index": 3,
+                   "op": "State",
+                   "width": 8
+                  },
+                  {
+                   "args": [],
+                   "op": "Const",
+                   "value": "1",
+                   "width": 8
+                  }
+                 ],
+                 "op": "And",
+                 "width": 8
+                },
+                {
+                 "args": [
+                  {
+                   "args": [],
+                   "op": "Const",
+                   "value": "0",
+                   "width": 8
+                  },
+                  {
+                   "args": [],
+                   "op": "Const",
+                   "value": "1",
+                   "width": 8
+                  }
+                 ],
+                 "op": "And",
+                 "width": 8
+                }
+               ],
+               "op": "ICmp",
+               "predicate": "eq",
+               "width": 1
+              }
+             ],
+             "op": "And",
+             "width": 1
+            },
+            {
+             "args": [
+              {
+               "args": [],
+               "index": 3,
+               "op": "Shadow",
+               "width": 1
+              },
+              {
+               "args": [
+                {
+                 "args": [
+                  {
+                   "args": [],
+                   "index": 3,
+                   "op": "State",
+                   "width": 8
+                  },
+                  {
+                   "args": [],
+                   "op": "Const",
+                   "value": "1",
+                   "width": 8
+                  }
+                 ],
+                 "op": "And",
+                 "width": 8
+                },
+                {
+                 "args": [
+                  {
+                   "args": [],
+                   "op": "Const",
+                   "value": "0",
+                   "width": 8
+                  },
+                  {
+                   "args": [],
+                   "op": "Const",
+                   "value": "1",
+                   "width": 8
+                  }
+                 ],
+                 "op": "And",
+                 "width": 8
+                }
+               ],
+               "op": "ICmp",
+               "predicate": "eq",
+               "width": 1
+              }
+             ],
+             "op": "Or",
+             "width": 1
+            }
+           ],
+           "op": "And",
+           "width": 1
+          },
+          {
+           "args": [
+            {
+             "args": [],
+             "index": 2,
+             "op": "State",
+             "width": 8
+            },
+            {
+             "args": [],
+             "index": 0,
+             "op": "Param",
+             "width": 8
+            }
+           ],
+           "op": "ICmp",
+           "predicate": "ule",
+           "width": 1
+          }
+         ],
+         "op": "And",
+         "width": 1
+        },
+        {
+         "args": [
+          {
+           "args": [],
+           "index": 2,
+           "op": "Shadow",
+           "width": 1
+          },
+          {
+           "args": [
+            {
+             "args": [],
+             "index": 2,
+             "op": "State",
+             "width": 8
+            },
+            {
+             "args": [],
+             "index": 0,
+             "op": "Param",
+             "width": 8
+            }
+           ],
+           "op": "ICmp",
+           "predicate": "ule",
+           "width": 1
+          }
+         ],
+         "op": "Or",
+         "width": 1
+        }
+       ],
+       "op": "And",
+       "width": 1
+      },
+      {
+       "args": [
+        {
+         "args": [
+          {
+           "args": [
+            {
+             "args": [],
+             "op": "Const",
+             "value": "0",
+             "width": 8
+            },
+            {
+             "args": [
+              {
+               "args": [],
+               "op": "Const",
+               "value": "4",
+               "width": 8
+              },
+              {
+               "args": [],
+               "index": 2,
+               "op": "State",
+               "width": 8
+              }
+             ],
+             "op": "Mul",
+             "width": 8
+            }
+           ],
+           "op": "Add",
+           "width": 8
+          },
+          {
+           "args": [
+            {
+             "args": [],
+             "op": "Const",
+             "value": "254",
+             "width": 8
+            },
+            {
+             "args": [],
+             "index": 3,
+             "op": "State",
+             "width": 8
+            }
+           ],
+           "op": "Mul",
+           "width": 8
+          }
+         ],
+         "op": "Add",
+         "width": 8
+        },
+        {
+         "args": [],
+         "op": "Const",
+         "value": "0",
+         "width": 8
+        }
+       ],
+       "op": "ICmp",
+       "predicate": "eq",
+       "width": 1
+      }
+     ],
+     "op": "And",
+     "width": 1
+    }
+   }
+  ],
+  "levels": [
+   {
+    "children": [],
+    "cuts": [
+     1
+    ],
+    "origin": "T1 guard distance",
+    "paths": [
+     [
+      [
+       1,
+       0,
+       2
+      ],
+      [
+       2,
+       0,
+       3
+      ],
+      [
+       3,
+       0,
+       1
+      ]
+     ],
+     [
+      [
+       1,
+       0,
+       2
+      ],
+      [
+       2,
+       1,
+       4
+      ],
+      [
+       4,
+       0,
+       1
+      ]
+     ]
+    ],
+    "rank": [
+     {
+      "cut": 1,
+      "term": {
+       "args": [
+        {
+         "args": [
+          {
+           "args": [],
+           "index": 0,
+           "op": "Param",
+           "width": 8
+          }
+         ],
+         "op": "SExt",
+         "width": 10
+        },
+        {
+         "args": [
+          {
+           "args": [],
+           "index": 2,
+           "op": "State",
+           "width": 8
+          }
+         ],
+         "op": "SExt",
+         "width": 10
+        }
+       ],
+       "op": "Sub",
+       "width": 10
+      }
+     }
+    ],
+    "strict": [
+     [
+      [
+       1,
+       0,
+       2
+      ],
+      [
+       2,
+       0,
+       3
+      ],
+      [
+       3,
+       0,
+       1
+      ]
+     ],
+     [
+      [
+       1,
+       0,
+       2
+      ],
+      [
+       2,
+       1,
+       4
+      ],
+      [
+       4,
+       0,
+       1
+      ]
+     ]
+    ]
+   }
+  ]
+ },
+ "conflict": "",
+ "fingerprint": "6e1a1b0d631ba4fc2838aa568cac9085cddf83e53f934a2b38d181bb32cad621",
+ "function": "ratio2_gap_stall",
+ "obligations": [
+  {
+   "assumptions": [],
+   "discharged": true,
+   "evidence": "supported",
+   "expected": "structural",
+   "id": "O0",
+   "location": "model",
+   "result": "pass"
+  },
+  {
+   "assumptions": [],
+   "discharged": true,
+   "evidence": "certificate 6e1a1b0d631ba4fc2838aa568cac9085cddf83e53f934a2b38d181bb32cad621",
+   "expected": "structural",
+   "id": "O0",
+   "location": "fingerprint",
+   "result": "pass"
+  },
+  {
+   "assumptions": [],
+   "discharged": true,
+   "evidence": "",
+   "expected": "structural",
+   "id": "O0",
+   "location": "scope",
+   "result": "pass"
+  },
+  {
+   "assumptions": [],
+   "discharged": true,
+   "evidence": "",
+   "expected": "structural",
+   "id": "O0",
+   "location": "cut set",
+   "result": "pass"
+  },
+  {
+   "assumptions": [],
+   "discharged": true,
+   "evidence": "",
+   "expected": "structural",
+   "id": "O0",
+   "location": "paths",
+   "result": "pass"
+  },
+  {
+   "assumptions": [],
+   "discharged": true,
+   "evidence": "well-sorted, one per named cut",
+   "expected": "structural",
+   "id": "O0",
+   "location": "invariants",
+   "result": "pass"
+  },
+  {
+   "assumptions": [],
+   "discharged": true,
+   "evidence": "every cyclic SCC of every residual path graph has a node that lists its paths and strictly removes at least one",
+   "expected": "structural",
+   "id": "O0",
+   "location": "levels",
+   "result": "pass"
+  },
+  {
+   "assumptions": [
+    "domain: defined parameters, fully initialized argument memory"
+   ],
+   "discharged": true,
+   "evidence": "",
+   "expected": "sat",
+   "id": "O1",
+   "location": "parameter domain",
+   "result": "sat"
+  },
+  {
+   "assumptions": [],
+   "discharged": true,
+   "evidence": "",
+   "expected": "unsat",
+   "id": "O2",
+   "location": "L0",
+   "result": "unsat"
+  },
+  {
+   "assumptions": [],
+   "discharged": true,
+   "evidence": "",
+   "expected": "unsat",
+   "id": "O2",
+   "location": "L1",
+   "result": "unsat"
+  },
+  {
+   "assumptions": [],
+   "discharged": true,
+   "evidence": "",
+   "expected": "unsat",
+   "id": "O2",
+   "location": "L2",
+   "result": "unsat"
+  },
+  {
+   "assumptions": [],
+   "discharged": true,
+   "evidence": "",
+   "expected": "unsat",
+   "id": "O2",
+   "location": "L3",
+   "result": "unsat"
+  },
+  {
+   "assumptions": [],
+   "discharged": true,
+   "evidence": "",
+   "expected": "unsat",
+   "id": "O2",
+   "location": "L4",
+   "result": "unsat"
+  },
+  {
+   "assumptions": [],
+   "discharged": true,
+   "evidence": "",
+   "expected": "unsat",
+   "id": "O2",
+   "location": "L5",
+   "result": "unsat"
+  },
+  {
+   "assumptions": [
+    "domain: defined parameters, fully initialized argument memory"
+   ],
+   "discharged": true,
+   "evidence": "invariant at L1 = (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 t1039 t59) (icmp.uge:bv1 (state:bv8 3) (const:bv8 0x0))) (or:bv1 (shadow:bv1 3) (icmp.uge:bv1 (state:bv8 3) (const:bv8 0x0)))) (icmp.eq:bv1 (and:bv8 (state:bv8 3) (const:bv8 0x1)) (and:bv8 (const:bv8 0x0) (const:bv8 0x1)))) (or:bv1 (shadow:bv1 3) (icmp.eq:bv1 (and:bv8 (state:bv8 3) (const:bv8 0x1)) (and:bv8 (const:bv8 0x0) (const:bv8 0x1))))) (icmp.ule:bv1 (state:bv8 2) (param:bv8 0))) (or:bv1 (shadow:bv1 2) (icmp.ule:bv1 (state:bv8 2) (param:bv8 0)))) (icmp.eq:bv1 (add:bv8 (add:bv8 (const:bv8 0x0) (mul:bv8 (const:bv8 0x4) (state:bv8 2))) (mul:bv8 (const:bv8 0xFE) (state:bv8 3))) (const:bv8 0x0)))",
+   "expected": "unsat",
+   "id": "O3",
+   "location": "L0 -0-> L1",
+   "result": "unsat"
+  },
+  {
+   "assumptions": [
+    "domain: defined parameters, fully initialized argument memory",
+    "invariant at L1"
+   ],
+   "discharged": true,
+   "evidence": "invariant at L1 = (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 t1039 t59) (icmp.uge:bv1 (state:bv8 3) (const:bv8 0x0))) (or:bv1 (shadow:bv1 3) (icmp.uge:bv1 (state:bv8 3) (const:bv8 0x0)))) (icmp.eq:bv1 (and:bv8 (state:bv8 3) (const:bv8 0x1)) (and:bv8 (const:bv8 0x0) (const:bv8 0x1)))) (or:bv1 (shadow:bv1 3) (icmp.eq:bv1 (and:bv8 (state:bv8 3) (const:bv8 0x1)) (and:bv8 (const:bv8 0x0) (const:bv8 0x1))))) (icmp.ule:bv1 (state:bv8 2) (param:bv8 0))) (or:bv1 (shadow:bv1 2) (icmp.ule:bv1 (state:bv8 2) (param:bv8 0)))) (icmp.eq:bv1 (add:bv8 (add:bv8 (const:bv8 0x0) (mul:bv8 (const:bv8 0x4) (state:bv8 2))) (mul:bv8 (const:bv8 0xFE) (state:bv8 3))) (const:bv8 0x0)))",
+   "expected": "unsat",
+   "id": "O4",
+   "location": "L1 -0-> L2 -0-> L3 -0-> L1",
+   "result": "unsat"
+  },
+  {
+   "assumptions": [
+    "domain: defined parameters, fully initialized argument memory",
+    "invariant at L1"
+   ],
+   "discharged": true,
+   "evidence": "invariant at L1 = (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 t1039 t59) (icmp.uge:bv1 (state:bv8 3) (const:bv8 0x0))) (or:bv1 (shadow:bv1 3) (icmp.uge:bv1 (state:bv8 3) (const:bv8 0x0)))) (icmp.eq:bv1 (and:bv8 (state:bv8 3) (const:bv8 0x1)) (and:bv8 (const:bv8 0x0) (const:bv8 0x1)))) (or:bv1 (shadow:bv1 3) (icmp.eq:bv1 (and:bv8 (state:bv8 3) (const:bv8 0x1)) (and:bv8 (const:bv8 0x0) (const:bv8 0x1))))) (icmp.ule:bv1 (state:bv8 2) (param:bv8 0))) (or:bv1 (shadow:bv1 2) (icmp.ule:bv1 (state:bv8 2) (param:bv8 0)))) (icmp.eq:bv1 (add:bv8 (add:bv8 (const:bv8 0x0) (mul:bv8 (const:bv8 0x4) (state:bv8 2))) (mul:bv8 (const:bv8 0xFE) (state:bv8 3))) (const:bv8 0x0)))",
+   "expected": "unsat",
+   "id": "O4",
+   "location": "L1 -0-> L2 -1-> L4 -0-> L1",
+   "result": "unsat"
+  },
+  {
+   "assumptions": [
+    "domain: defined parameters, fully initialized argument memory",
+    "invariant at L1"
+   ],
+   "discharged": true,
+   "evidence": "rank at L1 = (sub:bv10 (sext:bv10 (param:bv8 0)) (sext:bv10 (state:bv8 2))) ",
+   "expected": "unsat",
+   "id": "O5",
+   "location": "SCC { L1 } path L1 -0-> L2 -0-> L3 -0-> L1",
+   "result": "unsat"
+  },
+  {
+   "assumptions": [
+    "domain: defined parameters, fully initialized argument memory",
+    "invariant at L1"
+   ],
+   "discharged": true,
+   "evidence": "rank at L1 = (sub:bv10 (sext:bv10 (param:bv8 0)) (sext:bv10 (state:bv8 2))) ",
+   "expected": "unsat",
+   "id": "O5",
+   "location": "SCC { L1 } path L1 -0-> L2 -1-> L4 -0-> L1",
+   "result": "unsat"
+  },
+  {
+   "assumptions": [
+    "domain: defined parameters, fully initialized argument memory",
+    "invariant at L1"
+   ],
+   "discharged": true,
+   "evidence": "",
+   "expected": "unsat",
+   "id": "O7",
+   "location": "L1 branch on poison (UB), reached from L1",
+   "result": "unsat"
+  },
+  {
+   "assumptions": [
+    "domain: defined parameters, fully initialized argument memory",
+    "invariant at L1"
+   ],
+   "discharged": true,
+   "evidence": "",
+   "expected": "unsat",
+   "id": "O7",
+   "location": "L2 branch on poison (UB), reached from L1",
+   "result": "unsat"
+  }
+ ],
+ "proposal": {
+  "failure": "",
+  "invariants_kept": 19,
+  "queries": 59,
+  "rank_candidates": 1
+ },
+ "reason": "O0-O7 discharged",
+ "solver": "z3 4.13.3",
+ "state": [
+  {
+   "id": 0,
+   "kind": "result",
+   "location": 0,
+   "position": 1
+  },
+  {
+   "id": 1,
+   "kind": "result",
+   "location": 0,
+   "position": 2
+  },
+  {
+   "id": 2,
+   "kind": "argument",
+   "location": 1,
+   "position": 0
+  },
+  {
+   "id": 3,
+   "kind": "argument",
+   "location": 1,
+   "position": 1
+  }
+ ],
+ "status": "PROVEN",
+ "stops": [
+  {
+   "detail": "",
+   "discharged": 2,
+   "kind": "UB",
+   "sites": 2,
+   "status": "UNREACHABLE"
+  },
+  {
+   "detail": "",
+   "discharged": 0,
+   "kind": "UNDERSPECIFIED",
+   "sites": 0,
+   "status": "UNREACHABLE"
+  },
+  {
+   "detail": "",
+   "discharged": 0,
+   "kind": "MODEL_LIMIT",
+   "sites": 0,
+   "status": "UNREACHABLE"
+  }
+ ],
+ "verdict": "PROVEN_TERMINATING"
+}
+]

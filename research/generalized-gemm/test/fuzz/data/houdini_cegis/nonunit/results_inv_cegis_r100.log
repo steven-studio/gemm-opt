@@ -1,0 +1,12 @@
+ratio2_eq_stall        PROVEN_TERMINATING               q=  32   0.13s oracle={'RET': 256}
+ratio3_eq_stall        PROVEN_TERMINATING               q=  36   0.13s oracle={'RET': 256}
+ratio2_le_stall        PROVEN_TERMINATING               q=  47   0.20s oracle={'RET': 256}
+scaled_budget_stall    PROVEN_TERMINATING               q=  43   0.20s oracle={'RET': 256}
+ratio1_eq_stall        PROVEN_TERMINATING               q=  28   0.10s oracle={'RET': 256}
+ratio1_le_stall        PROVEN_TERMINATING               q=  46   0.18s oracle={'RET': 256}
+unit_budget_stall      PROVEN_TERMINATING               q=  29   0.17s oracle={'RET': 256}
+scaled3_budget_stall   PROVEN_TERMINATING               q=  46   0.40s oracle={'RET': 256}
+half_budget_stall      PROVEN_TERMINATING               q= 142   3.78s oracle={'RET': 256}
+ratio2_gap_stall       PROVEN_TERMINATING               q=  74   0.26s oracle={'RET': 256}
+unit_half_budget_stall PROVEN_TERMINATING               q=  43   0.31s oracle={'RET': 256}
+ratio1_gap_stall       PROVEN_TERMINATING               q=  28   0.10s oracle={'RET': 256}

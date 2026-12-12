@@ -1,0 +1,133 @@
+[gg-term] event=run input="/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir" solver="z3 4.13.3" rlimit=20000000 timeout_ms=10000 max_proposer_queries=2500 max_checker_queries=4096 scope="" authorize=""
+[gg-term] fn=ratio2_gap_stall event=begin fingerprint=6e1a1b0d631ba4fc2838aa568cac9085cddf83e53f934a2b38d181bb32cad621 supported=1
+[gg-term] fn=ratio2_gap_stall q=1 stage="domain" digest=24489982ff18cb22 bytes=83 want_model=0 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=ratio2_gap_stall q=2 stage="proposal" digest=83bed89248cd86b6 bytes=17884 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=ratio2_gap_stall q=2 model h0=1 h1=1 h10=1 h100=1 h101=1 h102=0 h103=0 h104=0 h105=0 h106=1 h107=1 h108=1 h109=1 h11=1 h110=0 h111=0 h112=0 h113=0 h114=1 h115=1 h116=1 h117=1 h118=1 h119=1 h12=0 h120=1 h121=1 h122=1 h123=1 h124=1 h125=1 h126=1 h127=1 h128=1 h129=1 h13=0 h130=1 h131=1 h132=1 h133=1 h134=1 h135=1 h136=1 h137=1 h14=1 h15=1 h16=0 h17=0 h18=1 h19=1 h2=1 h20=0 h21=0 h22=1 h23=1 h24=0 h25=0 h26=1 h27=1 h28=1 h29=1 h3=1 h30=1 h31=1 h32=1 h33=1 h34=1 h35=1 h36=1 h37=1 h38=1 h39=1 h4=1 h40=1 h41=1 h42=1 h43=1 h44=0 h45=0 h46=1 h47=1 h48=0 h49=0 h5=1 h50=1 h51=1 h52=1 h53=1 h54=1 h55=1 h56=1 h57=1 h58=1 h59=1 h6=1 h60=1 h61=1 h62=1 h63=1 h64=1 h65=1 h66=1 h67=1 h68=1 h69=1 h7=1 h70=1 h71=1 h72=0 h73=0 h74=0 h75=0 h76=1 h77=1 h78=1 h79=1 h8=1 h80=0 h81=0 h82=1 h83=1 h84=1 h85=1 h86=0 h87=0 h88=0 h89=0 h9=1 h90=1 h91=1 h92=1 h93=1 h94=0 h95=0 h96=0 h97=0 h98=1 h99=1 p0=0
+[gg-term] fn=ratio2_gap_stall q=3 stage="proposal" digest=4a838cf382365a63 bytes=13741 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=ratio2_gap_stall q=3 model h0=1 h1=1 h10=1 h100=1 h101=1 h102=1 h103=1 h11=1 h12=1 h13=1 h14=1 h15=1 h16=1 h17=1 h18=1 h19=1 h2=1 h20=1 h21=1 h22=1 h23=1 h24=1 h25=1 h26=1 h27=1 h28=1 h29=1 h3=1 h30=1 h31=1 h32=1 h33=1 h34=1 h35=1 h36=1 h37=1 h38=1 h39=1 h4=1 h40=1 h41=1 h42=1 h43=1 h44=1 h45=1 h46=1 h47=1 h48=1 h49=1 h5=1 h50=1 h51=1 h52=1 h53=1 h54=1 h55=1 h56=1 h57=1 h58=1 h59=1 h6=1 h60=0 h61=0 h62=1 h63=1 h64=1 h65=1 h66=1 h67=1 h68=0 h69=0 h7=1 h70=1 h71=1 h72=1 h73=1 h74=0 h75=0 h76=1 h77=1 h78=0 h79=0 h8=1 h80=0 h81=0 h82=0 h83=0 h84=0 h85=0 h86=1 h87=1 h88=1 h89=1 h9=1 h90=1 h91=1 h92=0 h93=0 h94=1 h95=1 h96=0 h97=0 h98=0 h99=0 p0=128
+[gg-term] fn=ratio2_gap_stall q=4 stage="proposal" digest=db8c1e0faf8fb985 bytes=11164 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=4 model h0=1 h1=1 h10=1 h11=1 h12=0 h13=0 h14=0 h15=0 h16=1 h17=1 h18=1 h19=1 h2=1 h20=1 h21=1 h22=1 h23=1 h24=1 h25=1 h26=1 h27=1 h28=1 h29=1 h3=1 h30=1 h31=1 h32=1 h33=1 h34=1 h35=1 h36=1 h37=1 h38=1 h39=1 h4=1 h40=1 h41=1 h42=1 h43=1 h44=1 h45=1 h46=1 h47=1 h48=1 h49=1 h5=1 h50=1 h51=1 h52=1 h53=1 h54=1 h55=1 h56=1 h57=1 h58=1 h59=1 h6=1 h60=1 h61=1 h62=1 h63=1 h64=1 h65=1 h66=1 h67=1 h68=0 h69=0 h7=1 h70=0 h71=0 h72=1 h73=1 h74=1 h75=1 h76=1 h77=1 h78=0 h79=0 h8=1 h80=1 h81=1 h82=1 h83=1 h9=1 p0=64
+[gg-term] fn=ratio2_gap_stall q=5 stage="proposal" digest=fc17bc41129767df bytes=9688 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=ratio2_gap_stall q=6 stage="proposal" digest=34dc6849f4f17f60 bytes=23256 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=6 detail=""
+[gg-term] fn=ratio2_gap_stall q=6 model h0=1 h1=1 h10=1 h11=1 h12=1 h13=1 h14=0 h15=0 h16=1 h17=1 h18=0 h19=0 h2=1 h20=0 h21=0 h22=0 h23=0 h24=0 h25=0 h26=0 h27=0 h28=0 h29=0 h3=1 h30=0 h31=0 h32=1 h33=1 h34=0 h35=0 h36=1 h37=1 h38=0 h39=0 h4=0 h40=1 h41=1 h42=0 h43=0 h44=0 h45=0 h46=0 h47=0 h48=0 h49=0 h5=0 h50=0 h51=0 h52=1 h53=1 h54=1 h55=1 h56=1 h57=1 h58=0 h59=0 h6=0 h60=0 h61=0 h62=0 h63=0 h64=0 h65=0 h66=0 h67=0 h68=0 h69=0 h7=0 h70=0 h71=0 h72=1 h73=1 h8=1 h9=1 p0=1 s0=1 s1=2 s2=0 s3=0 sp0=0 sp1=0 sp2=0 sp3=0 t0=0 t2=1 t3=2 t66=3 t71=7 t80=5
+[gg-term] fn=ratio2_gap_stall q=7 stage="proposal" digest=6bbda77f0be44fac bytes=14615 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=8 stage="proposal" digest=27c8f2cde535d501 bytes=5880 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=ratio2_gap_stall q=9 stage="proposal" digest=572b0c6788640a2d bytes=3569 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=10 stage="proposal" digest=9a25acfe8344e897 bytes=8501 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=ratio2_gap_stall q=10 model h0=1 h1=1 h10=1 h11=1 h12=0 h13=0 h14=1 h15=1 h16=1 h17=1 h18=0 h19=0 h2=1 h20=1 h21=1 h22=1 h23=1 h24=0 h25=0 h3=1 h4=1 h5=1 h6=1 h7=1 h8=1 h9=1 p0=127 s0=1 s1=2 s2=6 s3=126 sp0=0 sp1=0 sp2=0 sp3=0
+[gg-term] fn=ratio2_gap_stall q=11 stage="proposal" digest=14d9aeccf755c5c5 bytes=7331 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=5 detail=""
+[gg-term] fn=ratio2_gap_stall q=12 stage="proposal" digest=72d8ee8ba901de46 bytes=4663 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=ratio2_gap_stall q=13 stage="proposal" digest=f6b7d38e8c44a2ea bytes=2676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=14 stage="proposal" digest=eb07ee27c9e7d031 bytes=6442 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=14 model h0=1 h1=1 h10=1 h11=1 h12=1 h13=1 h14=1 h15=1 h16=0 h17=0 h18=1 h19=1 h2=1 h3=1 h4=1 h5=1 h6=1 h7=1 h8=1 h9=1 p0=119 s0=1 s1=2 s2=6 s3=254 sp0=0 sp1=0 sp2=0 sp3=0
+[gg-term] fn=ratio2_gap_stall q=15 stage="proposal" digest=875b8b4143c49381 bytes=6060 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=16 stage="proposal" digest=68dfb123a2b93cc0 bytes=4285 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=ratio2_gap_stall q=17 stage="proposal" digest=73efef3ee62fe4d7 bytes=2396 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=18 stage="proposal" digest=74c1061552ff07b1 bytes=5792 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=19 stage="proposal" digest=68dfb123a2b93cc0 bytes=4285 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=ratio2_gap_stall q=20 stage="proposal" digest=e0bf93a6cb3edb14 bytes=3379 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=20 model p0=4 s0=1 s1=2 s2=3 s3=130 sp0=0 sp1=0 sp2=0 sp3=0 u0=3 u1=130 u2=4
+[gg-term] fn=ratio2_gap_stall q=21 stage="invariant synthesis, equality" digest=f700d0503b7237d1 bytes=367 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=2 detail=""
+[gg-term] fn=ratio2_gap_stall q=21 model k=0 k0=0 k1=-1 k2=0
+[gg-term] fn=ratio2_gap_stall q=22 stage="proposal" digest=60f15826b9f1921c bytes=859 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=23 stage="proposal" digest=726005e80640860b bytes=4126 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=ratio2_gap_stall q=23 model p0=127 s0=1 s1=2 s2=2 s3=0 sp0=0 sp1=0 sp2=0 sp3=0 u0=2 u1=0 u2=127 v0=3 v1=2 v2=127
+[gg-term] fn=ratio2_gap_stall q=24 stage="invariant synthesis, equality" digest=709fc11bc210c61b bytes=499 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=2 detail=""
+[gg-term] fn=ratio2_gap_stall q=24 model k=1 k0=0 k1=0 k2=0
+[gg-term] fn=ratio2_gap_stall q=25 stage="proposal" digest=d55dc7e26b2e14f5 bytes=747 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=25 model p0=0 s2=0 s3=0 u0=0 u1=0 u2=0 v0=0 v1=0 v2=0
+[gg-term] fn=ratio2_gap_stall q=26 stage="invariant synthesis, equality" digest=a8f191269155f9b7 bytes=565 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=2 detail=""
+[gg-term] fn=ratio2_gap_stall q=26 model k=0 k0=4 k1=-4 k2=2
+[gg-term] fn=ratio2_gap_stall q=27 stage="proposal" digest=be813844ff296d71 bytes=1157 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=ratio2_gap_stall q=27 model p0=64 s2=0 s3=0 u0=0 u1=0 u2=64 v0=0 v1=0 v2=64
+[gg-term] fn=ratio2_gap_stall q=28 stage="invariant synthesis, equality" digest=bb652e3bc350e588 bytes=632 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=2 detail=""
+[gg-term] fn=ratio2_gap_stall q=28 model k=0 k0=-4 k1=-4 k2=-4
+[gg-term] fn=ratio2_gap_stall q=29 stage="proposal" digest=045ef4410dc3a7fc bytes=1021 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=ratio2_gap_stall q=29 model p0=25 s2=0 s3=0 u0=0 u1=0 u2=25 v0=0 v1=0 v2=25
+[gg-term] fn=ratio2_gap_stall q=30 stage="invariant synthesis, equality" digest=1ea18a0a0e2890a1 bytes=699 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=2 detail=""
+[gg-term] fn=ratio2_gap_stall q=30 model k=0 k0=-4 k1=-4 k2=0
+[gg-term] fn=ratio2_gap_stall q=31 stage="proposal" digest=b638d322f59ef8de bytes=914 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=32 stage="proposal" digest=5d76667a8ea095bf bytes=4341 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=32 model p0=120 s0=1 s1=2 s2=6 s3=122 sp0=0 sp1=0 sp2=0 sp3=0 u0=6 u1=122 u2=120 v0=7 v1=124 v2=120
+[gg-term] fn=ratio2_gap_stall q=33 stage="invariant synthesis, equality" digest=e22714a088ed5b04 bytes=835 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=2 detail=""
+[gg-term] fn=ratio2_gap_stall q=33 model k=0 k0=1 k1=-4 k2=0
+[gg-term] fn=ratio2_gap_stall q=34 stage="proposal" digest=7eb668d8ce0a8f60 bytes=1005 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=35 stage="proposal" digest=3f001c7468a85d8e bytes=4335 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=ratio2_gap_stall q=35 model p0=120 s0=1 s1=2 s2=48 s3=76 sp0=0 sp1=0 sp2=0 sp3=0 u0=48 u1=76 u2=120 v0=49 v1=78 v2=120
+[gg-term] fn=ratio2_gap_stall q=36 stage="invariant synthesis, equality" digest=3dde827572a3d383 bytes=971 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=ratio2_gap_stall q=36 model k=0 k0=4 k1=2 k2=0
+[gg-term] fn=ratio2_gap_stall q=37 stage="proposal" digest=2d7403fa08b54851 bytes=1003 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=38 stage="proposal" digest=1ccc2d8f1928639c bytes=4333 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=ratio2_gap_stall q=38 model p0=127 s0=1 s1=2 s2=2 s3=124 sp0=0 sp1=0 sp2=0 sp3=0 u0=2 u1=124 u2=127 v0=3 v1=126 v2=127
+[gg-term] fn=ratio2_gap_stall q=39 stage="invariant synthesis, equality" digest=3d979b7162417073 bytes=1107 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=ratio2_gap_stall q=39 model k=0 k0=-4 k1=3 k2=0
+[gg-term] fn=ratio2_gap_stall q=40 stage="proposal" digest=c54db7a478f6c8a6 bytes=1007 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=41 stage="proposal" digest=3a0835a0b7c5c461 bytes=4380 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=41 model p0=102 s0=1 s1=2 s2=5 s3=92 sp0=0 sp1=0 sp2=0 sp3=0 u0=5 u1=92 u2=102 v0=6 v1=94 v2=102
+[gg-term] fn=ratio2_gap_stall q=42 stage="invariant synthesis, equality" digest=3c3ad76952ee463a bytes=1241 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=42 model k=0 k0=1 k1=3 k2=0
+[gg-term] fn=ratio2_gap_stall q=43 stage="proposal" digest=c84ef4d94c12c030 bytes=999 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=44 stage="proposal" digest=4bb277c9ce63b944 bytes=4327 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=44 model p0=72 s0=1 s1=2 s2=48 s3=240 sp0=0 sp1=0 sp2=0 sp3=0 u0=48 u1=240 u2=72 v0=49 v1=242 v2=72
+[gg-term] fn=ratio2_gap_stall q=45 stage="invariant synthesis, equality" digest=2899110832b5158c bytes=1383 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=ratio2_gap_stall q=45 model k=0 k0=-1 k1=2 k2=0
+[gg-term] fn=ratio2_gap_stall q=46 stage="proposal" digest=83d293e248af1065 bytes=1005 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=47 stage="proposal" digest=e9757d1543540cb2 bytes=4335 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=47 model p0=64 s0=1 s1=2 s2=60 s3=30 sp0=0 sp1=0 sp2=0 sp3=0 u0=60 u1=30 u2=64 v0=61 v1=32 v2=64
+[gg-term] fn=ratio2_gap_stall q=48 stage="invariant synthesis, equality" digest=42f716813b1c8f7d bytes=1517 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=ratio2_gap_stall q=48 model k=0 k0=-4 k1=0 k2=0
+[gg-term] fn=ratio2_gap_stall q=49 stage="proposal" digest=3c74d90efeff3cf8 bytes=859 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=50 stage="proposal" digest=9cb164bb1469e934 bytes=4125 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=50 model p0=64 s0=1 s1=2 s2=0 s3=190 sp0=0 sp1=0 sp2=0 sp3=0 u0=0 u1=190 u2=64 v0=1 v1=192 v2=64
+[gg-term] fn=ratio2_gap_stall q=51 stage="invariant synthesis, equality" digest=1a1e2ef08c73f1c6 bytes=1657 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=51 model k=0 k0=1 k1=-3 k2=0
+[gg-term] fn=ratio2_gap_stall q=52 stage="proposal" digest=bfa509d58469e814 bytes=1005 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=53 stage="proposal" digest=6fa18fe553247f7d bytes=4335 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=53 model p0=126 s0=1 s1=2 s2=0 s3=0 sp0=0 sp1=0 sp2=0 sp3=0 u0=0 u1=0 u2=126 v0=1 v1=2 v2=126
+[gg-term] fn=ratio2_gap_stall q=54 stage="invariant synthesis, equality" digest=58e2492eb8075d54 bytes=1789 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=ratio2_gap_stall q=54 model k=0 k0=4 k1=-2 k2=0
+[gg-term] fn=ratio2_gap_stall q=55 stage="proposal" digest=4084905c92569941 bytes=1011 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=56 stage="proposal" digest=b981efaaedf2e740 bytes=4386 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=ratio2_gap_stall q=57 stage="proposal" digest=d9dc90a5fe86aee3 bytes=4058 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=58 stage="proposal" digest=8f23fab91c74f9da bytes=3800 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=59 stage="proposal" digest=a1271f2ffd2e7273 bytes=5059 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=8 detail=""
+[gg-term] fn=ratio2_gap_stall q=60 stage="proposal" digest=e9633e81329d7df0 bytes=4240 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=61 stage="O1 parameter domain" digest=51cccf0314d3d326 bytes=96 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=62 stage="O2 L0" digest=393893ea1107abf7 bytes=82 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=63 stage="O2 L1" digest=e6317def4e36edf2 bytes=481 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=64 stage="O2 L2" digest=fa2fcfc6759e4a90 bytes=605 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=65 stage="O2 L3" digest=62fb65cd824a354d bytes=82 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=66 stage="O2 L4" digest=50d925b6a0a7f854 bytes=82 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=67 stage="O2 L5" digest=a581a11b42026e39 bytes=82 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=68 stage="O3 L0 -0-> L1" digest=b50620bc30aa7ae9 bytes=1817 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=69 stage="O4 L1 -0-> L2 -0-> L3 -0-> L1" digest=afb68120ff1253a8 bytes=5600 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=70 stage="O4 L1 -0-> L2 -1-> L4 -0-> L1" digest=d85f71e5d078aa57 bytes=3771 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=ratio2_gap_stall q=71 stage="O5 SCC { L1 } path L1 -0-> L2 -0-> L3 -0-> L1" digest=cfc0b099ce48797e bytes=5096 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=8 detail=""
+[gg-term] fn=ratio2_gap_stall q=72 stage="O5 SCC { L1 } path L1 -0-> L2 -1-> L4 -0-> L1" digest=e326845e0283ae3a bytes=4277 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=ratio2_gap_stall q=73 stage="O7 L1 branch on poison (UB), reached from L1" digest=9a5720ca69640eba bytes=3228 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=ratio2_gap_stall q=74 stage="O7 L2 branch on poison (UB), reached from L1" digest=afea7330606bc5b4 bytes=3437 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=ratio2_gap_stall event=obligation id=O0 location="model" expected=structural result=pass discharged=1 digest=- evidence="supported"
+[gg-term] fn=ratio2_gap_stall event=obligation id=O0 location="fingerprint" expected=structural result=pass discharged=1 digest=- evidence="certificate 6e1a1b0d631ba4fc2838aa568cac9085cddf83e53f934a2b38d181bb32cad621"
+[gg-term] fn=ratio2_gap_stall event=obligation id=O0 location="scope" expected=structural result=pass discharged=1 digest=- evidence=""
+[gg-term] fn=ratio2_gap_stall event=obligation id=O0 location="cut set" expected=structural result=pass discharged=1 digest=- evidence=""
+[gg-term] fn=ratio2_gap_stall event=obligation id=O0 location="paths" expected=structural result=pass discharged=1 digest=- evidence=""
+[gg-term] fn=ratio2_gap_stall event=obligation id=O0 location="invariants" expected=structural result=pass discharged=1 digest=- evidence="well-sorted, one per named cut"
+[gg-term] fn=ratio2_gap_stall event=obligation id=O0 location="levels" expected=structural result=pass discharged=1 digest=- evidence="every cyclic SCC of every residual path graph has a node that lists its paths and strictly removes at least one"
+[gg-term] fn=ratio2_gap_stall event=obligation id=O1 location="parameter domain" expected=sat result=sat discharged=1 digest=51cccf0314d3d326 evidence=""
+[gg-term] fn=ratio2_gap_stall event=obligation id=O2 location="L0" expected=unsat result=unsat discharged=1 digest=393893ea1107abf7 evidence=""
+[gg-term] fn=ratio2_gap_stall event=obligation id=O2 location="L1" expected=unsat result=unsat discharged=1 digest=e6317def4e36edf2 evidence=""
+[gg-term] fn=ratio2_gap_stall event=obligation id=O2 location="L2" expected=unsat result=unsat discharged=1 digest=fa2fcfc6759e4a90 evidence=""
+[gg-term] fn=ratio2_gap_stall event=obligation id=O2 location="L3" expected=unsat result=unsat discharged=1 digest=62fb65cd824a354d evidence=""
+[gg-term] fn=ratio2_gap_stall event=obligation id=O2 location="L4" expected=unsat result=unsat discharged=1 digest=50d925b6a0a7f854 evidence=""
+[gg-term] fn=ratio2_gap_stall event=obligation id=O2 location="L5" expected=unsat result=unsat discharged=1 digest=a581a11b42026e39 evidence=""
+[gg-term] fn=ratio2_gap_stall event=obligation id=O3 location="L0 -0-> L1" expected=unsat result=unsat discharged=1 digest=b50620bc30aa7ae9 evidence="invariant at L1 = (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 t1039 t59) (icmp.uge:bv1 (state:bv8 3) (const:bv8 0x0))) (or:bv1 (shadow:bv1 3) (icmp.uge:bv1 (state:bv8 3) (const:bv8 0x0)))) (icmp.eq:bv1 (and:bv8 (state:bv8 3) (const:bv8 0x1)) (and:bv8 (const:bv8 0x0) (const:bv8 0x1)))) (or:bv1 (shadow:bv1 3) (icmp.eq:bv1 (and:bv8 (state:bv8 3) (const:bv8 0x1)) (and:bv8 (const:bv8 0x0) (const:bv8 0x1))))) (icmp.ule:bv1 (state:bv8 2) (param:bv8 0))) (or:bv1 (shadow:bv1 2) (icmp.ule:bv1 (state:bv8 2) (param:bv8 0)))) (icmp.eq:bv1 (add:bv8 (add:bv8 (const:bv8 0x0) (mul:bv8 (const:bv8 0x4) (state:bv8 2))) (mul:bv8 (const:bv8 0xFE) (state:bv8 3))) (const:bv8 0x0)))"
+[gg-term] fn=ratio2_gap_stall event=obligation id=O4 location="L1 -0-> L2 -0-> L3 -0-> L1" expected=unsat result=unsat discharged=1 digest=afb68120ff1253a8 evidence="invariant at L1 = (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 t1039 t59) (icmp.uge:bv1 (state:bv8 3) (const:bv8 0x0))) (or:bv1 (shadow:bv1 3) (icmp.uge:bv1 (state:bv8 3) (const:bv8 0x0)))) (icmp.eq:bv1 (and:bv8 (state:bv8 3) (const:bv8 0x1)) (and:bv8 (const:bv8 0x0) (const:bv8 0x1)))) (or:bv1 (shadow:bv1 3) (icmp.eq:bv1 (and:bv8 (state:bv8 3) (const:bv8 0x1)) (and:bv8 (const:bv8 0x0) (const:bv8 0x1))))) (icmp.ule:bv1 (state:bv8 2) (param:bv8 0))) (or:bv1 (shadow:bv1 2) (icmp.ule:bv1 (state:bv8 2) (param:bv8 0)))) (icmp.eq:bv1 (add:bv8 (add:bv8 (const:bv8 0x0) (mul:bv8 (const:bv8 0x4) (state:bv8 2))) (mul:bv8 (const:bv8 0xFE) (state:bv8 3))) (const:bv8 0x0)))"
+[gg-term] fn=ratio2_gap_stall event=obligation id=O4 location="L1 -0-> L2 -1-> L4 -0-> L1" expected=unsat result=unsat discharged=1 digest=d85f71e5d078aa57 evidence="invariant at L1 = (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 (and:bv1 t1039 t59) (icmp.uge:bv1 (state:bv8 3) (const:bv8 0x0))) (or:bv1 (shadow:bv1 3) (icmp.uge:bv1 (state:bv8 3) (const:bv8 0x0)))) (icmp.eq:bv1 (and:bv8 (state:bv8 3) (const:bv8 0x1)) (and:bv8 (const:bv8 0x0) (const:bv8 0x1)))) (or:bv1 (shadow:bv1 3) (icmp.eq:bv1 (and:bv8 (state:bv8 3) (const:bv8 0x1)) (and:bv8 (const:bv8 0x0) (const:bv8 0x1))))) (icmp.ule:bv1 (state:bv8 2) (param:bv8 0))) (or:bv1 (shadow:bv1 2) (icmp.ule:bv1 (state:bv8 2) (param:bv8 0)))) (icmp.eq:bv1 (add:bv8 (add:bv8 (const:bv8 0x0) (mul:bv8 (const:bv8 0x4) (state:bv8 2))) (mul:bv8 (const:bv8 0xFE) (state:bv8 3))) (const:bv8 0x0)))"
+[gg-term] fn=ratio2_gap_stall event=obligation id=O5 location="SCC { L1 } path L1 -0-> L2 -0-> L3 -0-> L1" expected=unsat result=unsat discharged=1 digest=cfc0b099ce48797e evidence="rank at L1 = (sub:bv10 (sext:bv10 (param:bv8 0)) (sext:bv10 (state:bv8 2))) "
+[gg-term] fn=ratio2_gap_stall event=obligation id=O5 location="SCC { L1 } path L1 -0-> L2 -1-> L4 -0-> L1" expected=unsat result=unsat discharged=1 digest=e326845e0283ae3a evidence="rank at L1 = (sub:bv10 (sext:bv10 (param:bv8 0)) (sext:bv10 (state:bv8 2))) "
+[gg-term] fn=ratio2_gap_stall event=obligation id=O7 location="L1 branch on poison (UB), reached from L1" expected=unsat result=unsat discharged=1 digest=9a5720ca69640eba evidence=""
+[gg-term] fn=ratio2_gap_stall event=obligation id=O7 location="L2 branch on poison (UB), reached from L1" expected=unsat result=unsat discharged=1 digest=afea7330606bc5b4 evidence=""
+[gg-term] fn=ratio2_gap_stall event=stop kind=UB status=UNREACHABLE sites=2 discharged=2 detail=""
+[gg-term] fn=ratio2_gap_stall event=stop kind=UNDERSPECIFIED status=UNREACHABLE sites=0 discharged=0 detail=""
+[gg-term] fn=ratio2_gap_stall event=stop kind=MODEL_LIMIT status=UNREACHABLE sites=0 discharged=0 detail=""
+[gg-term] fn=ratio2_gap_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=74 q_proposer=59 sat=34 unsat=40 unknown=0 rank_candidates=1 invariants_kept=19 obligations=21 reason="O0-O7 discharged" proposal_failure="" conflict=""

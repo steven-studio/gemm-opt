@@ -1,0 +1,144 @@
+{
+ "experiment": "multi_var with the invariant CEGIS off and on, one run each",
+ "driver": "/tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report",
+ "driver_sha256": "e3a6ba157e2e3d49b7cb47c4cff8262160b132abb4c5e1498a7349fea99f6430",
+ "driver_source_stated": "working tree of exp/houdini-cegis at 11a116f plus the uncommitted invariant CEGIS prototype with its own round limit (100)",
+ "input": "/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/triples_ab/stress/multi_var.mlir",
+ "solver_limits": "driver defaults",
+ "checkout_head": "11a116fc6de8c1548422c23536be6b164b5f32ad",
+ "measured": "2026-12-12 20:12:57",
+ "rows": [
+  {
+   "function": "multi_var_4",
+   "setting": "A",
+   "env": {},
+   "exit": 0,
+   "command": "/tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/../triples_ab/stress/multi_var.mlir --function=multi_var_4 --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/multi_var_inv_cegis/multi_var_4.A.trace",
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "q_total": 54,
+   "q_proposer": 29,
+   "answers": {
+    "SAT": 17,
+    "UNSAT": 37
+   },
+   "solver_timeouts": 0,
+   "q_synthesis": 0,
+   "seconds": 1.1,
+   "load1": 0.4580078125,
+   "inv_cegis": []
+  },
+  {
+   "function": "multi_var_4",
+   "setting": "B",
+   "env": {
+    "GG_TERM_INV_CEGIS": "1"
+   },
+   "exit": 0,
+   "command": "GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/../triples_ab/stress/multi_var.mlir --function=multi_var_4 --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/multi_var_inv_cegis/multi_var_4.B.trace",
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "q_total": 55,
+   "q_proposer": 30,
+   "answers": {
+    "SAT": 17,
+    "UNSAT": 38
+   },
+   "solver_timeouts": 0,
+   "q_synthesis": 0,
+   "seconds": 1.088,
+   "load1": 0.4580078125,
+   "inv_cegis": [
+    "[inv-cegis] cut L1 path 4 equality: the stall is not enabled, after 0 rounds"
+   ]
+  },
+  {
+   "function": "multi_var_6",
+   "setting": "A",
+   "env": {},
+   "exit": 0,
+   "command": "/tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/../triples_ab/stress/multi_var.mlir --function=multi_var_6 --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/multi_var_inv_cegis/multi_var_6.A.trace",
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "q_total": 74,
+   "q_proposer": 39,
+   "answers": {
+    "SAT": 21,
+    "UNSAT": 53
+   },
+   "solver_timeouts": 0,
+   "q_synthesis": 0,
+   "seconds": 2.431,
+   "load1": 0.4580078125,
+   "inv_cegis": []
+  },
+  {
+   "function": "multi_var_6",
+   "setting": "B",
+   "env": {
+    "GG_TERM_INV_CEGIS": "1"
+   },
+   "exit": 0,
+   "command": "GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/../triples_ab/stress/multi_var.mlir --function=multi_var_6 --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/multi_var_inv_cegis/multi_var_6.B.trace",
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "q_total": 75,
+   "q_proposer": 40,
+   "answers": {
+    "SAT": 21,
+    "UNSAT": 54
+   },
+   "solver_timeouts": 0,
+   "q_synthesis": 0,
+   "seconds": 2.412,
+   "load1": 0.50146484375,
+   "inv_cegis": [
+    "[inv-cegis] cut L1 path 6 equality: the stall is not enabled, after 0 rounds"
+   ]
+  },
+  {
+   "function": "multi_var_8",
+   "setting": "A",
+   "env": {},
+   "exit": 0,
+   "command": "/tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/../triples_ab/stress/multi_var.mlir --function=multi_var_8 --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/multi_var_inv_cegis/multi_var_8.A.trace",
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "q_total": 93,
+   "q_proposer": 48,
+   "answers": {
+    "SAT": 24,
+    "UNSAT": 69
+   },
+   "solver_timeouts": 0,
+   "q_synthesis": 0,
+   "seconds": 4.012,
+   "load1": 0.54150390625,
+   "inv_cegis": []
+  },
+  {
+   "function": "multi_var_8",
+   "setting": "B",
+   "env": {
+    "GG_TERM_INV_CEGIS": "1"
+   },
+   "exit": 0,
+   "command": "GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/../triples_ab/stress/multi_var.mlir --function=multi_var_8 --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/multi_var_inv_cegis/multi_var_8.B.trace",
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "q_total": 94,
+   "q_proposer": 49,
+   "answers": {
+    "SAT": 24,
+    "UNSAT": 70
+   },
+   "solver_timeouts": 0,
+   "q_synthesis": 0,
+   "seconds": 4.026,
+   "load1": 0.57861328125,
+   "inv_cegis": [
+    "[inv-cegis] cut L1 path 8 equality: the stall is not enabled, after 0 rounds"
+   ]
+  }
+ ]
+}
