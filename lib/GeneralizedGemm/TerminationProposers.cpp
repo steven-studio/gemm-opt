@@ -1351,10 +1351,15 @@ bool Proposer::solveComponent(llvm::ArrayRef<unsigned> component,
       hints.push_back({hint.rank, hint.origin});
   // The least coefficients last, and only when nothing before them gave a rank:
   // whatever was proved without them is proved as it was, query for query.
+  //
+  // The three searches below ask the solver to make their candidates, and attempt
+  // takes none once the attempts are spent: then they are not asked at all. What
+  // they would have added to the parameter models for the replay is not added.
+  auto spent = [&] { return rankAttempts >= in.limits.maxRankCandidates; };
   return tryAll(hints) || tryAll(guardDistances(component)) ||
-         tryAll(modularDistances(component, inside)) ||
-         tryAll(affineRanks(component, inside)) ||
-         tryAll(leastAffineRanks(component, inside));
+         (!spent() && tryAll(modularDistances(component, inside))) ||
+         (!spent() && tryAll(affineRanks(component, inside))) ||
+         (!spent() && tryAll(leastAffineRanks(component, inside)));
 }
 
 bool Proposer::solve(llvm::ArrayRef<unsigned> current, std::vector<RankLevel> &out) {
