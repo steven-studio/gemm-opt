@@ -1,0 +1,252 @@
+pairs                                  multi_var_4                UNKNOWN                        q=  576 kept=   53 cand=   641 higher=     0    5.43s load=0.0  no rank for the SCC at L1
+pairs                                  multi_var_6                UNKNOWN                        q=  979 kept=   73 cand=   845 higher=     0   20.71s load=0.08  no rank for the SCC at L1
+pairs                                  multi_var_8                UNKNOWN                        q= 1020 kept=   91 cand=   927 higher=     0   49.51s load=0.39  no rank for the SCC at L1
+pairs                                  sum_stall                  PROVEN_TERMINATING             q=   12 kept=   26 cand=   136 higher=     0    0.16s load=0.72  
+pairs                                  sum_stall_unsigned         PROVEN_TERMINATING             q=   18 kept=   26 cand=   142 higher=     0    0.26s load=0.72  
+pairs                                  diff_step                  PROVEN_TERMINATING_IF_DEFINED  q=   15 kept=   14 cand=   185 higher=     0    0.21s load=0.66  
+pairs                                  sum_broken                 REFUTED_NONTERMINATING         q=  308 kept=   25 cand=   139 higher=     0    1.42s load=0.66  no rank for the SCC at L1
+pairs                                  sum3_stall                 UNKNOWN                        q=  489 kept=   34 cand=   394 higher=     0    3.87s load=0.66  no rank for the SCC at L1
+pairs                                  sum_lower_stall            PROVEN_TERMINATING             q=   22 kept=   25 cand=   159 higher=     0    0.26s load=0.69  
+pairs                                  sum_upper_stall            PROVEN_TERMINATING             q=   21 kept=   23 cand=   159 higher=     0    0.26s load=0.69  
+pairs                                  sum_lower_wrap             REFUTED_NONTERMINATING         q=  488 kept=   31 cand=   169 higher=     0    3.22s load=0.69  no rank for the SCC at L1
+pairs                                  sum_lower_broken           REFUTED_NONTERMINATING         q=  584 kept=   24 cand=   162 higher=     0    3.97s load=0.69  no rank for the SCC at L1
+pairs                                  nest_reset_budget          PROVEN_TERMINATING             q=   35 kept=   70 cand=   398 higher=     0    0.62s load=0.71  
+pairs                                  p01_tri_up                 PROVEN_TERMINATING             q=   26 kept=   52 cand=   248 higher=     0    0.21s load=0.71  
+pairs                                  p02_tri_down               PROVEN_TERMINATING             q=   45 kept=   42 cand=   212 higher=     0    0.31s load=0.71  
+pairs                                  p10_shrinking              PROVEN_TERMINATING             q=   32 kept=   52 cand=   286 higher=     0    0.26s load=0.71  
+pairs                                  p11_step_outer_nsw         PROVEN_TERMINATING             q=   38 kept=   46 cand=   264 higher=     0    0.26s load=0.71  
+pairs                                  p13_step_derived_nsw       PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=   42 cand=   378 higher=     0    0.26s load=0.71  
+pairs                                  p16_bubble                 PROVEN_TERMINATING             q=   41 kept=   62 cand=   286 higher=     0    0.31s load=0.73  
+pairs                                  p20_window_nsw             PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=   37 cand=   332 higher=     0    0.26s load=0.73  
+pairs                                  p26_down_to_outer          PROVEN_TERMINATING             q=   34 kept=   32 cand=   334 higher=     0    0.36s load=0.73  
+pairs                                  p05_jump_nsw               PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=   30 cand=   298 higher=     0    0.26s load=0.73  
+pairs                                  p37_advance_nsw            PROVEN_TERMINATING_IF_DEFINED  q=   38 kept=   38 cand=   340 higher=     0    0.31s load=0.73  
+pairs                                  p40_scaled_nsw             PROVEN_TERMINATING_IF_DEFINED  q=   37 kept=   54 cand=   292 higher=     0    0.31s load=0.73  
+pairs                                  p03_carried_inner          PROVEN_TERMINATING             q=   38 kept=   84 cand=   424 higher=     0    0.41s load=0.73  
+pairs                                  p04_inner_steps_outer_nsw  PROVEN_TERMINATING_IF_DEFINED  q=   45 kept=   47 cand=   598 higher=     0    0.52s load=0.73  
+pairs                                  p09_lo_chase               PROVEN_TERMINATING             q=   39 kept=   84 cand=   424 higher=     0    0.41s load=0.73  
+pairs                                  p06_double_nsw             PROVEN_TERMINATING_IF_DEFINED  q=  122 kept=   22 cand=   134 higher=     0    0.77s load=0.73  
+pairs                                  p07_offset_nsw             PROVEN_TERMINATING_IF_DEFINED  q=   15 kept=   15 cand=   183 higher=     0    0.21s load=0.73  
+pairs                                  p07n_offset_nested_nsw     PROVEN_TERMINATING_IF_DEFINED  q=   44 kept=   56 cand=   630 higher=     0    0.52s load=0.73  
+pairs                                  p08_sum_nsw                PROVEN_TERMINATING             q=    9 kept=   23 cand=   129 higher=     0    0.16s load=0.73  
+pairs                                  p14_gcd                    PROVEN_TERMINATING             q=   71 kept=   30 cand=   188 higher=     0    0.72s load=0.76  
+pairs                                  p18_tri3                   PROVEN_TERMINATING             q=   60 kept=  127 cand=   675 higher=     0    0.77s load=0.76  
+pairs                                  p22_break                  PROVEN_TERMINATING             q=   37 kept=   54 cand=   348 higher=     0    0.41s load=0.76  
+pairs                                  p34_dowhile_nsw            PROVEN_TERMINATING             q=   39 kept=   40 cand=   348 higher=     0    0.26s load=0.76  
+pairs                                  p38_remaining_nsw          PROVEN_TERMINATING_IF_DEFINED  q=   32 kept=   54 cand=   348 higher=     0    0.31s load=0.76  
+pairs                                  p41_step_state_nsw         PROVEN_TERMINATING_IF_DEFINED  q=   52 kept=   69 cand=   684 higher=     0    0.51s load=0.76  
+pairs                                  p42_outer_step_from_inner_nsw PROVEN_TERMINATING_IF_DEFINED  q=   40 kept=   42 cand=   344 higher=     0    0.31s load=0.76  
+pairs                                  p43_converge               PROVEN_TERMINATING             q=   29 kept=   76 cand=   430 higher=     0    0.41s load=0.76  
+pairs                                  p44_half_nsw               PROVEN_TERMINATING             q=   26 kept=   60 cand=   266 higher=     0    0.26s load=0.76  
+pairs                                  a1_step_i_plus_1           PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=   42 cand=   378 higher=     0    0.31s load=0.76  
+pairs                                  a2_step_n_minus_i          PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=   42 cand=   378 higher=     0    0.31s load=0.76  
+pairs                                  a7_step_masked             PROVEN_TERMINATING_IF_DEFINED  q=   36 kept=   48 cand=   384 higher=     0    0.26s load=0.76  
+pairs                                  a11_step_down              PROVEN_TERMINATING             q=   36 kept=   40 cand=   378 higher=     0    0.26s load=0.76  
+pairs                                  a8_step_entry              PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=   44 cand=   454 higher=     0    0.31s load=0.78  
+pairs                                  a0_step_inline             PROVEN_TERMINATING_IF_DEFINED  q=   36 kept=   38 cand=   340 higher=     0    0.32s load=0.78  
+pairs                                  a5_step_carried            PROVEN_TERMINATING_IF_DEFINED  q=   40 kept=   62 cand=   594 higher=     0    0.51s load=0.78  
+pairs                                  a3_step_gap                PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=   42 cand=   378 higher=     0    0.36s load=0.78  
+pairs                                  a4_step_conserved          PROVEN_TERMINATING_IF_DEFINED  q=   63 kept=   60 cand=   818 higher=     0    0.87s load=0.78  
+pairs                                  a4b_step_other_counter     PROVEN_TERMINATING_IF_DEFINED  q=   46 kept=   76 cand=   634 higher=     0    0.52s load=0.78  
+pairs                                  a10_step_two_levels        PROVEN_TERMINATING_IF_DEFINED  q=   73 kept=   90 cand=  1200 higher=     0    0.77s load=0.78  
+pairs                                  c1_step_distance           PROVEN_TERMINATING_IF_DEFINED  q=   31 kept=   31 cand=   294 higher=     0    0.26s load=0.78  
+pairs                                  c2_step_scaled_distance    PROVEN_TERMINATING_IF_DEFINED  q=   37 kept=   42 cand=   338 higher=     0    0.31s load=0.78  
+pairs                                  c3_step_offset_pair        PROVEN_TERMINATING_IF_DEFINED  q=   53 kept=   72 cand=  1032 higher=     0    1.47s load=0.78  
+pairs                                  b_jump_x1                  PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=   30 cand=   298 higher=     0    0.26s load=0.79  
+pairs                                  b_jump_x3                  PROVEN_TERMINATING_IF_DEFINED  q=  140 kept=  192 cand=  1440 higher=     0    1.42s load=0.79  
+pairs                                  b_jump_x4                  PROVEN_TERMINATING_IF_DEFINED  q=  203 kept=  312 cand=  2272 higher=     0    2.22s load=0.79  
+pairs                                  b_jump_x5                  PROVEN_TERMINATING_IF_DEFINED  q=  285 kept=  460 cand=  3280 higher=     0    3.42s load=0.79  
+pairs                                  b_jump_x6                  PROVEN_TERMINATING_IF_DEFINED  q=  384 kept=  636 cand=  4464 higher=     0    5.07s load=0.81  
+pairs                                  b_distance_x3              PROVEN_TERMINATING_IF_DEFINED  q=  138 kept=  195 cand=  1404 higher=     0    1.57s load=0.83  
+pairs                                  b_distance_x4              PROVEN_TERMINATING_IF_DEFINED  q=  202 kept=  316 cand=  2208 higher=     0    2.42s load=0.83  
+pairs                                  b_distance_x5              PROVEN_TERMINATING_IF_DEFINED  q=  293 kept=  465 cand=  3180 higher=     0    3.67s load=0.84  
+pairs                                  b_distance_x6              PROVEN_TERMINATING_IF_DEFINED  q=  383 kept=  642 cand=  4320 higher=     0    5.48s load=0.85  
+pairs                                  a_wrap                     PROVEN_TERMINATING             q=    9 kept=   10 cand=    48 higher=     0    0.11s load=0.87  
+pairs                                  a_nsw                      PROVEN_TERMINATING             q=    9 kept=   10 cand=    48 higher=     0    0.11s load=0.87  
+pairs                                  a_le_wrap                  REFUTED_NONTERMINATING         q=  124 kept=    6 cand=    48 higher=     0    0.57s load=0.87  no rank for the SCC at L1
+pairs                                  a_le_nsw                   PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=    6 cand=    48 higher=     0    0.11s load=0.87  
+pairs                                  b3_wrap                    PROVEN_TERMINATING             q=   25 kept=    6 cand=    48 higher=     0    0.16s load=0.87  
+pairs                                  b3_nsw                     PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=    7 cand=    48 higher=     0    0.11s load=0.87  
+pairs                                  b2_wrap                    REFUTED_NONTERMINATING         q=   44 kept=    8 cand=    48 higher=     0    0.21s load=0.87  no rank for the SCC at L1
+pairs                                  b2_nsw                     PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=    8 cand=    48 higher=     0    0.11s load=0.87  
+pairs                                  c_wrap                     UNKNOWN                        q=  274 kept=   29 cand=    97 higher=     0    1.22s load=0.87  no rank for the SCC at L1
+pairs                                  c_nsw                      PROVEN_TERMINATING_IF_DEFINED  q=   18 kept=   31 cand=    97 higher=     0    0.16s load=0.87  
+pairs                                  d_dec                      PROVEN_TERMINATING             q=    9 kept=   11 cand=    51 higher=     0    0.11s load=0.87  
+pairs                                  d_dec_ge                   PROVEN_TERMINATING             q=    9 kept=    9 cand=    51 higher=     0    0.11s load=0.87  
+pairs                                  d_dec3                     PROVEN_TERMINATING             q=   13 kept=    9 cand=    51 higher=     0    0.11s load=0.87  
+pairs                                  d_dec3_nsw                 PROVEN_TERMINATING             q=   17 kept=    9 cand=    51 higher=     0    0.16s load=0.87  
+pairs                                  g_u3                       PROVEN_TERMINATING             q=   26 kept=    6 cand=    48 higher=     0    0.21s load=0.87  
+pairs                                  g_u2                       REFUTED_NONTERMINATING         q=   37 kept=    8 cand=    48 higher=     0    0.16s load=0.88  no rank for the SCC at L1
+pairs                                  g_ule                      REFUTED_NONTERMINATING         q=  106 kept=    6 cand=    48 higher=     0    0.52s load=0.88  no rank for the SCC at L1
+pairs                                  g_uge0                     REFUTED_NONTERMINATING         q=   78 kept=    9 cand=    51 higher=     0    0.31s load=0.88  no rank for the SCC at L1
+pairs                                  g_dec3                     PROVEN_TERMINATING             q=   24 kept=    7 cand=    51 higher=     0    0.16s load=0.88  
+pairs                                  g_ne2                      REFUTED_NONTERMINATING         q=   83 kept=   11 cand=    59 higher=     0    0.36s load=0.88  no rank for the SCC at L1
+pairs                                  g_ne1                      PROVEN_TERMINATING             q=   12 kept=    8 cand=    50 higher=     0    0.11s load=0.88  
+pairs                                  g_nuw                      PROVEN_TERMINATING_IF_DEFINED  q=   16 kept=    5 cand=    48 higher=     0    0.11s load=0.88  
+pairs                                  h_even                     REFUTED_NONTERMINATING         q=  122 kept=   13 cand=    53 higher=     0    0.46s load=0.88  no rank for the SCC at L1
+pairs                                  h_true                     REFUTED_NONTERMINATING         q=    2 kept=    3 cand=     3 higher=     0    0.03s load=0.88  no rank for the SCC at L1
+pairs                                  h_dbl_wrap                 REFUTED_NONTERMINATING         q=   34 kept=    4 cand=    50 higher=     0    0.16s load=0.88  no rank for the SCC at L1
+pairs                                  j_dbl_nsw                  PROVEN_TERMINATING_IF_DEFINED  q=   11 kept=   10 cand=    50 higher=     0    0.11s load=0.88  
+pairs                                  j_sq_nsw                   PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=    7 cand=    47 higher=     0    0.11s load=0.88  
+pairs                                  j_halve                    PROVEN_TERMINATING             q=   16 kept=   11 cand=    55 higher=     0    0.11s load=0.88  
+pairs                                  j_step_wrap                UNKNOWN                        q=   47 kept=    7 cand=   147 higher=     0    0.21s load=0.88  no rank for the SCC at L1
+pairs                                  j_step_nsw                 PROVEN_TERMINATING_IF_DEFINED  q=   18 kept=   14 cand=   147 higher=     0    0.16s load=0.88  
+pairs                                  j_collatz                  REFUTED_NONTERMINATING         q=   99 kept=   10 cand=    66 higher=     0    0.36s load=0.88  no rank for the SCC at L1
+pairs                                  e_rect                     PROVEN_TERMINATING             q=   34 kept=   42 cand=   340 higher=     0    0.26s load=0.88  
+pairs                                  e_tri                      PROVEN_TERMINATING             q=   30 kept=   34 cand=   294 higher=     0    0.21s load=0.88  
+pairs                                  e_lex                      PROVEN_TERMINATING             q=   30 kept=   26 cand=   138 higher=     0    0.21s load=0.88  
+pairs                                  t3_swap                    PROVEN_TERMINATING             q=  137 kept=    8 cand=   190 higher=     0    0.92s load=0.88  
+pairs                                  t3_two_step                PROVEN_TERMINATING             q=  133 kept=   11 cand=   197 higher=     0    0.87s load=0.89  
+pairs                                  t3_low                     PROVEN_TERMINATING             q=  318 kept=   14 cand=   200 higher=     0    1.82s load=0.89  
+pairs                                  f_div                      PROVEN_TERMINATING_IF_DEFINED  q=   13 kept=   20 cand=    74 higher=     0    0.11s load=0.89  
+pairs                                  f_dead_poison              PROVEN_TERMINATING             q=   10 kept=   10 cand=    53 higher=     0    0.06s load=0.89  
+pairs                                  i_external                 UNKNOWN                        q=    0 kept=    0 cand=     - higher=     -    0.01s load=0.89  
+pairs                                  helper                     PROVEN_TERMINATING             q=    0 kept=    0 cand=     - higher=     -    0.03s load=0.89  
+pairs                                  i_inlined                  PROVEN_TERMINATING             q=   11 kept=   13 cand=    99 higher=     0    0.16s load=0.89  
+pairs                                  i_recursive                UNKNOWN                        q=    0 kept=    0 cand=     - higher=     -    0.01s load=0.89  
+pairs                                  m_two_exits                PROVEN_TERMINATING             q=    9 kept=   12 cand=    76 higher=     0    0.11s load=0.89  
+pairs                                  m_switch                   PROVEN_TERMINATING             q=   14 kept=   13 cand=    75 higher=     0    0.11s load=0.89  
+pairs                                  s_step                     REFUTED_NONTERMINATING         q=   35 kept=    2 cand=    69 higher=     0    0.16s load=0.89  no rank for the SCC at L1
+pairs                                  s_bounds                   PROVEN_TERMINATING             q=   11 kept=    8 cand=    70 higher=     0    0.11s load=0.89  
+pairs                                  m_irreducible              PROVEN_TERMINATING             q=   14 kept=   13 cand=   153 higher=     0    0.11s load=0.89  
+pairs                                  wrap                       PROVEN_TERMINATING             q=   25 kept=    6 cand=    48 higher=     0    0.16s load=0.89  
+pairs                                  nsw                        PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=    7 cand=    48 higher=     0    0.11s load=0.89  
+pairs                                  spin                       REFUTED_NONTERMINATING         q=    2 kept=    3 cand=     3 higher=     0    0.03s load=0.89  no rank for the SCC at L1
+pairs                                  piecewise                  UNKNOWN                        q=  274 kept=   29 cand=    97 higher=     0    1.27s load=0.89  no rank for the SCC at L1
+pairs                                  external                   UNKNOWN                        q=    0 kept=    0 cand=     - higher=     -    0.01s load=0.9  
+pairs                                  nsw                        PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=    7 cand=    48 higher=     0    0.11s load=0.9  
+pairs                                  f                          PROVEN_TERMINATING             q=    9 kept=   10 cand=    48 higher=     0    0.11s load=0.9  
+pairs                                  two_nests                  PROVEN_TERMINATING_IF_DEFINED  q=  253 kept=  556 cand=  3900 higher=     0   12.44s load=0.9  
+pairs                                  step_first                 PROVEN_TERMINATING_IF_DEFINED  q=   83 kept=  228 cand=  1584 higher=     0    2.17s load=0.91  
+pairs                                  step_first_literal         PROVEN_TERMINATING_IF_DEFINED  q=   80 kept=  201 cand=  1557 higher=     0    1.77s load=0.92  
+pairs                                  hoisted_sum                PROVEN_TERMINATING_IF_DEFINED  q=   75 kept=  105 cand=   573 higher=     0    1.27s load=0.92  
+pairs                                  two_small                  PROVEN_TERMINATING             q=  238 kept=  606 cand=  4158 higher=     0    8.88s load=0.92  
+pairs                                  passed_constant            PROVEN_TERMINATING             q=   35 kept=   84 cand=   360 higher=     0    0.46s load=0.93  
+pairs                                  ne_carried                 PROVEN_TERMINATING             q=  124 kept=  298 cand=  2160 higher=     0    5.08s load=0.93  
+pairs                                  scaled_index               PROVEN_TERMINATING_IF_DEFINED  q=   76 kept=  105 cand=   591 higher=     0    1.22s load=0.94  
+general                                multi_var_4                PROVEN_TERMINATING             q=   29 kept=   57 cand=   791 higher=   150    1.12s load=0.94 k=3: 142, k=4: 8 
+general                                multi_var_6                PROVEN_TERMINATING             q=   39 kept=   77 cand=   995 higher=   150    2.42s load=0.94 k=4: 94, k=5: 48, k=6: 8 
+general                                multi_var_8                PROVEN_TERMINATING             q=   48 kept=   95 cand=  1077 higher=   150    4.07s load=0.94 k=6: 78, k=7: 64, k=8: 8 
+general                                sum_stall                  PROVEN_TERMINATING             q=   12 kept=   26 cand=   136 higher=     0    0.16s load=0.95  
+general                                sum_stall_unsigned         PROVEN_TERMINATING             q=   18 kept=   26 cand=   142 higher=     0    0.26s load=0.95  
+general                                diff_step                  PROVEN_TERMINATING_IF_DEFINED  q=   15 kept=   14 cand=   185 higher=     0    0.16s load=0.95  
+general                                sum_broken                 REFUTED_NONTERMINATING         q=  308 kept=   25 cand=   139 higher=     0    1.42s load=0.95  no rank for the SCC at L1
+general                                sum3_stall                 PROVEN_TERMINATING             q=   25 kept=   36 cand=   450 higher=    56    0.72s load=0.95 k=3: 56 
+general                                sum_lower_stall            PROVEN_TERMINATING             q=   22 kept=   25 cand=   159 higher=     0    0.26s load=0.95  
+general                                sum_upper_stall            PROVEN_TERMINATING             q=   21 kept=   23 cand=   159 higher=     0    0.26s load=0.95  
+general                                sum_lower_wrap             REFUTED_NONTERMINATING         q=  488 kept=   31 cand=   169 higher=     0    3.27s load=0.95  no rank for the SCC at L1
+general                                sum_lower_broken           REFUTED_NONTERMINATING         q=  584 kept=   24 cand=   162 higher=     0    3.97s load=0.95  no rank for the SCC at L1
+general                                nest_reset_budget          PROVEN_TERMINATING             q=   35 kept=   70 cand=   398 higher=     0    0.62s load=0.96  
+general                                p01_tri_up                 PROVEN_TERMINATING             q=   26 kept=   52 cand=   248 higher=     0    0.21s load=0.96  
+general                                p02_tri_down               PROVEN_TERMINATING             q=   45 kept=   42 cand=   212 higher=     0    0.26s load=0.96  
+general                                p10_shrinking              PROVEN_TERMINATING             q=   32 kept=   52 cand=   286 higher=     0    0.26s load=0.96  
+general                                p11_step_outer_nsw         PROVEN_TERMINATING             q=   38 kept=   46 cand=   264 higher=     0    0.26s load=0.96  
+general                                p13_step_derived_nsw       PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=   42 cand=   378 higher=     0    0.36s load=0.96  
+general                                p16_bubble                 PROVEN_TERMINATING             q=   41 kept=   62 cand=   286 higher=     0    0.31s load=0.96  
+general                                p20_window_nsw             PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=   37 cand=   332 higher=     0    0.26s load=0.96  
+general                                p26_down_to_outer          PROVEN_TERMINATING             q=   34 kept=   32 cand=   334 higher=     0    0.36s load=0.96  
+general                                p05_jump_nsw               PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=   30 cand=   298 higher=     0    0.26s load=0.88  
+general                                p37_advance_nsw            PROVEN_TERMINATING_IF_DEFINED  q=   38 kept=   38 cand=   340 higher=     0    0.41s load=0.88  
+general                                p40_scaled_nsw             PROVEN_TERMINATING_IF_DEFINED  q=   37 kept=   54 cand=   292 higher=     0    0.31s load=0.88  
+general                                p03_carried_inner          PROVEN_TERMINATING             q=   38 kept=   84 cand=   424 higher=     0    0.41s load=0.88  
+general                                p04_inner_steps_outer_nsw  PROVEN_TERMINATING_IF_DEFINED  q=   45 kept=   47 cand=   598 higher=     0    0.57s load=0.88  
+general                                p09_lo_chase               PROVEN_TERMINATING             q=   39 kept=   84 cand=   424 higher=     0    0.41s load=0.88  
+general                                p06_double_nsw             PROVEN_TERMINATING_IF_DEFINED  q=  122 kept=   22 cand=   134 higher=     0    0.77s load=0.88  
+general                                p07_offset_nsw             PROVEN_TERMINATING_IF_DEFINED  q=   15 kept=   15 cand=   183 higher=     0    0.21s load=0.88  
+general                                p07n_offset_nested_nsw     PROVEN_TERMINATING_IF_DEFINED  q=   44 kept=   56 cand=   630 higher=     0    0.51s load=0.88  
+general                                p08_sum_nsw                PROVEN_TERMINATING             q=    9 kept=   23 cand=   129 higher=     0    0.16s load=0.88  
+general                                p14_gcd                    PROVEN_TERMINATING             q=   71 kept=   30 cand=   188 higher=     0    0.77s load=0.88  
+general                                p18_tri3                   PROVEN_TERMINATING             q=   60 kept=  127 cand=   675 higher=     0    0.62s load=0.88  
+general                                p22_break                  PROVEN_TERMINATING             q=   37 kept=   54 cand=   348 higher=     0    0.41s load=0.89  
+general                                p34_dowhile_nsw            PROVEN_TERMINATING             q=   39 kept=   40 cand=   348 higher=     0    0.26s load=0.89  
+general                                p38_remaining_nsw          PROVEN_TERMINATING_IF_DEFINED  q=   32 kept=   54 cand=   348 higher=     0    0.31s load=0.89  
+general                                p41_step_state_nsw         PROVEN_TERMINATING_IF_DEFINED  q=   52 kept=   69 cand=   684 higher=     0    0.51s load=0.89  
+general                                p42_outer_step_from_inner_nsw PROVEN_TERMINATING_IF_DEFINED  q=   40 kept=   42 cand=   344 higher=     0    0.31s load=0.89  
+general                                p43_converge               PROVEN_TERMINATING             q=   29 kept=   76 cand=   430 higher=     0    0.41s load=0.89  
+general                                p44_half_nsw               PROVEN_TERMINATING             q=   26 kept=   60 cand=   266 higher=     0    0.21s load=0.89  
+general                                a1_step_i_plus_1           PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=   42 cand=   378 higher=     0    0.36s load=0.89  
+general                                a2_step_n_minus_i          PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=   42 cand=   378 higher=     0    0.26s load=0.89  
+general                                a7_step_masked             PROVEN_TERMINATING_IF_DEFINED  q=   36 kept=   48 cand=   384 higher=     0    0.26s load=0.89  
+general                                a11_step_down              PROVEN_TERMINATING             q=   36 kept=   40 cand=   378 higher=     0    0.26s load=0.89  
+general                                a8_step_entry              PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=   44 cand=   454 higher=     0    0.31s load=0.89  
+general                                a0_step_inline             PROVEN_TERMINATING_IF_DEFINED  q=   36 kept=   38 cand=   340 higher=     0    0.31s load=0.89  
+general                                a5_step_carried            PROVEN_TERMINATING_IF_DEFINED  q=   40 kept=   62 cand=   594 higher=     0    0.52s load=0.89  
+general                                a3_step_gap                PROVEN_TERMINATING_IF_DEFINED  q=   33 kept=   42 cand=   378 higher=     0    0.36s load=0.9  
+general                                a4_step_conserved          PROVEN_TERMINATING_IF_DEFINED  q=   63 kept=   60 cand=   818 higher=     0    0.72s load=0.9  
+general                                a4b_step_other_counter     PROVEN_TERMINATING_IF_DEFINED  q=   46 kept=   76 cand=   634 higher=     0    0.46s load=0.9  
+general                                a10_step_two_levels        PROVEN_TERMINATING_IF_DEFINED  q=   73 kept=   90 cand=  1200 higher=     0    0.97s load=0.9  
+general                                c1_step_distance           PROVEN_TERMINATING_IF_DEFINED  q=   31 kept=   31 cand=   294 higher=     0    0.26s load=0.9  
+general                                c2_step_scaled_distance    PROVEN_TERMINATING_IF_DEFINED  q=   37 kept=   42 cand=   338 higher=     0    0.31s load=0.9  
+general                                c3_step_offset_pair        PROVEN_TERMINATING_IF_DEFINED  q=   53 kept=   72 cand=  1116 higher=    84    1.42s load=0.9 k=3: 84 
+general                                b_jump_x1                  PROVEN_TERMINATING_IF_DEFINED  q=   34 kept=   30 cand=   298 higher=     0    0.26s load=0.9  
+general                                b_jump_x3                  PROVEN_TERMINATING_IF_DEFINED  q=  140 kept=  192 cand=  1440 higher=     0    1.42s load=0.9  
+general                                b_jump_x4                  PROVEN_TERMINATING_IF_DEFINED  q=  203 kept=  312 cand=  2272 higher=     0    2.17s load=0.83  
+general                                b_jump_x5                  PROVEN_TERMINATING_IF_DEFINED  q=  285 kept=  460 cand=  3280 higher=     0    3.32s load=0.83  
+general                                b_jump_x6                  PROVEN_TERMINATING_IF_DEFINED  q=  384 kept=  636 cand=  4464 higher=     0    5.12s load=0.84  
+general                                b_distance_x3              PROVEN_TERMINATING_IF_DEFINED  q=  138 kept=  195 cand=  1404 higher=     0    1.57s load=0.85  
+general                                b_distance_x4              PROVEN_TERMINATING_IF_DEFINED  q=  202 kept=  316 cand=  2208 higher=     0    2.42s load=0.85  
+general                                b_distance_x5              PROVEN_TERMINATING_IF_DEFINED  q=  293 kept=  465 cand=  3180 higher=     0    3.82s load=0.87  
+general                                b_distance_x6              PROVEN_TERMINATING_IF_DEFINED  q=  383 kept=  642 cand=  4320 higher=     0    5.48s load=0.87  
+general                                a_wrap                     PROVEN_TERMINATING             q=    9 kept=   10 cand=    48 higher=     0    0.11s load=0.89  
+general                                a_nsw                      PROVEN_TERMINATING             q=    9 kept=   10 cand=    48 higher=     0    0.11s load=0.89  
+general                                a_le_wrap                  REFUTED_NONTERMINATING         q=  124 kept=    6 cand=    48 higher=     0    0.57s load=0.89  no rank for the SCC at L1
+general                                a_le_nsw                   PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=    6 cand=    48 higher=     0    0.11s load=0.89  
+general                                b3_wrap                    PROVEN_TERMINATING             q=   25 kept=    6 cand=    48 higher=     0    0.16s load=0.89  
+general                                b3_nsw                     PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=    7 cand=    48 higher=     0    0.11s load=0.89  
+general                                b2_wrap                    REFUTED_NONTERMINATING         q=   44 kept=    8 cand=    48 higher=     0    0.21s load=0.89  no rank for the SCC at L1
+general                                b2_nsw                     PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=    8 cand=    48 higher=     0    0.11s load=0.89  
+general                                c_wrap                     UNKNOWN                        q=  274 kept=   29 cand=    97 higher=     0    1.27s load=0.89  no rank for the SCC at L1
+general                                c_nsw                      PROVEN_TERMINATING_IF_DEFINED  q=   18 kept=   31 cand=    97 higher=     0    0.16s load=0.89  
+general                                d_dec                      PROVEN_TERMINATING             q=    9 kept=   11 cand=    51 higher=     0    0.11s load=0.89  
+general                                d_dec_ge                   PROVEN_TERMINATING             q=    9 kept=    9 cand=    51 higher=     0    0.11s load=0.89  
+general                                d_dec3                     PROVEN_TERMINATING             q=   13 kept=    9 cand=    51 higher=     0    0.11s load=0.89  
+general                                d_dec3_nsw                 PROVEN_TERMINATING             q=   17 kept=    9 cand=    51 higher=     0    0.11s load=0.89  
+general                                g_u3                       PROVEN_TERMINATING             q=   26 kept=    6 cand=    48 higher=     0    0.16s load=0.89  
+general                                g_u2                       REFUTED_NONTERMINATING         q=   37 kept=    8 cand=    48 higher=     0    0.16s load=0.89  no rank for the SCC at L1
+general                                g_ule                      REFUTED_NONTERMINATING         q=  106 kept=    6 cand=    48 higher=     0    0.51s load=0.89  no rank for the SCC at L1
+general                                g_uge0                     REFUTED_NONTERMINATING         q=   78 kept=    9 cand=    51 higher=     0    0.31s load=0.89  no rank for the SCC at L1
+general                                g_dec3                     PROVEN_TERMINATING             q=   24 kept=    7 cand=    51 higher=     0    0.16s load=0.89  
+general                                g_ne2                      REFUTED_NONTERMINATING         q=   83 kept=   11 cand=    59 higher=     0    0.36s load=0.9  no rank for the SCC at L1
+general                                g_ne1                      PROVEN_TERMINATING             q=   12 kept=    8 cand=    50 higher=     0    0.11s load=0.9  
+general                                g_nuw                      PROVEN_TERMINATING_IF_DEFINED  q=   16 kept=    5 cand=    48 higher=     0    0.11s load=0.9  
+general                                h_even                     REFUTED_NONTERMINATING         q=  122 kept=   13 cand=    53 higher=     0    0.52s load=0.9  no rank for the SCC at L1
+general                                h_true                     REFUTED_NONTERMINATING         q=    2 kept=    3 cand=     3 higher=     0    0.03s load=0.9  no rank for the SCC at L1
+general                                h_dbl_wrap                 REFUTED_NONTERMINATING         q=   34 kept=    4 cand=    50 higher=     0    0.16s load=0.9  no rank for the SCC at L1
+general                                j_dbl_nsw                  PROVEN_TERMINATING_IF_DEFINED  q=   11 kept=   10 cand=    50 higher=     0    0.11s load=0.9  
+general                                j_sq_nsw                   PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=    7 cand=    47 higher=     0    0.11s load=0.9  
+general                                j_halve                    PROVEN_TERMINATING             q=   16 kept=   11 cand=    55 higher=     0    0.11s load=0.9  
+general                                j_step_wrap                UNKNOWN                        q=   47 kept=    7 cand=   147 higher=     0    0.21s load=0.9  no rank for the SCC at L1
+general                                j_step_nsw                 PROVEN_TERMINATING_IF_DEFINED  q=   18 kept=   14 cand=   147 higher=     0    0.16s load=0.9  
+general                                j_collatz                  REFUTED_NONTERMINATING         q=   99 kept=   10 cand=    66 higher=     0    0.36s load=0.9  no rank for the SCC at L1
+general                                e_rect                     PROVEN_TERMINATING             q=   34 kept=   42 cand=   340 higher=     0    0.26s load=0.9  
+general                                e_tri                      PROVEN_TERMINATING             q=   30 kept=   34 cand=   294 higher=     0    0.21s load=0.9  
+general                                e_lex                      PROVEN_TERMINATING             q=   30 kept=   26 cand=   138 higher=     0    0.21s load=0.9  
+general                                t3_swap                    PROVEN_TERMINATING             q=  137 kept=    8 cand=   190 higher=     0    0.67s load=0.9  
+general                                t3_two_step                PROVEN_TERMINATING             q=  133 kept=   11 cand=   197 higher=     0    0.87s load=0.9  
+general                                t3_low                     PROVEN_TERMINATING             q=  318 kept=   14 cand=   200 higher=     0    1.82s load=0.9  
+general                                f_div                      PROVEN_TERMINATING_IF_DEFINED  q=   13 kept=   20 cand=    74 higher=     0    0.11s load=0.9  
+general                                f_dead_poison              PROVEN_TERMINATING             q=   10 kept=   10 cand=    53 higher=     0    0.11s load=0.9  
+general                                i_external                 UNKNOWN                        q=    0 kept=    0 cand=     - higher=     -    0.02s load=0.9  
+general                                helper                     PROVEN_TERMINATING             q=    0 kept=    0 cand=     - higher=     -    0.06s load=0.9  
+general                                i_inlined                  PROVEN_TERMINATING             q=   11 kept=   13 cand=    99 higher=     0    0.16s load=0.9  
+general                                i_recursive                UNKNOWN                        q=    0 kept=    0 cand=     - higher=     -    0.01s load=0.9  
+general                                m_two_exits                PROVEN_TERMINATING             q=    9 kept=   12 cand=    76 higher=     0    0.11s load=0.9  
+general                                m_switch                   PROVEN_TERMINATING             q=   14 kept=   13 cand=    75 higher=     0    0.16s load=0.9  
+general                                s_step                     REFUTED_NONTERMINATING         q=   35 kept=    2 cand=    69 higher=     0    0.16s load=0.9  no rank for the SCC at L1
+general                                s_bounds                   PROVEN_TERMINATING             q=   11 kept=    8 cand=    70 higher=     0    0.11s load=0.9  
+general                                m_irreducible              PROVEN_TERMINATING             q=   14 kept=   13 cand=   153 higher=     0    0.16s load=0.9  
+general                                wrap                       PROVEN_TERMINATING             q=   25 kept=    6 cand=    48 higher=     0    0.16s load=0.9  
+general                                nsw                        PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=    7 cand=    48 higher=     0    0.11s load=0.9  
+general                                spin                       REFUTED_NONTERMINATING         q=    2 kept=    3 cand=     3 higher=     0    0.03s load=0.9  no rank for the SCC at L1
+general                                piecewise                  UNKNOWN                        q=  274 kept=   29 cand=    97 higher=     0    1.22s load=0.9  no rank for the SCC at L1
+general                                external                   UNKNOWN                        q=    0 kept=    0 cand=     - higher=     -    0.01s load=0.9  
+general                                nsw                        PROVEN_TERMINATING_IF_DEFINED  q=   12 kept=    7 cand=    48 higher=     0    0.11s load=0.9  
+general                                f                          PROVEN_TERMINATING             q=    9 kept=   10 cand=    48 higher=     0    0.11s load=0.9  
+general                                two_nests                  PROVEN_TERMINATING_IF_DEFINED  q=  253 kept=  556 cand=  3900 higher=     0   12.44s load=0.9  
+general                                step_first                 PROVEN_TERMINATING_IF_DEFINED  q=   83 kept=  228 cand=  1584 higher=     0    2.17s load=0.93  
+general                                step_first_literal         PROVEN_TERMINATING_IF_DEFINED  q=   80 kept=  201 cand=  1557 higher=     0    1.77s load=0.93  
+general                                hoisted_sum                PROVEN_TERMINATING_IF_DEFINED  q=   75 kept=  105 cand=   573 higher=     0    1.27s load=0.93  
+general                                two_small                  PROVEN_TERMINATING             q=  238 kept=  606 cand=  4158 higher=     0    9.08s load=0.93  
+general                                passed_constant            PROVEN_TERMINATING             q=   35 kept=   84 cand=   360 higher=     0    0.41s load=0.94  
+general                                ne_carried                 PROVEN_TERMINATING             q=  124 kept=  298 cand=  2160 higher=     0    5.08s load=0.94  
+general                                scaled_index               PROVEN_TERMINATING_IF_DEFINED  q=   76 kept=  105 cand=   591 higher=     0    1.22s load=0.95  

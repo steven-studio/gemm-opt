@@ -1,0 +1,28 @@
+n=4 capped arity<=2 signs=all          multi_var_4                UNKNOWN                        q=  576 kept=   53 cand=   641 higher=     0    5.33s load=0.95  no rank for the SCC at L1
+n=4 capped arity<=3 signs=plus         multi_var_4                UNKNOWN                        q=  576 kept=   53 cand=   673 higher=    32    5.33s load=0.95 k=3: 32 no rank for the SCC at L1
+n=4 capped arity<=3 signs=all          multi_var_4                UNKNOWN                        q=  575 kept=   53 cand=   791 higher=   150    5.33s load=0.96 k=3: 150 no rank for the SCC at L1
+n=4 capped arity<=4 signs=plus         multi_var_4                PROVEN_TERMINATING             q=   29 kept=   57 cand=   681 higher=    40    1.07s load=0.96 k=3: 32, k=4: 8 
+n=4 capped arity<=4 signs=all          multi_var_4                PROVEN_TERMINATING             q=   29 kept=   57 cand=   791 higher=   150    1.12s load=0.96 k=3: 142, k=4: 8 
+n=4 uncapped arity<=2 signs=all        multi_var_4                UNKNOWN                        q=  573 kept=   55 cand=   659 higher=     0    5.98s load=0.96  no rank for the SCC at L1
+n=4 uncapped arity<=3 signs=plus       multi_var_4                UNKNOWN                        q=  575 kept=   55 cand=   691 higher=    32    6.03s load=0.97 k=3: 32 no rank for the SCC at L1
+n=4 uncapped arity<=3 signs=all        multi_var_4                UNKNOWN                        q=  574 kept=   55 cand=   883 higher=   224    5.98s load=0.97 k=3: 224 no rank for the SCC at L1
+n=4 uncapped arity<=4 signs=plus       multi_var_4                PROVEN_TERMINATING             q=   29 kept=   59 cand=   699 higher=    40    1.17s load=0.97 k=3: 32, k=4: 8 
+n=4 uncapped arity<=4 signs=all        multi_var_4                PROVEN_TERMINATING             q=   29 kept=   59 cand=  1003 higher=   344    1.22s load=0.98 k=3: 224, k=4: 120 
+n=6 capped arity<=2 signs=all          multi_var_6                UNKNOWN                        q=  979 kept=   73 cand=   845 higher=     0   20.70s load=0.98  no rank for the SCC at L1
+n=6 capped arity<=3 signs=plus         multi_var_6                UNKNOWN                        q=  978 kept=   73 cand=   995 higher=   150   20.75s load=0.98 k=3: 150 no rank for the SCC at L1
+n=6 capped arity<=3 signs=all          multi_var_6                UNKNOWN                        q=  978 kept=   73 cand=   995 higher=   150   20.65s load=0.99 k=3: 150 no rank for the SCC at L1
+n=6 capped arity<=4 signs=plus         multi_var_6                UNKNOWN                        q=  978 kept=   73 cand=   995 higher=   150   20.65s load=0.99 k=3: 30, k=4: 120 no rank for the SCC at L1
+n=6 capped arity<=4 signs=all          multi_var_6                UNKNOWN                        q=  978 kept=   73 cand=   995 higher=   150   20.70s load=1.0 k=3: 30, k=4: 120 no rank for the SCC at L1
+n=6 capped arity<=5 signs=plus         multi_var_6                UNKNOWN                        q=  977 kept=   73 cand=   995 higher=   150   20.65s load=1.0 k=4: 102, k=5: 48 no rank for the SCC at L1
+n=6 capped arity<=5 signs=all          multi_var_6                UNKNOWN                        q=  977 kept=   73 cand=   995 higher=   150   20.60s load=1.0 k=4: 102, k=5: 48 no rank for the SCC at L1
+n=6 capped arity<=6 signs=plus         multi_var_6                PROVEN_TERMINATING             q=   39 kept=   77 cand=   995 higher=   150    2.42s load=1.0 k=4: 94, k=5: 48, k=6: 8 
+n=6 capped arity<=6 signs=all          multi_var_6                PROVEN_TERMINATING             q=   39 kept=   77 cand=   995 higher=   150    2.42s load=1.0 k=4: 94, k=5: 48, k=6: 8 
+n=6 uncapped arity<=2 signs=all        multi_var_6                UNKNOWN                        q=  929 kept=  113 cand=  1405 higher=     0   14.99s load=1.0  no rank for the SCC at L1
+n=6 uncapped arity<=3 signs=plus       multi_var_6                UNKNOWN                        q=  930 kept=  113 cand=  1565 higher=   160   15.05s load=1.0 k=3: 160 no rank for the SCC at L1
+n=6 uncapped arity<=3 signs=all        multi_var_6                UNKNOWN                        q=  928 kept=  113 cand=  2525 higher=  1120   14.99s load=1.0 k=3: 1120 no rank for the SCC at L1
+n=6 uncapped arity<=4 signs=plus       multi_var_6                UNKNOWN                        q=  929 kept=  113 cand=  1685 higher=   280   14.94s load=1.0 k=3: 160, k=4: 120 no rank for the SCC at L1
+n=6 uncapped arity<=4 signs=all        multi_var_6                UNKNOWN                        q=  928 kept=  113 cand=  4325 higher=  2920   13.69s load=1.0 k=3: 1120, k=4: 1800 no rank for the SCC at L1
+n=6 uncapped arity<=5 signs=plus       multi_var_6                UNKNOWN                        q=  928 kept=  113 cand=  1733 higher=   328   14.94s load=1.0 k=3: 160, k=4: 120, k=5: 48 no rank for the SCC at L1
+n=6 uncapped arity<=5 signs=all        multi_var_6                UNKNOWN                        q=  927 kept=  113 cand=  5813 higher=  4408   13.74s load=1.0 k=3: 1120, k=4: 1800, k=5: 1488 no rank for the SCC at L1
+n=6 uncapped arity<=6 signs=plus       multi_var_6                PROVEN_TERMINATING             q=   39 kept=  117 cand=  1741 higher=   336    4.37s load=1.0 k=3: 160, k=4: 120, k=5: 48, k=6: 8 
+n=6 uncapped arity<=6 signs=all        multi_var_6                PROVEN_TERMINATING             q=   40 kept=  117 cand=  6317 higher=  4912    4.87s load=1.0 k=3: 1120, k=4: 1800, k=5: 1488, k=6: 504 
