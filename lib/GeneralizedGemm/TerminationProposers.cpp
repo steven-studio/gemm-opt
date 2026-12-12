@@ -40,14 +40,18 @@ private:
   void comparisons(Term root, std::vector<Term> &out, llvm::DenseSet<Term> &seen);
 
   // Houdini.
-  std::vector<Term> invariantCandidates(unsigned cut);
+  /// The candidates of one cut, and what is left of them. The 150 is storage only: the
+  /// first 150 terms (1200 bytes of pointers) lie in the object, more go to the heap as in
+  /// a std::vector. It cuts nothing: what is made is decided by candidateLimit alone.
+  using CandidateList = llvm::SmallVector<Term, 150>;
+  CandidateList invariantCandidates(unsigned cut);
   std::map<unsigned, std::set<unsigned>> liveStates();
   std::vector<int> loopOf();
   std::vector<Term> cutOrderings(unsigned cut);
   std::map<unsigned, size_t> arityMade; // of the higher ones, by the variables they name
   size_t candidatesMade = 0, linearMade = 0, boundsMade = 0, higherMade = 0; // prototype measurement (GG_TERM_CANDIDATE_COUNTS)
   Term guarded(Term fact);
-  bool refine(const CutPath &path, std::map<unsigned, std::vector<Term>> &active,
+  bool refine(const CutPath &path, std::map<unsigned, CandidateList> &active,
               bool &changed);
 
   // Ranks.
@@ -245,8 +249,8 @@ static unsigned environmentNumber(const char *name, unsigned fallback) {
   return text && !llvm::StringRef(text).getAsInteger(10, value) ? value : fallback;
 }
 
-std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
-  std::vector<Term> out;
+Proposer::CandidateList Proposer::invariantCandidates(unsigned cut) {
+  CandidateList out;
   llvm::DenseSet<Term> unique;
   auto add = [&](Term t) {
     if (t && unique.insert(t).second)
@@ -755,9 +759,9 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
 
 /// Removes targets of `path` until none can be falsified along it.
 bool Proposer::refine(const CutPath &path,
-                      std::map<unsigned, std::vector<Term>> &active,
+                      std::map<unsigned, CandidateList> &active,
                       bool &changed) {
-  std::vector<Term> &targets = active[path.to];
+  CandidateList &targets = active[path.to];
   Term source = path.fromEntry ? terms.boolean(true)
                                : conjunction(active[path.from]);
   while (!targets.empty()) {
@@ -770,7 +774,7 @@ bool Proposer::refine(const CutPath &path,
             aux, /*wantModel=*/true);
     if (response.answer == SmtAnswer::Unsat)
       return true;
-    std::vector<Term> kept;
+    CandidateList kept;
     if (response.answer == SmtAnswer::Sat) {
       for (unsigned i = 0; i < targets.size(); ++i) {
         auto value = response.model.find("h" + std::to_string(i));
@@ -798,7 +802,7 @@ std::map<unsigned, Term> Proposer::invariants() {
   std::map<unsigned, Term> result;
   if (in.cuts.empty())
     return result;
-  std::map<unsigned, std::vector<Term>> active;
+  std::map<unsigned, CandidateList> active;
   live = liveStates();
   loop = loopOf();
   for (unsigned cut : in.cuts)

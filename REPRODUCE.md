@@ -339,3 +339,102 @@ this.
   instead of the reference's 1.2 ms; GPU kernel times are not affected by that, the "launch &
   sync" remainder is.
 - `scripts/`, `REPRODUCE.md` and `results/reproduce_table6/` are newer than the pinned commit.
+
+## 8. White-box trace of the termination driver (`--log`)
+
+Separate from Table 6: this is the G2a termination analysis, and `--log` exists in
+`generalized-gemm-termination-report` only (`research/generalized-gemm/TerminationReport.cpp`).
+The other `generalized-gemm-*-report` drivers have no such option. The driver must be built
+from a source tree that has the option:
+
+```
+ninja -C build generalized-gemm-termination-report
+T=build/research/generalized-gemm/generalized-gemm-termination-report
+F=research/generalized-gemm/test/fuzz/data/triples_ab/stress/multi_var.mlir
+```
+
+### The three modes
+
+| Invocation | stdout | Trace | Use |
+|---|---|---|---|
+| no `--log` | the JSON array, nothing else | none | automation, `lit`, the measurement scripts |
+| `--log=<path>` | the JSON array, unchanged | written to `<path>`, flushed after every line | following a run with `tail -f`, keeping an audit file |
+| `--log=-` | the trace lines and the JSON, interleaved | on stdout | watching one run in a terminal |
+
+With `--log=-` stdout is no longer a JSON document. To parse the JSON, use `--log=<path>`, or
+drop the trace lines first (`grep -v '^\[gg-term\]'`). The file of `--log=<path>` is truncated
+when the run starts. A trace file that cannot be opened, or a line that cannot be written, is
+an error on stderr and exit code 3; the run does not go on without its trace.
+
+The trace is made around the solver boundary (`SmtBackend`) and from the finished result. The
+proposers and the checker do not know of it, and it changes no answer: on `multi_var_4` the
+JSON is byte-identical with and without `--log=<path>`.
+
+### What a trace holds
+
+Every line starts with `[gg-term]` and holds `key=value` fields; text values are quoted.
+
+| Line | When | Fields |
+|---|---|---|
+| `event=run` | once, at the start | `input`, `solver`, `rlimit`, `timeout_ms`, `max_proposer_queries`, `max_checker_queries`, `scope`, `authorize` |
+| `fn=F event=begin` | per function | `fingerprint`, `supported` |
+| `fn=F q=N stage=...` | per solver query, as it is answered | `stage`, `digest`, `bytes`, `want_model`, `rlimit`, `timeout_ms`, `answer`, `ms`, `detail` |
+| `fn=F q=N model ...` | after a `SAT` query that asked for a model | every constant the solver assigned, in decimal |
+| `fn=F event=obligation` | per checker record, after the analysis | `id` (O0 to O7), `location`, `expected`, `result`, `discharged`, `digest`, `evidence` |
+| `fn=F event=stop` | three per function (UB, UNDERSPECIFIED, MODEL_LIMIT) | `kind`, `status`, `sites`, `discharged`, `replayed_entry` if one was found, `detail` |
+| `fn=F event=witness` | only for a refuted function | `replayed=cycle`, `parameters`, `prefix`, `period` |
+| `fn=F event=verdict` | per function, last | `verdict`, `status`, `q_total`, `q_proposer`, `sat`, `unsat`, `unknown`, `rank_candidates`, `invariants_kept`, `obligations`, `reason`, `proposal_failure`, `conflict` |
+
+- `q` counts the queries of one function from 1, in the order they were asked.
+- `stage` is the comment the library puts first in the script: `domain` (the parameter domain
+  is not empty), `proposal` (the untrusted search: Houdini and ranks), or an obligation of the
+  checker such as `O2 L0`.
+- `digest` is the first 16 hex digits of the SHA-256 of the script. An `event=obligation` line
+  and the query that asked it carry the same digest. O0 records are structural, have no
+  script, and show `digest=-`.
+- `answer` is `SAT`, `UNSAT` or `UNKNOWN`. For `UNKNOWN`, `detail` is the solver's own reason
+  (a timeout, the resource limit, a refused script, a solver error).
+- `q_total` is every query of the function; `q_proposer` is the `proposal.queries` of the JSON.
+
+Lines of one run (2026-12-12, `multi_var_4`, z3 4.13.3; 106 lines, 54 of them queries):
+
+```
+[gg-term] fn=multi_var_4 q=1 stage="domain" digest=a562f05883e708dc bytes=83 want_model=0 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=multi_var_4 q=32 stage="O2 L0" digest=393893ea1107abf7 bytes=82 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=multi_var_4 event=obligation id=O2 location="L0" expected=unsat result=unsat discharged=1 digest=393893ea1107abf7 evidence=""
+[gg-term] fn=multi_var_4 event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=54 q_proposer=29 sat=17 unsat=37 unknown=0 rank_candidates=1 invariants_kept=57 obligations=31 reason="O0-O7 discharged" proposal_failure="" conflict=""
+```
+
+### Commands
+
+Following a run as it goes:
+
+```
+# terminal A
+$T $F --function=multi_var_8 --log=/tmp/mv8.trace > mv8.json
+# terminal B
+tail -f /tmp/mv8.trace
+tail -f /tmp/mv8.trace | grep --line-buffered -v ' model '     # without the assignments
+```
+
+Auditing a trace afterwards:
+
+```
+grep 'event=verdict' /tmp/mv8.trace                 # the verdict and the query counts
+grep 'answer=UNKNOWN' /tmp/mv8.trace                # queries the solver gave up on, with its reason
+grep ' model ' /tmp/mv8.trace                       # counterexamples: every model the solver returned
+grep 'event=witness' /tmp/mv8.trace                 # a replayed nontermination witness, if any
+grep 'event=obligation' /tmp/mv8.trace              # the checker's O0 to O7
+grep 'event=obligation' /tmp/mv8.trace | grep -v 'discharged=1'   # obligations not discharged
+grep 393893ea1107abf7 /tmp/mv8.trace                # one digest: the obligation and its query
+$T $F --function=multi_var_4 --log=- | grep -v '^\[gg-term\]'     # the JSON alone
+```
+
+### What the trace does not hold
+
+- The queries of the proposers are all `stage="proposal"`: the trace does not say which cut,
+  or whether a query belongs to the invariant search or to a rank.
+- The replays of single entries are not traced; only the witness the analysis ended with.
+- `rlimit` is the limit that was set. What a query used of it is not reported by the backend.
+- The scripts themselves are not in the trace, only their digests. The checker's scripts are
+  in the JSON with `--print-scripts`.
