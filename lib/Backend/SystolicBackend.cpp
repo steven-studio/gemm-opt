@@ -125,9 +125,11 @@ std::optional<int64_t> extremeOver(const SymbolForm &form,
 /// dimension of every view, the greatest subscript plus one, a form of the parameters that
 /// does not overflow 64 bits, is at most the extent of the root there, which is known from
 /// the root's type or from a conjunct of the runtime guard whose right-hand side does not
-/// overflow either. Evaluated exactly, in integers: a subscript is a sum of products of values
-/// that are not negative, so its greatest value is at the last value of each level, and a
-/// form of the parameters has its least value over [1, the greatest 64-bit value] at a corner.
+/// overflow either; and the least subscript, a form of the parameters as well, is at least 0.
+/// Evaluated exactly, in integers: a level takes the values from 0 to its upper bound less one,
+/// so a subscript's greatest value is at the last value of each level whose coefficient is
+/// positive and the first of the others, its least value the other way round, and a form of
+/// the parameters has its least value over [1, the greatest 64-bit value] at a corner.
 /// The second evaluation is this tool's own: a record whose guard was taken away is refused
 /// here whatever its claim says.
 ///
@@ -240,29 +242,49 @@ void dynamicExtentRefusals(const GemmContract &contract, Refusals &out) {
     for (size_t d = 0; d < view->dimensions.size(); ++d) {
       const ContractViewDimension &dimension = view->dimensions[d];
       const std::string where = "dimension " + std::to_string(d) + " of the view of " + name;
-      bool readable = dimension.affine && dimension.parameters == 0 && dimension.constant >= 0;
-      // The greatest subscript plus one, as a form of the parameters.
-      SymbolForm needed;
+      bool readable = dimension.affine && dimension.parameters == 0;
+      // The greatest subscript plus one, and the least subscript, as forms of the parameters. A
+      // level takes every value from 0 to its upper bound less one: a positive coefficient moves
+      // the greatest value, a negative one the least.
+      SymbolForm needed, lowest;
       std::optional<int64_t> constant = checkedAdd(dimension.constant, 1);
+      std::optional<int64_t> lowestConstant = dimension.constant;
       for (const auto &[level, coefficient] : dimension.levels) {
-        readable = readable && level < 3 && coefficient >= 0;
+        readable = readable && level < 3;
         if (!readable)
           break;
+        if (coefficient == 0)
+          continue;
+        std::optional<int64_t> &moved = coefficient > 0 ? constant : lowestConstant;
+        SymbolForm &form = coefficient > 0 ? needed : lowest;
         if (upperOf[level].constant) {
           std::optional<int64_t> last = checkedMul(coefficient, upperOf[level].value - 1);
-          constant = constant && last ? checkedAdd(*constant, *last) : std::nullopt;
+          moved = moved && last ? checkedAdd(*moved, *last) : std::nullopt;
         } else {
-          constant = constant ? checkedAdd(*constant, -coefficient) : std::nullopt;
-          std::optional<int64_t> sum = checkedAdd(needed.terms[upperOf[level].symbol], coefficient);
+          // coefficient * (parameter - 1).
+          std::optional<int64_t> negated = checkedMul(coefficient, -1);
+          moved = moved && negated ? checkedAdd(*moved, *negated) : std::nullopt;
+          std::optional<int64_t> sum = checkedAdd(form.terms[upperOf[level].symbol], coefficient);
           if (!sum)
-            constant = std::nullopt;
+            moved = std::nullopt;
           else
-            needed.terms[upperOf[level].symbol] = *sum;
+            form.terms[upperOf[level].symbol] = *sum;
         }
       }
-      if (!readable || !constant) {
-        out.push_back(where + " is no affine form of the levels with no negative coefficient or constant: whether "
-                      "it stays inside its root is not evaluated here");
+      if (!readable || !constant || !lowestConstant) {
+        out.push_back(where + (readable ? " has bounds that overflow 64 bits"
+                                        : " is no affine form of the three levels alone") +
+                      ": whether it stays inside its root is not evaluated here");
+        continue;
+      }
+      // Never below 0: the least subscript, at its least over the values of the run. No conjunct
+      // of the runtime guard bounds a parameter from above, so a negative coefficient on a
+      // level that runs to a parameter is refused here.
+      lowest.constant = *lowestConstant;
+      if (std::optional<int64_t> least = extremeOver(lowest, ranges, /*least=*/true); !least || *least < 0) {
+        out.push_back(where + " is not kept at 0 or above: " +
+                      (least ? "its least subscript is " + std::to_string(*least) + " at some value of the run"
+                             : std::string("its least subscript overflows 64 bits at some value of the run")));
         continue;
       }
       needed.constant = *constant;
