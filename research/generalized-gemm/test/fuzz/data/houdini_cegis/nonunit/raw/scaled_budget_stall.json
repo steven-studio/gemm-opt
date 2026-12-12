@@ -1,0 +1,80 @@
+[
+{
+ "assumptions": [],
+ "conflict": "",
+ "fingerprint": "22afad1266dfa90a2428683f42030ca1e36edf375e3f5cab974749d02bef9eaa",
+ "function": "scaled_budget_stall",
+ "obligations": [],
+ "proposal": {
+  "failure": "no rank for the SCC at L2",
+  "invariants_kept": 33,
+  "queries": 270,
+  "rank_candidates": 76
+ },
+ "reason": "no rank for the SCC at L2",
+ "solver": "z3 4.13.3",
+ "state": [
+  {
+   "id": 0,
+   "kind": "result",
+   "location": 0,
+   "position": 0
+  },
+  {
+   "id": 1,
+   "kind": "result",
+   "location": 0,
+   "position": 1
+  },
+  {
+   "id": 2,
+   "kind": "result",
+   "location": 0,
+   "position": 2
+  },
+  {
+   "id": 3,
+   "kind": "result",
+   "location": 1,
+   "position": 5
+  },
+  {
+   "id": 4,
+   "kind": "argument",
+   "location": 2,
+   "position": 0
+  },
+  {
+   "id": 5,
+   "kind": "argument",
+   "location": 2,
+   "position": 1
+  }
+ ],
+ "status": "UNKNOWN",
+ "stops": [
+  {
+   "detail": "",
+   "discharged": 0,
+   "kind": "UB",
+   "sites": 0,
+   "status": "UNKNOWN"
+  },
+  {
+   "detail": "",
+   "discharged": 0,
+   "kind": "UNDERSPECIFIED",
+   "sites": 0,
+   "status": "UNKNOWN"
+  },
+  {
+   "detail": "",
+   "discharged": 0,
+   "kind": "MODEL_LIMIT",
+   "sites": 0,
+   "status": "UNKNOWN"
+  }
+ ],
+ "verdict": "UNKNOWN"
+}
+]

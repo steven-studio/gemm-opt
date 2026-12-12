@@ -1,0 +1,422 @@
+{
+ "experiment": "non-unit coefficient probes, one run each",
+ "driver": "/tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report",
+ "driver_sha256": "2ef22eb6cb6ad142ade7e64d81af6d9eac5d85075838d17dd4e2f54af960569c",
+ "driver_source_stated": "working tree of exp/houdini-cegis at 49de142 plus the uncommitted SmallVector and --log changes",
+ "input": "/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir",
+ "input_sha256": "90500678fbe262453cff2e32f15ffbaad1f2a113d5014e977fe0e66ad52a286b",
+ "solver_limits": "driver defaults",
+ "checkout_head": "49de142b277958977ab5f6f2674ce08d8a1b9eae",
+ "checkout_status": " M REPRODUCE.md\n M lib/GeneralizedGemm/TerminationProposers.cpp\n M research/generalized-gemm/TerminationReport.cpp\n?? research/generalized-gemm/test/fuzz/data/houdini_cegis/baseline.csv\n?? research/generalized-gemm/test/fuzz/data/houdini_cegis/baseline.json\n?? research/generalized-gemm/test/fuzz/data/houdini_cegis/baseline.log\n?? research/generalized-gemm/test/fuzz/data/houdini_cegis/cegis_baseline.py\n?? research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/\n?? research/generalized-gemm/test/fuzz/data/linear_general/plot_linear_general.py\n?? research/generalized-gemm/test/fuzz/data/linear_general/plots/\n",
+ "measured": "2026-12-12 19:27:59",
+ "rows": [
+  {
+   "function": "ratio2_eq_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=ratio2_eq_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw/ratio2_eq_stall.trace",
+   "exit": 0,
+   "seconds": 0.132,
+   "load1": 0.2490234375,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 22,
+    "queries": 16,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 63,
+   "trace_answers": {
+    "SAT": 7,
+    "UNSAT": 24
+   },
+   "trace_verdict_line": "[gg-term] fn=ratio2_eq_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=31 q_proposer=16 sat=7 unsat=24 unknown=0 rank_candidates=1 invariants_kept=22 obligations=21 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 138 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0",
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "ratio3_eq_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=ratio3_eq_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw/ratio3_eq_stall.trace",
+   "exit": 0,
+   "seconds": 0.134,
+   "load1": 0.2490234375,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 18,
+    "queries": 20,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 68,
+   "trace_answers": {
+    "SAT": 8,
+    "UNSAT": 27
+   },
+   "trace_verdict_line": "[gg-term] fn=ratio3_eq_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=35 q_proposer=20 sat=8 unsat=27 unknown=0 rank_candidates=1 invariants_kept=18 obligations=21 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 138 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0",
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "ratio2_le_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=ratio2_le_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw/ratio2_le_stall.trace",
+   "exit": 0,
+   "seconds": 0.197,
+   "load1": 0.2490234375,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 35,
+    "queries": 24,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 89,
+   "trace_answers": {
+    "SAT": 11,
+    "UNSAT": 35
+   },
+   "trace_verdict_line": "[gg-term] fn=ratio2_le_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=46 q_proposer=24 sat=11 unsat=35 unknown=0 rank_candidates=1 invariants_kept=35 obligations=28 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 171 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0",
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "scaled_budget_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=scaled_budget_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw/scaled_budget_stall.trace",
+   "exit": 0,
+   "seconds": 1.583,
+   "load1": 0.2490234375,
+   "verdict": "UNKNOWN",
+   "reason": "no rank for the SCC at L2",
+   "proposal": {
+    "failure": "no rank for the SCC at L2",
+    "invariants_kept": 33,
+    "queries": 270,
+    "rank_candidates": 76
+   },
+   "conflict": "",
+   "stops": [
+    "UNKNOWN",
+    "UNKNOWN",
+    "UNKNOWN"
+   ],
+   "trace_lines": 425,
+   "trace_answers": {
+    "SAT": 149,
+    "UNSAT": 122
+   },
+   "trace_verdict_line": "[gg-term] fn=scaled_budget_stall event=verdict verdict=UNKNOWN status=UNKNOWN q_total=271 q_proposer=270 sat=149 unsat=122 unknown=0 rank_candidates=76 invariants_kept=33 obligations=0 reason=\"no rank for the SCC at L2\" proposal_failure=\"no rank for the SCC at L2\" conflict=\"\"",
+   "stderr": "invariant candidates made: 146 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0",
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "ratio1_eq_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=ratio1_eq_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw/ratio1_eq_stall.trace",
+   "exit": 0,
+   "seconds": 0.1,
+   "load1": 0.2490234375,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 36,
+    "queries": 12,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 58,
+   "trace_answers": {
+    "SAT": 6,
+    "UNSAT": 21
+   },
+   "trace_verdict_line": "[gg-term] fn=ratio1_eq_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=27 q_proposer=12 sat=6 unsat=21 unknown=0 rank_candidates=1 invariants_kept=36 obligations=21 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 138 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0",
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "ratio1_le_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=ratio1_le_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw/ratio1_le_stall.trace",
+   "exit": 0,
+   "seconds": 0.177,
+   "load1": 0.2490234375,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 32,
+    "queries": 23,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 87,
+   "trace_answers": {
+    "SAT": 10,
+    "UNSAT": 35
+   },
+   "trace_verdict_line": "[gg-term] fn=ratio1_le_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=45 q_proposer=23 sat=10 unsat=35 unknown=0 rank_candidates=1 invariants_kept=32 obligations=28 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 166 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0",
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "unit_budget_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=unit_budget_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw/unit_budget_stall.trace",
+   "exit": 0,
+   "seconds": 0.165,
+   "load1": 0.3095703125,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 35,
+    "queries": 12,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 60,
+   "trace_answers": {
+    "SAT": 6,
+    "UNSAT": 22
+   },
+   "trace_verdict_line": "[gg-term] fn=unit_budget_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=28 q_proposer=12 sat=6 unsat=22 unknown=0 rank_candidates=1 invariants_kept=35 obligations=22 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 138 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0",
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "scaled3_budget_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=scaled3_budget_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw/scaled3_budget_stall.trace",
+   "exit": 0,
+   "seconds": 2.885,
+   "load1": 0.3095703125,
+   "verdict": "UNKNOWN",
+   "reason": "no rank for the SCC at L2",
+   "proposal": {
+    "failure": "no rank for the SCC at L2",
+    "invariants_kept": 33,
+    "queries": 368,
+    "rank_candidates": 67
+   },
+   "conflict": "",
+   "stops": [
+    "UNKNOWN",
+    "UNKNOWN",
+    "UNKNOWN"
+   ],
+   "trace_lines": 637,
+   "trace_answers": {
+    "SAT": 263,
+    "UNSAT": 106
+   },
+   "trace_verdict_line": "[gg-term] fn=scaled3_budget_stall event=verdict verdict=UNKNOWN status=UNKNOWN q_total=369 q_proposer=368 sat=263 unsat=106 unknown=0 rank_candidates=67 invariants_kept=33 obligations=0 reason=\"no rank for the SCC at L2\" proposal_failure=\"no rank for the SCC at L2\" conflict=\"\"",
+   "stderr": "invariant candidates made: 146 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0",
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "half_budget_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=half_budget_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw/half_budget_stall.trace",
+   "exit": 0,
+   "seconds": 1.471,
+   "load1": 0.3095703125,
+   "verdict": "UNKNOWN",
+   "reason": "no rank for the SCC at L2",
+   "proposal": {
+    "failure": "no rank for the SCC at L2",
+    "invariants_kept": 36,
+    "queries": 258,
+    "rank_candidates": 96
+   },
+   "conflict": "",
+   "stops": [
+    "UNKNOWN",
+    "UNKNOWN",
+    "UNKNOWN"
+   ],
+   "trace_lines": 399,
+   "trace_answers": {
+    "SAT": 135,
+    "UNSAT": 124
+   },
+   "trace_verdict_line": "[gg-term] fn=half_budget_stall event=verdict verdict=UNKNOWN status=UNKNOWN q_total=259 q_proposer=258 sat=135 unsat=124 unknown=0 rank_candidates=96 invariants_kept=36 obligations=0 reason=\"no rank for the SCC at L2\" proposal_failure=\"no rank for the SCC at L2\" conflict=\"\"",
+   "stderr": "invariant candidates made: 169 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0",
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "ratio2_gap_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=ratio2_gap_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw/ratio2_gap_stall.trace",
+   "exit": 0,
+   "seconds": 1.405,
+   "load1": 0.365234375,
+   "verdict": "UNKNOWN",
+   "reason": "no rank for the SCC at L1",
+   "proposal": {
+    "failure": "no rank for the SCC at L1",
+    "invariants_kept": 18,
+    "queries": 342,
+    "rank_candidates": 76
+   },
+   "conflict": "",
+   "stops": [
+    "UNKNOWN",
+    "UNKNOWN",
+    "UNKNOWN"
+   ],
+   "trace_lines": 563,
+   "trace_answers": {
+    "SAT": 215,
+    "UNSAT": 128
+   },
+   "trace_verdict_line": "[gg-term] fn=ratio2_gap_stall event=verdict verdict=UNKNOWN status=UNKNOWN q_total=343 q_proposer=342 sat=215 unsat=128 unknown=0 rank_candidates=76 invariants_kept=18 obligations=0 reason=\"no rank for the SCC at L1\" proposal_failure=\"no rank for the SCC at L1\" conflict=\"\"",
+   "stderr": "invariant candidates made: 138 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0",
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "unit_half_budget_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=unit_half_budget_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw/unit_half_budget_stall.trace",
+   "exit": 0,
+   "seconds": 0.3,
+   "load1": 0.365234375,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 34,
+    "queries": 21,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 81,
+   "trace_answers": {
+    "SAT": 8,
+    "UNSAT": 34
+   },
+   "trace_verdict_line": "[gg-term] fn=unit_half_budget_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=42 q_proposer=21 sat=8 unsat=34 unknown=0 rank_candidates=1 invariants_kept=34 obligations=27 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 161 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0",
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "ratio1_gap_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=ratio1_gap_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw/ratio1_gap_stall.trace",
+   "exit": 0,
+   "seconds": 0.099,
+   "load1": 0.365234375,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 31,
+    "queries": 12,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 58,
+   "trace_answers": {
+    "SAT": 6,
+    "UNSAT": 21
+   },
+   "trace_verdict_line": "[gg-term] fn=ratio1_gap_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=27 q_proposer=12 sat=6 unsat=21 unknown=0 rank_candidates=1 invariants_kept=31 obligations=21 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 135 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0",
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  }
+ ]
+}

@@ -1,0 +1,7 @@
+scaled_budget_stall    a + 2*b == n (mod 256), b >= 0     init=True inductive=True kills_stall=True points_under_invariant_and_guard=8128
+scaled_budget_stall    a + b == n (mod 256), b >= 0  [unit] init=False inductive=False kills_stall=True points_under_invariant_and_guard=12160
+scaled3_budget_stall   a + 3*b == n (mod 256), b >= 0     init=True inductive=True kills_stall=True points_under_invariant_and_guard=10752
+half_budget_stall      a + 2*b >= n (integers), b >= 0    init=True inductive=True kills_stall=True points_under_invariant_and_guard=1381760
+half_budget_stall      a + b >= h (integers), b >= 0 [unit] init=True inductive=True kills_stall=False points_under_invariant_and_guard=778240
+ratio2_gap_stall       y == 2*x (mod 256)                 init=True inductive=True kills_stall=True points_under_invariant_and_guard=32640
+ratio2_gap_stall       x <= y, 0 <= x  [unit]             init=True inductive=False kills_stall=False points_under_invariant_and_guard=699008
