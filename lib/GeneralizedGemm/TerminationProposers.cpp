@@ -44,7 +44,8 @@ private:
   std::map<unsigned, std::set<unsigned>> liveStates();
   std::vector<int> loopOf();
   std::vector<Term> cutOrderings(unsigned cut);
-  size_t candidatesMade = 0, linearMade = 0, boundsMade = 0, triplesMade = 0; // prototype measurement (GG_TERM_CANDIDATE_COUNTS)
+  std::map<unsigned, size_t> arityMade; // of the higher ones, by the variables they name
+  size_t candidatesMade = 0, linearMade = 0, boundsMade = 0, higherMade = 0; // prototype measurement (GG_TERM_CANDIDATE_COUNTS)
   Term guarded(Term fact);
   bool refine(const CutPath &path, std::map<unsigned, std::vector<Term>> &active,
               bool &changed);
@@ -232,6 +233,16 @@ static Term extended(TermContext &terms, Term value, bool isSigned, unsigned wid
 // TerminationLimits::maxInvariantCandidates as before.
 static size_t candidateLimit(const TerminationLimits &limits) {
   return std::getenv("GG_TERM_UNCAPPED") ? size_t(1000000) : size_t(limits.maxInvariantCandidates);
+}
+
+// EXPERIMENT (branch exp/houdini-linear-general only): a number from the environment, for the
+// limits of the linear equalities (relation 6): GG_TERM_LINEAR_MAX_VARS, the variables of a cut
+// they and relation 7 are made over (8), and GG_TERM_LINEAR_MAX_ARITY, the most variables one
+// equality names (all of them; 2 leaves the pairs alone).
+static unsigned environmentNumber(const char *name, unsigned fallback) {
+  const char *text = std::getenv(name);
+  unsigned value = 0;
+  return text && !llvm::StringRef(text).getAsInteger(10, value) ? value : fallback;
 }
 
 std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
@@ -530,21 +541,37 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
     }
   }
 
-  //   6. (Prototype.) Linear relations of two loop-carried variables of this cut: x + y == v,
-  //      x - y == v and y - x == v, where v is a parameter, zero, or a closed value that x or y
-  //      takes (its start). A counter and a budget that move against each other keep their sum
-  //      (a + b == n), two that move together keep their difference (y - x == m), and nothing
-  //      above says either: the orderings and bounds are of one variable against another or
-  //      against a value, never of a combination. The equalities are of bit-vectors, so they
-  //      hold under wrap as they stand. Pairs only, of the variables that belong to the cut as
-  //      in cutOrderings (eight at most), made last and under a bound of their own (a quarter
-  //      of the limit), so every candidate above is made as it was.
+  //   6. (Prototype.) Linear equalities of the loop-carried variables of this cut:
+  //      c1 x1 + ... + cn xn == v with every c in {-1, 0, 1}, at least two of them not 0 and at
+  //      least one 1 (the negation of a sum is not made: v is not negated either). v is a
+  //      parameter, zero, or a closed value that a variable of the equality takes (its start).
+  //      A counter and a budget that move against each other keep their sum (a + b == n), two
+  //      that move together keep their difference (y - x == m), a counter and several budgets
+  //      keep the sum of them all, and nothing above says any of it: the orderings and bounds
+  //      are of one variable against another or against a value, never of a combination. The
+  //      equalities are of bit-vectors, so they hold under wrap as they stand. One generator
+  //      (linearEqualities) makes them by the number k of variables named and by the signs;
+  //      a pair, a triple and the sum of all the variables are the same rule at k = 2, 3, n.
+  //      The variables are those that belong to the cut as in cutOrderings (eight at most,
+  //      GG_TERM_LINEAR_MAX_VARS). They are made in three passes, each in the order of the
+  //      variables' ids, which decides what a bound cuts:
+  //        a. k = 2, every sign (x + y, x - y, y - x), before relation 7 and under a bound of
+  //           their own, a quarter of the limit: as they were made before the generator.
+  //        b. k >= 3, all signs +, from k = n down to 3: the conserved sums, few
+  //           (C(n,k) a k) and the larger the rarer, so the sum of all is made first.
+  //        c. k >= 3, the mixed signs, from k = 3 up (C(n,k) (2^k - 2) a k).
+  //      b and c are made after relation 7, under one more bound of a quarter of the limit,
+  //      only of variables that one block carries (as relation 7), and are held also against
+  //      the one closed value of a state that no loop carries, where it is no constant
+  //      (%t = n + k). GG_TERM_LINEAR_MAX_ARITY bounds k (2: pass a alone);
+  //      GG_TERM_LINEAR_SIGNS=plus leaves pass c out; GG_TERM_UNCAPPED lifts the bounds.
   {
     const size_t before = out.size(), bound = candidateLimit(in.limits) / 4;
     auto found = live.find(cut);
+    const unsigned maxVars = environmentNumber("GG_TERM_LINEAR_MAX_VARS", 8);
     std::vector<unsigned> pairVars;
     for (const StateVar &s : program.state) { // by state id
-      if (!s.loopCarried || s.sort.kind != Sort::BV || pairVars.size() >= 8)
+      if (!s.loopCarried || s.sort.kind != Sort::BV || pairVars.size() >= maxVars)
         continue;
       bool here = found != live.end() && found->second.count(s.id);
       bool nest = cut < loop.size() && s.location < loop.size() && loop[cut] >= 0 && loop[cut] == loop[s.location];
@@ -568,18 +595,75 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
           side(v);
       return rhs;
     };
-    for (size_t i = 0; i < pairVars.size(); ++i)
-      for (size_t j = i + 1; j < pairVars.size(); ++j) {
-        const StateVar &sx = program.state[pairVars[i]], &sy = program.state[pairVars[j]];
-        if (sx.sort != sy.sort)
-          continue;
-        Term x = stateTerm(sx.id), y = stateTerm(sy.id);
-        for (Term v : pairValues(sx, sy))
-          for (Term combination : {terms.binary(TermOp::Add, x, y), terms.binary(TermOp::Sub, x, y),
-                                   terms.binary(TermOp::Sub, y, x)})
-            if (out.size() - before + 2 <= bound)
-              addFact(terms.icmp(Predicate::Eq, combination, v));
+    // The values an equality is held against: those of its first two variables, and for three
+    // or more also the closed values of the others and of the states that no loop carries.
+    auto supportValues = [&](llvm::ArrayRef<unsigned> support) {
+      const StateVar &sx = program.state[support[0]];
+      std::vector<Term> rhs = pairValues(sx, program.state[support[1]]);
+      if (support.size() == 2)
+        return rhs;
+      auto side = [&](Term v) {
+        if (v->sort == sx.sort && !llvm::is_contained(rhs, v))
+          rhs.push_back(v);
+      };
+      for (size_t i = 2; i < support.size(); ++i)
+        for (Term v : values[support[i]])
+          side(v);
+      for (unsigned id = 0; id < program.state.size(); ++id) { // by state id
+        auto closedValue = constantOf.find(id);
+        if (closedValue != constantOf.end() && closedValue->second->op != TermOp::Const)
+          side(closedValue->second);
       }
+      return rhs;
+    };
+    // The equalities of k variables of pairVars: every choice of k of them in the order of
+    // their ids, every value, and the signs asked for. In `negative`, the bit of the last
+    // variable is the lowest, and the term starts at the first variable with sign +.
+    enum class Signs { AllPlus, Mixed, Every };
+    auto linearEqualities = [&](unsigned k, Signs signs, size_t start, size_t limit) {
+      const unsigned n = pairVars.size();
+      if (k < 2 || k > n || k > 62)
+        return;
+      auto full = [&] { return out.size() - start + 2 > limit; };
+      std::vector<unsigned> at(k);
+      for (unsigned i = 0; i < k; ++i)
+        at[i] = i;
+      while (!full()) {
+        llvm::SmallVector<unsigned> support;
+        for (unsigned i : at)
+          support.push_back(pairVars[i]);
+        const StateVar &first = program.state[support[0]];
+        bool made = llvm::all_of(support, [&](unsigned id) {
+          return program.state[id].sort == first.sort && (k == 2 || program.state[id].location == first.location);
+        });
+        if (made)
+          for (Term v : supportValues(support))
+            for (uint64_t negative = 0; negative + 1 < (uint64_t(1) << k) && !full(); ++negative) {
+              if (signs == Signs::AllPlus && negative)
+                break;
+              if (signs == Signs::Mixed && !negative)
+                continue;
+              auto minus = [&](unsigned i) { return (negative >> (k - 1 - i)) & 1; };
+              unsigned lead = 0;
+              while (minus(lead))
+                ++lead;
+              Term sum = stateTerm(support[lead]);
+              for (unsigned i = 0; i < k; ++i)
+                if (i != lead)
+                  sum = terms.binary(minus(i) ? TermOp::Sub : TermOp::Add, sum, stateTerm(support[i]));
+              addFact(terms.icmp(Predicate::Eq, sum, v));
+            }
+        int i = int(k) - 1; // the next choice
+        while (i >= 0 && at[i] == n - k + i)
+          --i;
+        if (i < 0)
+          return;
+        ++at[i];
+        for (unsigned j = i + 1; j < k; ++j)
+          at[j] = at[j - 1] + 1;
+      }
+    };
+    linearEqualities(2, Signs::Every, before, bound); // pass a
     linearMade += out.size() - before;
 
     //   7. (Prototype.) Bounds on the sum and on the difference of the same pairs, against the
@@ -646,41 +730,23 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
       }
     boundsMade += out.size() - beforeBounds;
 
-    // EXPERIMENT (branch exp/houdini-triples only): x + y + z == v for triples of the cut's variables that one
-    // block carries. GG_TERM_TRIPLES=basic: v as in relation 6. =derived: also the one closed
-    // value of a state that no loop carries (constantOf), where it is no constant.
-    // For the whole-corpus run the default is derived; GG_TERM_TRIPLES=off or =basic changes it.
-    const char *modeSet = std::getenv("GG_TERM_TRIPLES");
-    const llvm::StringRef mode = modeSet ? modeSet : "derived";
-    if (mode != "off") {
-      const size_t beforeTriples = out.size();
-      const bool derivedValues = mode == "derived";
-      for (size_t i = 0; i < pairVars.size(); ++i)
-        for (size_t j = i + 1; j < pairVars.size(); ++j)
-          for (size_t k = j + 1; k < pairVars.size(); ++k) {
-            const StateVar &sx = program.state[pairVars[i]], &sy = program.state[pairVars[j]],
-                           &sz = program.state[pairVars[k]];
-            if (sx.sort != sy.sort || sx.sort != sz.sort || sx.location != sy.location ||
-                sx.location != sz.location)
-              continue;
-            std::vector<Term> rhs = pairValues(sx, sy);
-            for (Term v : values[sz.id])
-              if (v->sort == sx.sort && !llvm::is_contained(rhs, v))
-                rhs.push_back(v);
-            if (derivedValues)
-              for (unsigned id = 0; id < program.state.size(); ++id) { // by state id
-                auto found = constantOf.find(id);
-                if (found != constantOf.end() && found->second->op != TermOp::Const &&
-                    found->second->sort == sx.sort && !llvm::is_contained(rhs, found->second))
-                  rhs.push_back(found->second);
-              }
-            Term sum = terms.binary(TermOp::Add, terms.binary(TermOp::Add, stateTerm(sx.id), stateTerm(sy.id)),
-                                    stateTerm(sz.id));
-            for (Term v : rhs)
-              if (out.size() - beforeTriples + 2 <= bound)
-                addFact(terms.icmp(Predicate::Eq, sum, v));
-          }
-      triplesMade += out.size() - beforeTriples;
+    // Relation 6, passes b and c.
+    {
+      const size_t beforeHigher = out.size();
+      const unsigned most = std::min<unsigned>(pairVars.size(), environmentNumber("GG_TERM_LINEAR_MAX_ARITY", ~0u));
+      const char *signSet = std::getenv("GG_TERM_LINEAR_SIGNS");
+      auto pass = [&](unsigned k, Signs signs) {
+        const size_t beforePass = out.size();
+        linearEqualities(k, signs, beforeHigher, bound);
+        if (out.size() != beforePass)
+          arityMade[k] += out.size() - beforePass;
+      };
+      for (unsigned k = most; k >= 3; --k)
+        pass(k, Signs::AllPlus);
+      if (!signSet || llvm::StringRef(signSet) != "plus")
+        for (unsigned k = 3; k <= most; ++k)
+          pass(k, Signs::Mixed);
+      higherMade += out.size() - beforeHigher;
     }
   }
   candidatesMade += out.size();
@@ -737,10 +803,14 @@ std::map<unsigned, Term> Proposer::invariants() {
   loop = loopOf();
   for (unsigned cut : in.cuts)
     active[cut] = invariantCandidates(cut);
-  if (std::getenv("GG_TERM_CANDIDATE_COUNTS")) // prototype measurement only
+  if (std::getenv("GG_TERM_CANDIDATE_COUNTS")) { // prototype measurement only
     llvm::errs() << "invariant candidates made: " << candidatesMade << " over " << in.cuts.size()
                  << " cuts, of them linear pairs (relation 6): " << linearMade
-                 << ", pair bounds (relation 7): " << boundsMade << ", triples (experiment): " << triplesMade << "\n";
+                 << ", pair bounds (relation 7): " << boundsMade << ", higher arity (relation 6, k >= 3): " << higherMade;
+    for (const auto &[k, made] : arityMade)
+      llvm::errs() << (k == arityMade.begin()->first ? " [" : ", ") << "k=" << k << ": " << made;
+    llvm::errs() << (arityMade.empty() ? "" : "]") << "\n";
+  }
   try {
     bool changed = true;
     while (changed) {

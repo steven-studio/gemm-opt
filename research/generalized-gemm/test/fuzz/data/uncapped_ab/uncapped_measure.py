@@ -67,7 +67,7 @@ for group in a.only.split(","):
                     p.kill(); p.wait(); timed_out = True
                 row["seconds"] = round(time.time() - t, 2)
             err = open(f"{tmp}/err").read()
-            m = re.search(r"made: (\d+) over (\d+) cuts.*relation 6\): (\d+).*relation 7\): (\d+), triples \(experiment\): (\d+)", err)
+            m = re.search(r"made: (\d+) over (\d+) cuts.*relation 6\): (\d+).*relation 7\): (\d+), (?:triples \(experiment\)|higher arity \(relation 6, k >= 3\)): (\d+)", err)
             if m:
                 row.update(zip(("candidates", "cuts", "r6", "r7", "triples"), map(int, m.groups())))
             if timed_out:

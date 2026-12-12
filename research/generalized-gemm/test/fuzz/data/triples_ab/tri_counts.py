@@ -33,7 +33,7 @@ tot = dict(functions=0, with_counts=0, candidates=0, r6=0, r7=0, triples=0, with
 for path, flags in CORPUS:
     for name in re.findall(r"^func\.func @(\w+)\(.*\{\s*$", open(path).read(), re.M):
         p = subprocess.run([driver, path, f"--function={name}"] + flags, capture_output=True, text=True, env=env)
-        m = re.search(r"made: (\d+) over (\d+) cuts.*relation 6\): (\d+).*relation 7\): (\d+), triples \(experiment\): (\d+)", p.stderr)
+        m = re.search(r"made: (\d+) over (\d+) cuts.*relation 6\): (\d+).*relation 7\): (\d+), (?:triples \(experiment\)|higher arity \(relation 6, k >= 3\)): (\d+)", p.stderr)
         tot["functions"] += 1
         if not m: continue
         c, cuts, r6, r7, tr = map(int, m.groups())
