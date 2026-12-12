@@ -53,6 +53,10 @@ private:
   Term guarded(Term fact);
   bool refine(const CutPath &path, std::map<unsigned, CandidateList> &active,
               bool &changed);
+  // EXPERIMENT (branch exp/houdini-cegis, GG_TERM_INV_CEGIS): see synthesizeInvariants.
+  void synthesizeInvariants(std::map<unsigned, CandidateList> &active);
+  bool invariantCegis(const CutPath &stall, llvm::ArrayRef<Term> atoms, bool equality,
+                      std::map<unsigned, CandidateList> &active);
 
   // Ranks.
   bool solve(llvm::ArrayRef<unsigned> current, std::vector<RankLevel> &out);
@@ -827,11 +831,227 @@ std::map<unsigned, Term> Proposer::invariants() {
     stats.failure = "invariant search ran out of queries";
     return result;
   }
+  if (std::getenv("GG_TERM_INV_CEGIS")) { // EXPERIMENT; unset, nothing below is asked
+    try {
+      synthesizeInvariants(active);
+    } catch (const BudgetExhausted &) {
+      // What Houdini kept, and what was added before the queries ran out, stands.
+    }
+  }
   for (unsigned cut : in.cuts) {
     stats.invariantsKept += active[cut].size();
     result[cut] = conjunction(active[cut]);
   }
   return result;
+}
+
+// EXPERIMENT (branch exp/houdini-cegis only; GG_TERM_INV_CEGIS set): linear invariants whose
+// coefficients are not chosen from a list but asked of the solver, after Houdini.
+//
+// Where it looks: a path from a cut back to itself that changes no loop-carried variable and
+// writes no memory (a stall). While the invariants kept leave such a path enabled, no rank
+// exists. Its atoms are the loop-carried variables of the cut's block, the states that the
+// path from the entry gives a closed value that is no constant, and the parameters; all of
+// one bit-vector sort, six at most.
+//
+// What it does, per stall, first for an equality and then for a bound:
+//   1. Asks the solver whether the stall is enabled under the invariants of the cut. Unsat:
+//      done. Sat: the atoms' values in the model are a state the invariant must exclude.
+//   2. Asks the solver (integers) for coefficients in [-4, 4] and a constant in [-4, 4] such
+//      that the template  k + sum k_i * atom_i == 0 (mod 2^w)  or, of the sign-extended atoms,
+//      k + sum k_i * atom_i >= 0  is false of every excluded state, true of every state seen
+//      to be reached, and carried by every step seen. These are samples: they prove nothing.
+//   3. Asks the solver whether that candidate is an invariant, with the obligation Houdini
+//      uses (invariantViolation) on every path into the cut, the candidate assumed at the
+//      source of the paths that start at the cut. Unsat on all: it joins the invariants of
+//      the cut, and 1 is asked again. Sat: the model is a new sample (a state reached, when
+//      the path starts elsewhere; a step, when it starts at the cut), and 2 is asked again.
+// Rounds of 2 and 3 are bounded per stall and template by a limit of their own, 100, or
+// GG_TERM_INV_CEGIS_ROUNDS: not by maxCegisRounds (24), which stays the limit of the ranks'
+// cegis alone. (At 24 the bound of half_budget_stall was not reached; it took 27 rounds.)
+// Whatever joins the invariants is checked again with everything else by the certificate's
+// checker.
+static unsigned invariantCegisRounds() {
+  return environmentNumber("GG_TERM_INV_CEGIS_ROUNDS", 100);
+}
+
+void Proposer::synthesizeInvariants(std::map<unsigned, CandidateList> &active) {
+  for (const CutPath &stall : in.set.paths) {
+    if (stall.fromEntry || stall.from != stall.to)
+      continue;
+    bool still = true;
+    for (const StateVar &s : program.state)
+      if (s.loopCarried && stall.state[s.id] && stall.state[s.id] != terms.state(s.id, s.sort))
+        still = false;
+    for (Term written : stall.memory)
+      still = still && !written;
+    if (!still)
+      continue;
+    const unsigned cut = stall.from;
+    std::vector<Term> atoms;
+    auto add = [&](Term t) {
+      if (t->sort.kind == Sort::BV && (atoms.empty() || atoms[0]->sort == t->sort) &&
+          !llvm::is_contained(atoms, t) && atoms.size() < 6)
+        atoms.push_back(t);
+    };
+    for (const StateVar &s : program.state)
+      if (s.loopCarried && s.location == cut)
+        add(terms.state(s.id, s.sort));
+    if (atoms.empty())
+      continue;
+    for (const CutPath &path : in.set.paths)
+      if (path.fromEntry && path.to == cut)
+        for (const StateVar &s : program.state) {
+          Term value = path.state[s.id];
+          if (!s.loopCarried && value && value->op != TermOp::Const &&
+              stateSupport(value).empty() && !readsMemory(value) &&
+              !containsOp(value, TermOp::Shadow))
+            add(terms.state(s.id, s.sort));
+        }
+    for (const Parameter &p : program.parameters)
+      add(terms.param(p.id, p.sort));
+    if (!invariantCegis(stall, atoms, /*equality=*/true, active))
+      invariantCegis(stall, atoms, /*equality=*/false, active);
+  }
+}
+
+/// True when the stall is no longer enabled under the invariants of its cut.
+bool Proposer::invariantCegis(const CutPath &stall, llvm::ArrayRef<Term> atoms, bool equality,
+                              std::map<unsigned, CandidateList> &active) {
+  const unsigned cut = stall.from, count = atoms.size(), width = atoms[0]->sort.width;
+  const unsigned wide = width + 5; // 6 atoms * 4 * 2^(w-1) + 4 < 2^(w+4)
+  const int bound = 4;
+  const unsigned rounds = invariantCegisRounds();
+  using Point = std::vector<int64_t>;
+  std::vector<Point> reached, excluded;
+  std::vector<std::pair<Point, Point>> steps;
+  auto note = [&](const std::string &text) {
+    llvm::errs() << "[inv-cegis] cut L" << cut << " path " << stall.id << " "
+                 << (equality ? "equality" : "bound") << ": " << text << "\n";
+  };
+  auto name = [&](Term atom) {
+    return (atom->op == TermOp::Param ? "p" : "s") + std::to_string(atom->index);
+  };
+  auto read = [&](const SmtResponse &response, const std::string &prefix) {
+    Point point;
+    for (unsigned k = 0; k < count; ++k) {
+      auto value = response.model.find(prefix + std::to_string(k));
+      point.push_back(value == response.model.end()
+                          ? 0
+                          : APInt(width, value->second, 10).getSExtValue());
+    }
+    return point;
+  };
+  auto integer = [](int64_t v) {
+    return v < 0 ? "(- " + std::to_string(-v) + ")" : std::to_string(v);
+  };
+  auto holds = [&](const Point &point) {
+    std::string sum = "k";
+    for (unsigned k = 0; k < count; ++k)
+      sum = "(+ " + sum + " (* k" + std::to_string(k) + " " + integer(point[k]) + "))";
+    return equality ? "(= (mod " + sum + " " + std::to_string(uint64_t(1) << width) + ") 0)"
+                    : "(>= " + sum + " 0)";
+  };
+
+  for (unsigned round = 0; round < rounds;) {
+    // 1. Is the stall enabled?
+    Aux before;
+    for (unsigned k = 0; k < count; ++k)
+      before.push_back({"u" + std::to_string(k), atoms[k]});
+    Term enabled = terms.logicalAnd(terms.logicalAnd(in.scope, conjunction(active[cut])),
+                                    stall.condition);
+    SmtResponse open = ask(enabled, before, /*wantModel=*/true);
+    if (open.answer == SmtAnswer::Unsat) {
+      note("the stall is not enabled, after " + std::to_string(round) + " rounds");
+      return true;
+    }
+    if (open.answer != SmtAnswer::Sat)
+      return false;
+    excluded.push_back(read(open, "u"));
+
+    for (bool accepted = false; !accepted;) {
+      if (round++ >= rounds) {
+        note("gave up after " + std::to_string(round - 1) + " rounds");
+        return false;
+      }
+      // 2. Coefficients that fit the samples.
+      std::string script = std::string("; invariant synthesis, ") +
+                           (equality ? "equality" : "bound") + "\n";
+      for (unsigned k = 0; k <= count; ++k) {
+        std::string k_ = k == count ? "k" : "k" + std::to_string(k);
+        script += "(declare-const " + k_ + " Int)\n(assert (and (<= " + integer(-bound) +
+                  " " + k_ + ") (<= " + k_ + " " + integer(bound) + ")))\n";
+      }
+      for (const Point &point : reached)
+        script += "(assert " + holds(point) + ")\n";
+      for (const Point &point : excluded)
+        script += "(assert (not " + holds(point) + "))\n";
+      for (const auto &[from, to] : steps)
+        script += "(assert (=> " + holds(from) + " " + holds(to) + "))\n";
+      script += "(check-sat)\n";
+      if (stats.queries >= in.limits.maxProposerQueries)
+        throw BudgetExhausted{};
+      ++stats.queries;
+      SmtResponse solved = in.backend.check(script, in.limits.solver, /*wantModel=*/true);
+      if (solved.answer != SmtAnswer::Sat) {
+        note("no coefficients fit the samples, after " + std::to_string(round) + " rounds");
+        return false;
+      }
+      auto coefficient = [&](const std::string &k_) {
+        auto value = solved.model.find(k_);
+        return value == solved.model.end() ? int64_t(0)
+                                           : APInt(16, value->second, 10).getSExtValue();
+      };
+      const unsigned at = equality ? width : wide;
+      Term sum = terms.bv(APInt(at, coefficient("k"), /*isSigned=*/true));
+      std::string text = std::to_string(coefficient("k"));
+      for (unsigned k = 0; k < count; ++k) {
+        int64_t c = coefficient("k" + std::to_string(k));
+        if (c == 0)
+          continue;
+        sum = terms.binary(TermOp::Add, sum,
+                           terms.binary(TermOp::Mul, terms.bv(APInt(at, c, /*isSigned=*/true)),
+                                        equality ? atoms[k] : terms.sext(atoms[k], at)));
+        text += " + " + std::to_string(c) + "*" + name(atoms[k]);
+      }
+      Term zero = terms.bv(APInt(at, 0));
+      Term candidate = terms.icmp(equality ? Predicate::Eq : Predicate::Sge, sum, zero);
+      text += equality ? " == 0 (mod 2^" + std::to_string(width) + ")"
+                       : " >= 0 (sign-extended to " + std::to_string(at) + " bits)";
+
+      // 3. Is it an invariant? The solver says, path by path.
+      accepted = true;
+      for (const CutPath &path : in.set.paths) {
+        if (path.to != cut)
+          continue;
+        Term source = path.fromEntry ? terms.boolean(true) : conjunction(active[path.from]);
+        if (!path.fromEntry && path.from == cut)
+          source = terms.logicalAnd(source, candidate);
+        Aux aux = before;
+        for (unsigned k = 0; k < count; ++k)
+          aux.push_back({"v" + std::to_string(k), postTerm(program, path, atoms[k])});
+        SmtResponse checked = ask(
+            invariantViolation(program, in.scope, path, source, candidate), aux,
+            /*wantModel=*/true);
+        if (checked.answer == SmtAnswer::Unsat)
+          continue;
+        if (checked.answer != SmtAnswer::Sat)
+          return false;
+        if (path.fromEntry || path.from != cut)
+          reached.push_back(read(checked, "v"));
+        else
+          steps.push_back({read(checked, "u"), read(checked, "v")});
+        accepted = false;
+        break;
+      }
+      if (accepted) {
+        active[cut].push_back(candidate);
+        note("kept after " + std::to_string(round) + " rounds: " + text);
+      }
+    }
+  }
+  note("gave up after " + std::to_string(rounds) + " rounds");
+  return false;
 }
 
 std::vector<Term>

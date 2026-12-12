@@ -12,6 +12,11 @@ The summary (<out>.json) is read from those files and from the oracle; nothing i
 written by hand.
 
   python3 run_nonunit.py --driver <generalized-gemm-termination-report> --out results
+
+With --env and --flag the same is run under a switch, and --raw names the directory:
+
+  python3 run_nonunit.py --driver <...> --env GG_TERM_INV_CEGIS=1 --raw raw_inv_cegis \
+      --out results_inv_cegis
 """
 import argparse, collections, hashlib, json, os, re, subprocess, sys, time
 
@@ -26,23 +31,27 @@ ap.add_argument("--driver-source", default="", help="what the driver was built f
 ap.add_argument("--input", default=os.path.join(HERE, "nonunit_probes.mlir"))
 ap.add_argument("--out", required=True)
 ap.add_argument("--timeout", type=int, default=300)
+ap.add_argument("--env", action="append", default=[], help="KEY=VALUE for the driver; may repeat")
+ap.add_argument("--flag", action="append", default=[], help="one more driver flag; may repeat")
+ap.add_argument("--raw", default="raw", help="the directory of the raw outputs, beside this file")
 a = ap.parse_args()
 
-raw = os.path.join(HERE, "raw")
+raw = os.path.join(HERE, a.raw) if not os.path.isabs(a.raw) else a.raw
+extra = dict(e.split("=", 1) for e in a.env)
 os.makedirs(raw, exist_ok=True)
 text = open(a.input).read()
 rows = []
 for function in te.parse_module(text):
     name = function.name
     paths = {k: os.path.join(raw, f"{name}.{k}") for k in ("json", "stderr", "trace")}
-    command = [a.driver, a.input, f"--function={name}", f"--log={paths['trace']}"]
-    env = dict(os.environ, GG_TERM_CANDIDATE_COUNTS="1")
+    command = [a.driver, a.input, f"--function={name}", f"--log={paths['trace']}"] + a.flag
+    env = dict(os.environ, GG_TERM_CANDIDATE_COUNTS="1", **extra)
     started = time.time()
     done = subprocess.run(command, capture_output=True, text=True, timeout=a.timeout, env=env)
     seconds = time.time() - started
     open(paths["json"], "w").write(done.stdout)
     open(paths["stderr"], "w").write(done.stderr)
-    row = {"function": name, "command": " ".join(["GG_TERM_CANDIDATE_COUNTS=1"] + command),
+    row = {"function": name, "command": " ".join(["GG_TERM_CANDIDATE_COUNTS=1"] + a.env + command),
            "exit": done.returncode, "seconds": round(seconds, 3), "load1": os.getloadavg()[0]}
     if done.returncode == 0:
         result = json.loads(done.stdout)[0]
@@ -59,6 +68,8 @@ for function in te.parse_module(text):
     row["trace_answers"] = dict(answers)
     row["trace_verdict_line"] = next((l for l in trace if "event=verdict" in l), "")
     row["stderr"] = done.stderr.strip()
+    row["synthesized"] = [l for l in done.stderr.splitlines() if l.startswith("[inv-cegis]")]
+    row["q_synthesis"] = sum(1 for l in trace if 'stage="invariant synthesis' in l)
 
     # The oracle, with nothing of the driver in it.
     _, _, numbering = te.layout(function)
@@ -83,7 +94,8 @@ json.dump({"experiment": "non-unit coefficient probes, one run each",
            "driver_source_stated": a.driver_source,
            "input": os.path.abspath(a.input),
            "input_sha256": hashlib.sha256(text.encode()).hexdigest(),
-           "solver_limits": "driver defaults",
+           "solver_limits": "driver defaults" + ("; " + " ".join(a.flag) if a.flag else ""),
+           "environment": ["GG_TERM_CANDIDATE_COUNTS=1"] + a.env,
            "checkout_head": head, "checkout_status": status,
            "measured": time.strftime("%Y-%m-%d %H:%M:%S"), "rows": rows},
           open(a.out + ".json", "w"), indent=1)
