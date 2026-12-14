@@ -60,8 +60,8 @@ MUTANTS = [
     ("the second search's outcome taken whatever it is", A, "  if (symbolic(again))\n    out = std::move(again);\n",
      "  if (true)\n    out = std::move(again);\n"),
     ("a candidate taken as symbolic at any tier", A,
-     "      return candidate.symbolic.tier() == EvidenceTier::SymbolicExact;\n",
-     "      return candidate.symbolic.tier() != EvidenceTier::SymbolicExact;\n"),
+     "      return candidate.symbolic.tier() == EvidenceTier::SymbolicExact && !candidate.beyondLimit &&\n",
+     "      return candidate.symbolic.tier() != EvidenceTier::SymbolicExact && !candidate.beyondLimit &&\n"),
     ("a counter's start through a constant state not proposed", T, "  if (!constantOf.empty())\n", "  if (false)\n"),
     # scf.while: a view's index over the after region's argument, a state that is no level.
     ("a state that is no level never read as a level", D,
