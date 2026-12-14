@@ -14,17 +14,24 @@
 // RUN: %domreport %s --function=gemm_x --lower-structured --index-bit-width=8 --scope=0:1:3,1:1:4,2:0:5 --max-level=0 --candidates-per-group=1 '--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate' | FileCheck %s --check-prefix=DOMOFF
 // RUN: %domreport %s --function=gemm_x --lower-structured --index-bit-width=8 --scope=0:1:3,1:1:4,2:0:5 --max-level=0 --candidates-per-group=1 '--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate' --index-invariants | FileCheck %s --check-prefix=DOM
 
-// Without the option the output has no such record, and the coordinate checker stops at
-// V1f: equal (P, I, K) with another A address has a model, since nothing relates x to k.
-// OFF: "reason": "V1f dependence: sat",
-// OFF-NEXT: "status": "UNKNOWN",
-// OFF-NEXT: "tier": "PROPOSED"
+// Without the option the output has no such record. The termination certificate itself
+// relates x to k: its proposer makes the equalities of two loop-carried variables
+// (TerminationProposers.cpp, relation 6, pass a; since 7a88ded), and Houdini keeps
+// s6 - s5 == p2 at L5, which is x == x0 + k. The coordinate checker takes the certificate's
+// invariants as premises (Symbolic::premises), so V1f (equal (P, I, K) with another A
+// address) is unsat and the family reaches the symbolic tier with the certificate alone.
+// OFF: "symbolic": {
+// OFF: "reason": "V0 to V4 and S1 to S3 discharged",
+// OFF-NEXT: "status": "VERIFIED",
+// OFF-NEXT: "tier": "SYMBOLIC_EXACT"
 // OFF-NOT: index_invariants
 
 // The search finds x == x0 + k and proves it by one query per path between cuts. The
 // coordinate checker, handed the certificate with that invariant, discharges V1f and
-// V1g and reaches the symbolic tier; the same family with the certificate as it was
-// stays where it stood. Each subscript is proved equal to a term over the coordinates.
+// V1g and reaches the symbolic tier. The same family with the certificate as it was
+// reaches it too: that certificate already holds s6 - s5 == p2 at L5 (relation 6, pass a,
+// as for OFF above), so the search adds the atom in its own form and V1f is unsat either
+// way. Each subscript is proved equal to a term over the coordinates.
 // AUTO: "index_invariants": {
 // AUTO-NEXT: "atoms_beyond_the_termination_certificate": 1,
 // AUTO-NEXT: "automatic": true,
@@ -37,12 +44,12 @@
 // AUTO-NEXT: "status": "VERIFIED",
 // AUTO-NEXT: "tier": "SYMBOLIC_EXACT"
 // AUTO: "index_checker_without_the_invariants": {
-// AUTO-NEXT: "V1f": "sat",
-// AUTO-NEXT: "V1g": "not asked",
+// AUTO-NEXT: "V1f": "unsat",
+// AUTO-NEXT: "V1g": "unsat",
 // AUTO-NEXT: "V1h": "unsat",
-// AUTO-NEXT: "reason": "V1f dependence: sat",
-// AUTO-NEXT: "status": "UNKNOWN",
-// AUTO-NEXT: "tier": "PROPOSED"
+// AUTO-NEXT: "reason": "V0 to V4 and S1 to S3 discharged",
+// AUTO-NEXT: "status": "VERIFIED",
+// AUTO-NEXT: "tier": "SYMBOLIC_EXACT"
 // AUTO: "operand": "A",
 // AUTO: "operand": "A",
 // AUTO-NEXT: "origin": "the subscript rewritten by the equalities proved at L5",
@@ -92,8 +99,13 @@
 // GIVEN: "status": "INDUCTIVE"
 
 // A wrong invariant is refused where the k loop is entered. Nothing is handed on: the
-// coordinate checker stays at V1f, and no relation is judged under it.
-// BAD: "reason": "V1f dependence: sat",
+// coordinate checker gets the termination certificate as it was, which already holds
+// s6 - s5 == p2 at L5 (as for OFF above), so it reaches the symbolic tier without the
+// refused invariant; no relation is judged under it.
+// BAD: "symbolic": {
+// BAD: "reason": "V0 to V4 and S1 to S3 discharged",
+// BAD-NEXT: "status": "VERIFIED",
+// BAD-NEXT: "tier": "SYMBOLIC_EXACT"
 // BAD: "index_invariants": {
 // BAD: "automatic": false,
 // BAD-NEXT: "candidates": [],
