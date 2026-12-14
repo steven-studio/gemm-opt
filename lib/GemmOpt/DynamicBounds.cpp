@@ -227,32 +227,49 @@ void mlir::gemm_opt::analyzeDynamicBounds(NestRecord &r, const std::vector<RootE
       out.obligations[o].overScope = true;
       continue;
     }
-    // The greatest value of the subscript, plus one: with every coefficient and the constant
-    // not negative, it is taken at the last value of each level it reads,
-    //   constant + sum of coefficient * (upper - 1) + 1.
+    // The greatest value of the subscript, plus one, and its least value. A level takes every
+    // value from 0 to its upper bound less one, so a positive coefficient takes the subscript
+    // to its greatest value at the level's last value and a negative one to its least:
+    //   greatest + 1 = constant + 1 + the sum, over the positive coefficients, of coefficient * (upper - 1)
+    //   least        = constant     + the sum, over the negative coefficients, of coefficient * (upper - 1).
+    // The guard, extent >= greatest + 1, says nothing of the least value, which must be at
+    // least 0 by the nest's own constants: a level with a negative coefficient must run to a
+    // constant. Computed in 64 bits; the solver is asked again under the guard below.
     const NestViewDimension &dimension = r.views[one.view].dimensions[one.dimension];
-    bool monotone = dimension.constant >= 0;
-    int64_t constant = dimension.constant + 1;
+    int64_t constant = 0, least = dimension.constant;
+    bool overflow = __builtin_add_overflow(dimension.constant, int64_t(1), &constant);
+    bool unboundedBelow = false;
     std::map<Symbol, int64_t> coefficients;
     for (const auto &[level, coefficient] : dimension.levels) {
-      monotone = monotone && coefficient >= 0;
+      if (coefficient == 0)
+        continue;
       // coefficient * (upper - 1): the upper bound a constant, or a parameter.
       int64_t last = 0;
-      if (upperOf[level].constant) {
+      if (coefficient < 0) {
+        if (!upperOf[level].constant)
+          unboundedBelow = true;
+        else if (__builtin_mul_overflow(coefficient, upperOf[level].value - 1, &last) ||
+                 __builtin_add_overflow(least, last, &least))
+          overflow = true;
+      } else if (upperOf[level].constant) {
         if (__builtin_mul_overflow(coefficient, upperOf[level].value - 1, &last) ||
             __builtin_add_overflow(constant, last, &constant))
-          monotone = false;
+          overflow = true;
       } else if (__builtin_sub_overflow(constant, coefficient, &constant) ||
                  __builtin_add_overflow(coefficients[upperOf[level].symbol], coefficient,
                                         &coefficients[upperOf[level].symbol])) {
-        monotone = false;
+        overflow = true;
       }
     }
-    if (!monotone) {
+    if (overflow || unboundedBelow || least < 0) {
       out.status = "UNKNOWN";
       out.reason = "dimension " + std::to_string(one.dimension) + " of the view of " + "CAB"[one.view] +
-                   std::string(" is not inside its root without a guard, and its subscript has a negative "
-                               "coefficient or constant: no guard is proposed for it");
+                   std::string(" is not inside its root without a guard, and ") +
+                   (overflow ? "the bounds of its subscript overflow 64 bits"
+                             : unboundedBelow ? "its subscript has a negative coefficient on a level that runs to a "
+                                                "parameter, so its least value has no bound"
+                                              : "the least value of its subscript is " + std::to_string(least)) +
+                   ": no guard is proposed for it";
       // The guards chosen for the subscripts before this one are no guard of the nest: the
       // claim is not made, and a reader of the record is given none to rest on.
       out.guards.clear();

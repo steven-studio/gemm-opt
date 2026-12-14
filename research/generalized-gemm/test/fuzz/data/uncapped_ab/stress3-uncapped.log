@@ -1,0 +1,9 @@
+stress     multi_var_4                UNKNOWN                        q=  575 kept=  55 cand=   691 r6=  108 r7=  168 tri=   32    5.93s no rank for the SCC at L1
+stress     multi_var_4                UNKNOWN                        q=  575 kept=  55 cand=   691 r6=  108 r7=  168 tri=   32    5.98s no rank for the SCC at L1
+stress     multi_var_4                UNKNOWN                        q=  575 kept=  55 cand=   691 r6=  108 r7=  168 tri=   32    6.08s no rank for the SCC at L1
+stress     multi_var_6                UNKNOWN                        q=  930 kept= 113 cand=  1565 r6=  270 r7=  470 tri=  160   14.94s no rank for the SCC at L1
+stress     multi_var_6                UNKNOWN                        q=  930 kept= 113 cand=  1565 r6=  270 r7=  470 tri=  160   14.94s no rank for the SCC at L1
+stress     multi_var_6                UNKNOWN                        q=  930 kept= 113 cand=  1565 r6=  270 r7=  470 tri=  160   15.00s no rank for the SCC at L1
+stress     multi_var_8                UNKNOWN                        q=  891 kept= 195 cand=  2887 r6=  504 r7=  924 tri=  448   58.63s no rank for the SCC at L1
+stress     multi_var_8                UNKNOWN                        q=  891 kept= 195 cand=  2887 r6=  504 r7=  924 tri=  448   58.93s no rank for the SCC at L1
+stress     multi_var_8                UNKNOWN                        q=  891 kept= 195 cand=  2887 r6=  504 r7=  924 tri=  448   58.62s no rank for the SCC at L1

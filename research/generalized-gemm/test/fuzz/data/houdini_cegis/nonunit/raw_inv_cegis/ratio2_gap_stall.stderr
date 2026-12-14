@@ -1,0 +1,3 @@
+invariant candidates made: 138 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0
+[inv-cegis] cut L1 path 2 equality: kept after 13 rounds: 0 + 4*s2 + -2*s3 == 0 (mod 2^8)
+[inv-cegis] cut L1 path 2 equality: the stall is not enabled, after 13 rounds

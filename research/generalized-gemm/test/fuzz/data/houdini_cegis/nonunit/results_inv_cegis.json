@@ -1,0 +1,487 @@
+{
+ "experiment": "non-unit coefficient probes, one run each",
+ "driver": "/tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report",
+ "driver_sha256": "1041c09216684708acb9ceda217dbb52736c9f24bc3e31a5224028487b214c65",
+ "driver_source_stated": "working tree of exp/houdini-cegis at 11a116f plus the uncommitted invariant CEGIS prototype (TerminationProposers.cpp)",
+ "input": "/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir",
+ "input_sha256": "90500678fbe262453cff2e32f15ffbaad1f2a113d5014e977fe0e66ad52a286b",
+ "solver_limits": "driver defaults",
+ "environment": [
+  "GG_TERM_CANDIDATE_COUNTS=1",
+  "GG_TERM_INV_CEGIS=1"
+ ],
+ "checkout_head": "11a116fc6de8c1548422c23536be6b164b5f32ad",
+ "checkout_status": " M lib/GeneralizedGemm/TerminationProposers.cpp\n M research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/run_nonunit.py\n?? research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw_inv_cegis/\n?? research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/results_inv_cegis.log\n",
+ "measured": "2026-12-12 19:42:24",
+ "rows": [
+  {
+   "function": "ratio2_eq_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=ratio2_eq_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw_inv_cegis/ratio2_eq_stall.trace",
+   "exit": 0,
+   "seconds": 0.137,
+   "load1": 0.40087890625,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 22,
+    "queries": 17,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 64,
+   "trace_answers": {
+    "SAT": 7,
+    "UNSAT": 25
+   },
+   "trace_verdict_line": "[gg-term] fn=ratio2_eq_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=32 q_proposer=17 sat=7 unsat=25 unknown=0 rank_candidates=1 invariants_kept=22 obligations=21 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 138 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0\n[inv-cegis] cut L1 path 2 equality: the stall is not enabled, after 0 rounds",
+   "synthesized": [
+    "[inv-cegis] cut L1 path 2 equality: the stall is not enabled, after 0 rounds"
+   ],
+   "q_synthesis": 0,
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "ratio3_eq_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=ratio3_eq_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw_inv_cegis/ratio3_eq_stall.trace",
+   "exit": 0,
+   "seconds": 0.135,
+   "load1": 0.40087890625,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 18,
+    "queries": 21,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 69,
+   "trace_answers": {
+    "SAT": 8,
+    "UNSAT": 28
+   },
+   "trace_verdict_line": "[gg-term] fn=ratio3_eq_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=36 q_proposer=21 sat=8 unsat=28 unknown=0 rank_candidates=1 invariants_kept=18 obligations=21 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 138 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0\n[inv-cegis] cut L1 path 2 equality: the stall is not enabled, after 0 rounds",
+   "synthesized": [
+    "[inv-cegis] cut L1 path 2 equality: the stall is not enabled, after 0 rounds"
+   ],
+   "q_synthesis": 0,
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "ratio2_le_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=ratio2_le_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw_inv_cegis/ratio2_le_stall.trace",
+   "exit": 0,
+   "seconds": 0.202,
+   "load1": 0.40087890625,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 35,
+    "queries": 25,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 90,
+   "trace_answers": {
+    "SAT": 11,
+    "UNSAT": 36
+   },
+   "trace_verdict_line": "[gg-term] fn=ratio2_le_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=47 q_proposer=25 sat=11 unsat=36 unknown=0 rank_candidates=1 invariants_kept=35 obligations=28 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 171 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0\n[inv-cegis] cut L1 path 3 equality: the stall is not enabled, after 0 rounds",
+   "synthesized": [
+    "[inv-cegis] cut L1 path 3 equality: the stall is not enabled, after 0 rounds"
+   ],
+   "q_synthesis": 0,
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "scaled_budget_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=scaled_budget_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw_inv_cegis/scaled_budget_stall.trace",
+   "exit": 0,
+   "seconds": 0.201,
+   "load1": 0.40087890625,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 34,
+    "queries": 27,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 85,
+   "trace_answers": {
+    "SAT": 16,
+    "UNSAT": 27
+   },
+   "trace_verdict_line": "[gg-term] fn=scaled_budget_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=43 q_proposer=27 sat=16 unsat=27 unknown=0 rank_candidates=1 invariants_kept=34 obligations=22 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 146 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0\n[inv-cegis] cut L2 path 3 equality: kept after 5 rounds: 0 + 2*s4 + 4*s5 + -4*p0 == 0 (mod 2^8)\n[inv-cegis] cut L2 path 3 equality: the stall is not enabled, after 5 rounds",
+   "synthesized": [
+    "[inv-cegis] cut L2 path 3 equality: kept after 5 rounds: 0 + 2*s4 + 4*s5 + -4*p0 == 0 (mod 2^8)",
+    "[inv-cegis] cut L2 path 3 equality: the stall is not enabled, after 5 rounds"
+   ],
+   "q_synthesis": 5,
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "ratio1_eq_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=ratio1_eq_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw_inv_cegis/ratio1_eq_stall.trace",
+   "exit": 0,
+   "seconds": 0.103,
+   "load1": 0.40087890625,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 36,
+    "queries": 13,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 59,
+   "trace_answers": {
+    "SAT": 6,
+    "UNSAT": 22
+   },
+   "trace_verdict_line": "[gg-term] fn=ratio1_eq_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=28 q_proposer=13 sat=6 unsat=22 unknown=0 rank_candidates=1 invariants_kept=36 obligations=21 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 138 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0\n[inv-cegis] cut L1 path 2 equality: the stall is not enabled, after 0 rounds",
+   "synthesized": [
+    "[inv-cegis] cut L1 path 2 equality: the stall is not enabled, after 0 rounds"
+   ],
+   "q_synthesis": 0,
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "ratio1_le_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=ratio1_le_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw_inv_cegis/ratio1_le_stall.trace",
+   "exit": 0,
+   "seconds": 0.183,
+   "load1": 0.44921875,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 32,
+    "queries": 24,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 88,
+   "trace_answers": {
+    "SAT": 10,
+    "UNSAT": 36
+   },
+   "trace_verdict_line": "[gg-term] fn=ratio1_le_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=46 q_proposer=24 sat=10 unsat=36 unknown=0 rank_candidates=1 invariants_kept=32 obligations=28 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 166 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0\n[inv-cegis] cut L1 path 3 equality: the stall is not enabled, after 0 rounds",
+   "synthesized": [
+    "[inv-cegis] cut L1 path 3 equality: the stall is not enabled, after 0 rounds"
+   ],
+   "q_synthesis": 0,
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "unit_budget_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=unit_budget_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw_inv_cegis/unit_budget_stall.trace",
+   "exit": 0,
+   "seconds": 0.167,
+   "load1": 0.44921875,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 35,
+    "queries": 13,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 61,
+   "trace_answers": {
+    "SAT": 6,
+    "UNSAT": 23
+   },
+   "trace_verdict_line": "[gg-term] fn=unit_budget_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=29 q_proposer=13 sat=6 unsat=23 unknown=0 rank_candidates=1 invariants_kept=35 obligations=22 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 138 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0\n[inv-cegis] cut L2 path 3 equality: the stall is not enabled, after 0 rounds",
+   "synthesized": [
+    "[inv-cegis] cut L2 path 3 equality: the stall is not enabled, after 0 rounds"
+   ],
+   "q_synthesis": 0,
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "scaled3_budget_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=scaled3_budget_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw_inv_cegis/scaled3_budget_stall.trace",
+   "exit": 0,
+   "seconds": 0.388,
+   "load1": 0.44921875,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 34,
+    "queries": 30,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 91,
+   "trace_answers": {
+    "SAT": 19,
+    "UNSAT": 27
+   },
+   "trace_verdict_line": "[gg-term] fn=scaled3_budget_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=46 q_proposer=30 sat=19 unsat=27 unknown=0 rank_candidates=1 invariants_kept=34 obligations=22 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 146 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0\n[inv-cegis] cut L2 path 3 equality: kept after 6 rounds: 0 + -1*s4 + -3*s5 + 1*s3 == 0 (mod 2^8)\n[inv-cegis] cut L2 path 3 equality: the stall is not enabled, after 6 rounds",
+   "synthesized": [
+    "[inv-cegis] cut L2 path 3 equality: kept after 6 rounds: 0 + -1*s4 + -3*s5 + 1*s3 == 0 (mod 2^8)",
+    "[inv-cegis] cut L2 path 3 equality: the stall is not enabled, after 6 rounds"
+   ],
+   "q_synthesis": 6,
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "half_budget_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=half_budget_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw_inv_cegis/half_budget_stall.trace",
+   "exit": 0,
+   "seconds": 3.631,
+   "load1": 0.44921875,
+   "verdict": "UNKNOWN",
+   "reason": "no rank for the SCC at L2",
+   "proposal": {
+    "failure": "no rank for the SCC at L2",
+    "invariants_kept": 36,
+    "queries": 344,
+    "rank_candidates": 96
+   },
+   "conflict": "",
+   "stops": [
+    "UNKNOWN",
+    "UNKNOWN",
+    "UNKNOWN"
+   ],
+   "trace_lines": 545,
+   "trace_answers": {
+    "SAT": 195,
+    "UNSAT": 150
+   },
+   "trace_verdict_line": "[gg-term] fn=half_budget_stall event=verdict verdict=UNKNOWN status=UNKNOWN q_total=345 q_proposer=344 sat=195 unsat=150 unknown=0 rank_candidates=96 invariants_kept=36 obligations=0 reason=\"no rank for the SCC at L2\" proposal_failure=\"no rank for the SCC at L2\" conflict=\"\"",
+   "stderr": "invariant candidates made: 169 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0\n[inv-cegis] cut L2 path 4 equality: no coefficients fit the samples, after 6 rounds\n[inv-cegis] cut L2 path 4 bound: gave up after 24 rounds",
+   "synthesized": [
+    "[inv-cegis] cut L2 path 4 equality: no coefficients fit the samples, after 6 rounds",
+    "[inv-cegis] cut L2 path 4 bound: gave up after 24 rounds"
+   ],
+   "q_synthesis": 30,
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "ratio2_gap_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=ratio2_gap_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw_inv_cegis/ratio2_gap_stall.trace",
+   "exit": 0,
+   "seconds": 0.259,
+   "load1": 0.49365234375,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 19,
+    "queries": 59,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 133,
+   "trace_answers": {
+    "SAT": 34,
+    "UNSAT": 40
+   },
+   "trace_verdict_line": "[gg-term] fn=ratio2_gap_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=74 q_proposer=59 sat=34 unsat=40 unknown=0 rank_candidates=1 invariants_kept=19 obligations=21 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 138 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0\n[inv-cegis] cut L1 path 2 equality: kept after 13 rounds: 0 + 4*s2 + -2*s3 == 0 (mod 2^8)\n[inv-cegis] cut L1 path 2 equality: the stall is not enabled, after 13 rounds",
+   "synthesized": [
+    "[inv-cegis] cut L1 path 2 equality: kept after 13 rounds: 0 + 4*s2 + -2*s3 == 0 (mod 2^8)",
+    "[inv-cegis] cut L1 path 2 equality: the stall is not enabled, after 13 rounds"
+   ],
+   "q_synthesis": 13,
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "unit_half_budget_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=unit_half_budget_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw_inv_cegis/unit_half_budget_stall.trace",
+   "exit": 0,
+   "seconds": 0.307,
+   "load1": 0.49365234375,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 34,
+    "queries": 22,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 82,
+   "trace_answers": {
+    "SAT": 8,
+    "UNSAT": 35
+   },
+   "trace_verdict_line": "[gg-term] fn=unit_half_budget_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=43 q_proposer=22 sat=8 unsat=35 unknown=0 rank_candidates=1 invariants_kept=34 obligations=27 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 161 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0\n[inv-cegis] cut L2 path 4 equality: the stall is not enabled, after 0 rounds",
+   "synthesized": [
+    "[inv-cegis] cut L2 path 4 equality: the stall is not enabled, after 0 rounds"
+   ],
+   "q_synthesis": 0,
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  },
+  {
+   "function": "ratio1_gap_stall",
+   "command": "GG_TERM_CANDIDATE_COUNTS=1 GG_TERM_INV_CEGIS=1 /tmp/claude-1000/s/082632462421/scratchpad/tri-build/research/generalized-gemm/generalized-gemm-termination-report /home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir --function=ratio1_gap_stall --log=/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/raw_inv_cegis/ratio1_gap_stall.trace",
+   "exit": 0,
+   "seconds": 0.102,
+   "load1": 0.49365234375,
+   "verdict": "PROVEN_TERMINATING",
+   "reason": "O0-O7 discharged",
+   "proposal": {
+    "failure": "",
+    "invariants_kept": 31,
+    "queries": 13,
+    "rank_candidates": 1
+   },
+   "conflict": "",
+   "stops": [
+    "UNREACHABLE",
+    "UNREACHABLE",
+    "UNREACHABLE"
+   ],
+   "origins": [
+    "T1 guard distance"
+   ],
+   "trace_lines": 59,
+   "trace_answers": {
+    "SAT": 6,
+    "UNSAT": 22
+   },
+   "trace_verdict_line": "[gg-term] fn=ratio1_gap_stall event=verdict verdict=PROVEN_TERMINATING status=PROVEN q_total=28 q_proposer=13 sat=6 unsat=22 unknown=0 rank_candidates=1 invariants_kept=31 obligations=21 reason=\"O0-O7 discharged\" proposal_failure=\"\" conflict=\"\"",
+   "stderr": "invariant candidates made: 135 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0\n[inv-cegis] cut L1 path 2 equality: the stall is not enabled, after 0 rounds",
+   "synthesized": [
+    "[inv-cegis] cut L1 path 2 equality: the stall is not enabled, after 0 rounds"
+   ],
+   "q_synthesis": 0,
+   "oracle_outcomes": {
+    "RET": 256
+   },
+   "oracle_not_returning": []
+  }
+ ]
+}

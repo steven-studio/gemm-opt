@@ -1,0 +1,68 @@
+[
+{
+ "assumptions": [],
+ "conflict": "",
+ "fingerprint": "6e1a1b0d631ba4fc2838aa568cac9085cddf83e53f934a2b38d181bb32cad621",
+ "function": "ratio2_gap_stall",
+ "obligations": [],
+ "proposal": {
+  "failure": "no rank for the SCC at L1",
+  "invariants_kept": 18,
+  "queries": 342,
+  "rank_candidates": 76
+ },
+ "reason": "no rank for the SCC at L1",
+ "solver": "z3 4.13.3",
+ "state": [
+  {
+   "id": 0,
+   "kind": "result",
+   "location": 0,
+   "position": 1
+  },
+  {
+   "id": 1,
+   "kind": "result",
+   "location": 0,
+   "position": 2
+  },
+  {
+   "id": 2,
+   "kind": "argument",
+   "location": 1,
+   "position": 0
+  },
+  {
+   "id": 3,
+   "kind": "argument",
+   "location": 1,
+   "position": 1
+  }
+ ],
+ "status": "UNKNOWN",
+ "stops": [
+  {
+   "detail": "",
+   "discharged": 0,
+   "kind": "UB",
+   "sites": 0,
+   "status": "UNKNOWN"
+  },
+  {
+   "detail": "",
+   "discharged": 0,
+   "kind": "UNDERSPECIFIED",
+   "sites": 0,
+   "status": "UNKNOWN"
+  },
+  {
+   "detail": "",
+   "discharged": 0,
+   "kind": "MODEL_LIMIT",
+   "sites": 0,
+   "status": "UNKNOWN"
+  }
+ ],
+ "verdict": "UNKNOWN"
+}
+]

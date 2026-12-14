@@ -1,0 +1,4 @@
+invariant candidates made: 169 over 1 cuts, of them linear pairs (relation 6): 12, pair bounds (relation 7): 12, higher arity (relation 6, k >= 3): 0
+[inv-cegis] cut L2 path 4 equality: no coefficients fit the samples, after 6 rounds
+[inv-cegis] cut L2 path 4 bound: kept after 27 rounds: 4 + 1*s4 + 4*s5 + -4*p0 >= 0 (sign-extended to 13 bits)
+[inv-cegis] cut L2 path 4 bound: the stall is not enabled, after 27 rounds

@@ -5,9 +5,11 @@
 
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallString.h"
+#include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <functional>
 #include <set>
 
@@ -38,13 +40,23 @@ private:
   void comparisons(Term root, std::vector<Term> &out, llvm::DenseSet<Term> &seen);
 
   // Houdini.
-  std::vector<Term> invariantCandidates(unsigned cut);
+  /// The candidates of one cut, and what is left of them. The 150 is storage only: the
+  /// first 150 terms (1200 bytes of pointers) lie in the object, more go to the heap as in
+  /// a std::vector. It cuts nothing: what is made is decided by candidateLimit alone.
+  using CandidateList = llvm::SmallVector<Term, 150>;
+  CandidateList invariantCandidates(unsigned cut);
   std::map<unsigned, std::set<unsigned>> liveStates();
   std::vector<int> loopOf();
   std::vector<Term> cutOrderings(unsigned cut);
+  std::map<unsigned, size_t> arityMade; // of the higher ones, by the variables they name
+  size_t candidatesMade = 0, linearMade = 0, boundsMade = 0, higherMade = 0; // prototype measurement (GG_TERM_CANDIDATE_COUNTS)
   Term guarded(Term fact);
-  bool refine(const CutPath &path, std::map<unsigned, std::vector<Term>> &active,
+  bool refine(const CutPath &path, std::map<unsigned, CandidateList> &active,
               bool &changed);
+  // EXPERIMENT (branch exp/houdini-cegis, GG_TERM_INV_CEGIS): see synthesizeInvariants.
+  void synthesizeInvariants(std::map<unsigned, CandidateList> &active);
+  bool invariantCegis(const CutPath &stall, llvm::ArrayRef<Term> atoms, bool equality,
+                      std::map<unsigned, CandidateList> &active);
 
   // Ranks.
   bool solve(llvm::ArrayRef<unsigned> current, std::vector<RankLevel> &out);
@@ -221,8 +233,28 @@ std::vector<Term> Proposer::cutOrderings(unsigned cut) {
   return out;
 }
 
-std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
-  std::vector<Term> out;
+static Term extended(TermContext &terms, Term value, bool isSigned, unsigned width);
+
+// EXPERIMENT (branch exp/houdini-uncapped only): GG_TERM_UNCAPPED lifts the limit of the
+// invariant candidates, and with it the bounds derived from it (the orderings' half, and the
+// quarters of the relations, of relations 6 and 7 and of the triples). Unset, the limit is
+// TerminationLimits::maxInvariantCandidates as before.
+static size_t candidateLimit(const TerminationLimits &limits) {
+  return std::getenv("GG_TERM_UNCAPPED") ? size_t(1000000) : size_t(limits.maxInvariantCandidates);
+}
+
+// EXPERIMENT (branch exp/houdini-linear-general only): a number from the environment, for the
+// limits of the linear equalities (relation 6): GG_TERM_LINEAR_MAX_VARS, the variables of a cut
+// they and relation 7 are made over (8), and GG_TERM_LINEAR_MAX_ARITY, the most variables one
+// equality names (all of them; 2 leaves the pairs alone).
+static unsigned environmentNumber(const char *name, unsigned fallback) {
+  const char *text = std::getenv(name);
+  unsigned value = 0;
+  return text && !llvm::StringRef(text).getAsInteger(10, value) ? value : fallback;
+}
+
+Proposer::CandidateList Proposer::invariantCandidates(unsigned cut) {
+  CandidateList out;
   llvm::DenseSet<Term> unique;
   auto add = [&](Term t) {
     if (t && unique.insert(t).second)
@@ -326,8 +358,8 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
     }
   }
 
-  if (out.size() > in.limits.maxInvariantCandidates)
-    out.resize(in.limits.maxInvariantCandidates);
+  if (out.size() > candidateLimit(in.limits))
+    out.resize(candidateLimit(in.limits));
 
   // Orderings, for this cut alone: between the loop-carried variables live here and the
   // parameters (cutOrderings). Everything above is made for every cut alike and cut at the
@@ -337,7 +369,7 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
   {
     unique.clear();
     unique.insert(out.begin(), out.end());
-    const size_t before = out.size(), bound = in.limits.maxInvariantCandidates / 2;
+    const size_t before = out.size(), bound = candidateLimit(in.limits) / 2;
     for (Term fact : cutOrderings(cut))
       if (out.size() - before + 2 <= bound)
         addFact(fact);
@@ -364,7 +396,7 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
   //      computed values, as the overflow check of an index's addition is, gets none.)
   unique.clear();
   unique.insert(out.begin(), out.end());
-  const size_t made = out.size(), room = in.limits.maxInvariantCandidates / 4;
+  const size_t made = out.size(), room = candidateLimit(in.limits) / 4;
   auto relation = [&](Term fact) {
     if (out.size() - made + 2 <= room)
       addFact(fact);
@@ -516,14 +548,224 @@ std::vector<Term> Proposer::invariantCandidates(unsigned cut) {
       }
     }
   }
+
+  //   6. (Prototype.) Linear equalities of the loop-carried variables of this cut:
+  //      c1 x1 + ... + cn xn == v with every c in {-1, 0, 1}, at least two of them not 0 and at
+  //      least one 1 (the negation of a sum is not made: v is not negated either). v is a
+  //      parameter, zero, or a closed value that a variable of the equality takes (its start).
+  //      A counter and a budget that move against each other keep their sum (a + b == n), two
+  //      that move together keep their difference (y - x == m), a counter and several budgets
+  //      keep the sum of them all, and nothing above says any of it: the orderings and bounds
+  //      are of one variable against another or against a value, never of a combination. The
+  //      equalities are of bit-vectors, so they hold under wrap as they stand. One generator
+  //      (linearEqualities) makes them by the number k of variables named and by the signs;
+  //      a pair, a triple and the sum of all the variables are the same rule at k = 2, 3, n.
+  //      The variables are those that belong to the cut as in cutOrderings (eight at most,
+  //      GG_TERM_LINEAR_MAX_VARS). They are made in three passes, each in the order of the
+  //      variables' ids, which decides what a bound cuts:
+  //        a. k = 2, every sign (x + y, x - y, y - x), before relation 7 and under a bound of
+  //           their own, a quarter of the limit: as they were made before the generator.
+  //        b. k >= 3, all signs +, from k = n down to 3: the conserved sums, few
+  //           (C(n,k) a k) and the larger the rarer, so the sum of all is made first.
+  //        c. k >= 3, the mixed signs, from k = 3 up (C(n,k) (2^k - 2) a k).
+  //      b and c are made after relation 7, under one more bound of a quarter of the limit,
+  //      only of variables that one block carries (as relation 7), and are held also against
+  //      the one closed value of a state that no loop carries, where it is no constant
+  //      (%t = n + k). GG_TERM_LINEAR_MAX_ARITY bounds k (2: pass a alone);
+  //      GG_TERM_LINEAR_SIGNS=plus leaves pass c out; GG_TERM_UNCAPPED lifts the bounds.
+  {
+    const size_t before = out.size(), bound = candidateLimit(in.limits) / 4;
+    auto found = live.find(cut);
+    const unsigned maxVars = environmentNumber("GG_TERM_LINEAR_MAX_VARS", 8);
+    std::vector<unsigned> pairVars;
+    for (const StateVar &s : program.state) { // by state id
+      if (!s.loopCarried || s.sort.kind != Sort::BV || pairVars.size() >= maxVars)
+        continue;
+      bool here = found != live.end() && found->second.count(s.id);
+      bool nest = cut < loop.size() && s.location < loop.size() && loop[cut] >= 0 && loop[cut] == loop[s.location];
+      if (here || nest)
+        pairVars.push_back(s.id);
+    }
+    // The values a pair is held against: the parameters (four at most), zero, and the closed
+    // values either variable takes.
+    auto pairValues = [&](const StateVar &sx, const StateVar &sy) {
+      std::vector<Term> rhs;
+      auto side = [&](Term v) {
+        if (v->sort == sx.sort && !llvm::is_contained(rhs, v))
+          rhs.push_back(v);
+      };
+      for (const Parameter &p : program.parameters)
+        if (p.sort.kind == Sort::BV && rhs.size() < 4)
+          side(terms.param(p.id, p.sort));
+      side(terms.bv(APInt(sx.sort.width, 0)));
+      for (unsigned id : {sx.id, sy.id})
+        for (Term v : values[id])
+          side(v);
+      return rhs;
+    };
+    // The values an equality is held against: those of its first two variables, and for three
+    // or more also the closed values of the others and of the states that no loop carries.
+    auto supportValues = [&](llvm::ArrayRef<unsigned> support) {
+      const StateVar &sx = program.state[support[0]];
+      std::vector<Term> rhs = pairValues(sx, program.state[support[1]]);
+      if (support.size() == 2)
+        return rhs;
+      auto side = [&](Term v) {
+        if (v->sort == sx.sort && !llvm::is_contained(rhs, v))
+          rhs.push_back(v);
+      };
+      for (size_t i = 2; i < support.size(); ++i)
+        for (Term v : values[support[i]])
+          side(v);
+      for (unsigned id = 0; id < program.state.size(); ++id) { // by state id
+        auto closedValue = constantOf.find(id);
+        if (closedValue != constantOf.end() && closedValue->second->op != TermOp::Const)
+          side(closedValue->second);
+      }
+      return rhs;
+    };
+    // The equalities of k variables of pairVars: every choice of k of them in the order of
+    // their ids, every value, and the signs asked for. In `negative`, the bit of the last
+    // variable is the lowest, and the term starts at the first variable with sign +.
+    enum class Signs { AllPlus, Mixed, Every };
+    auto linearEqualities = [&](unsigned k, Signs signs, size_t start, size_t limit) {
+      const unsigned n = pairVars.size();
+      if (k < 2 || k > n || k > 62)
+        return;
+      auto full = [&] { return out.size() - start + 2 > limit; };
+      std::vector<unsigned> at(k);
+      for (unsigned i = 0; i < k; ++i)
+        at[i] = i;
+      while (!full()) {
+        llvm::SmallVector<unsigned> support;
+        for (unsigned i : at)
+          support.push_back(pairVars[i]);
+        const StateVar &first = program.state[support[0]];
+        bool made = llvm::all_of(support, [&](unsigned id) {
+          return program.state[id].sort == first.sort && (k == 2 || program.state[id].location == first.location);
+        });
+        if (made)
+          for (Term v : supportValues(support))
+            for (uint64_t negative = 0; negative + 1 < (uint64_t(1) << k) && !full(); ++negative) {
+              if (signs == Signs::AllPlus && negative)
+                break;
+              if (signs == Signs::Mixed && !negative)
+                continue;
+              auto minus = [&](unsigned i) { return (negative >> (k - 1 - i)) & 1; };
+              unsigned lead = 0;
+              while (minus(lead))
+                ++lead;
+              Term sum = stateTerm(support[lead]);
+              for (unsigned i = 0; i < k; ++i)
+                if (i != lead)
+                  sum = terms.binary(minus(i) ? TermOp::Sub : TermOp::Add, sum, stateTerm(support[i]));
+              addFact(terms.icmp(Predicate::Eq, sum, v));
+            }
+        int i = int(k) - 1; // the next choice
+        while (i >= 0 && at[i] == n - k + i)
+          --i;
+        if (i < 0)
+          return;
+        ++at[i];
+        for (unsigned j = i + 1; j < k; ++j)
+          at[j] = at[j - 1] + 1;
+      }
+    };
+    linearEqualities(2, Signs::Every, before, bound); // pass a
+    linearMade += out.size() - before;
+
+    //   7. (Prototype.) Bounds on the sum and on the difference of the same pairs, against the
+    //      same values: x + y <= v, x + y >= v, y - x <= v and x - y <= v. A budget that falls
+    //      no faster than its counter rises keeps a + b >= n and no equality; an inner loop
+    //      reset to j = i + 1 with a budget n - i keeps j + r >= n. They are made of the
+    //      integers the variables stand for and not of the bit-vectors: both sides are
+    //      extended by two bits, so the sum and the difference do not wrap, and the comparison
+    //      is signed at that width. A pair is read as signed, as unsigned, or as both,
+    //      according to the comparisons of the path conditions that read either variable (as
+    //      both where none does, or where they are all eq/ne). Zero is no bound of a
+    //      difference (the orderings of cutOrderings say that), and the unsigned x + y >= 0
+    //      says nothing. Only for two variables that one block carries (the arguments of one
+    //      loop header): made for every pair of a cut, the bounds between the counters of an
+    //      outer and an inner loop were kept where no rank needed them, and the kept counts
+    //      that term_relations.mlir and term_definitions.mlir pin (105, 54) moved. A bound of
+    //      their own, a quarter of the limit, after relation 6.
+    const size_t beforeBounds = out.size();
+    for (size_t i = 0; i < pairVars.size(); ++i)
+      for (size_t j = i + 1; j < pairVars.size(); ++j) {
+        const StateVar &sx = program.state[pairVars[i]], &sy = program.state[pairVars[j]];
+        if (sx.sort != sy.sort || sx.location != sy.location)
+          continue;
+        bool readSigned = false, readUnsigned = false;
+        for (Term atom : atoms) {
+          auto support = stateSupport(atom);
+          if (!llvm::is_contained(support, sx.id) && !llvm::is_contained(support, sy.id))
+            continue;
+          switch (static_cast<Predicate>(atom->aux)) {
+          case Predicate::Slt: case Predicate::Sle: case Predicate::Sgt: case Predicate::Sge:
+            readSigned = true;
+            break;
+          case Predicate::Ult: case Predicate::Ule: case Predicate::Ugt: case Predicate::Uge:
+            readUnsigned = true;
+            break;
+          default:
+            break;
+          }
+        }
+        if (!readSigned && !readUnsigned)
+          readSigned = readUnsigned = true;
+        const unsigned wide = sx.sort.width + 2;
+        Term zero = terms.bv(APInt(sx.sort.width, 0));
+        for (Term v : pairValues(sx, sy))
+          for (bool isSigned : {true, false}) {
+            if (!(isSigned ? readSigned : readUnsigned))
+              continue;
+            Term x = extended(terms, stateTerm(sx.id), isSigned, wide);
+            Term y = extended(terms, stateTerm(sy.id), isSigned, wide);
+            Term bound7 = extended(terms, v, isSigned, wide);
+            std::vector<Term> facts;
+            Term sum = terms.binary(TermOp::Add, x, y);
+            facts.push_back(terms.icmp(Predicate::Sle, sum, bound7));
+            if (isSigned || v != zero)
+              facts.push_back(terms.icmp(Predicate::Sge, sum, bound7));
+            if (v != zero) {
+              facts.push_back(terms.icmp(Predicate::Sle, terms.binary(TermOp::Sub, y, x), bound7));
+              facts.push_back(terms.icmp(Predicate::Sle, terms.binary(TermOp::Sub, x, y), bound7));
+            }
+            for (Term fact : facts)
+              if (out.size() - beforeBounds + 2 <= bound)
+                addFact(fact);
+          }
+      }
+    boundsMade += out.size() - beforeBounds;
+
+    // Relation 6, passes b and c.
+    {
+      const size_t beforeHigher = out.size();
+      const unsigned most = std::min<unsigned>(pairVars.size(), environmentNumber("GG_TERM_LINEAR_MAX_ARITY", ~0u));
+      const char *signSet = std::getenv("GG_TERM_LINEAR_SIGNS");
+      auto pass = [&](unsigned k, Signs signs) {
+        const size_t beforePass = out.size();
+        linearEqualities(k, signs, beforeHigher, bound);
+        if (out.size() != beforePass)
+          arityMade[k] += out.size() - beforePass;
+      };
+      for (unsigned k = most; k >= 3; --k)
+        pass(k, Signs::AllPlus);
+      if (!signSet || llvm::StringRef(signSet) != "plus")
+        for (unsigned k = 3; k <= most; ++k)
+          pass(k, Signs::Mixed);
+      higherMade += out.size() - beforeHigher;
+    }
+  }
+  candidatesMade += out.size();
   return out;
 }
 
 /// Removes targets of `path` until none can be falsified along it.
 bool Proposer::refine(const CutPath &path,
-                      std::map<unsigned, std::vector<Term>> &active,
+                      std::map<unsigned, CandidateList> &active,
                       bool &changed) {
-  std::vector<Term> &targets = active[path.to];
+  CandidateList &targets = active[path.to];
   Term source = path.fromEntry ? terms.boolean(true)
                                : conjunction(active[path.from]);
   while (!targets.empty()) {
@@ -536,7 +778,7 @@ bool Proposer::refine(const CutPath &path,
             aux, /*wantModel=*/true);
     if (response.answer == SmtAnswer::Unsat)
       return true;
-    std::vector<Term> kept;
+    CandidateList kept;
     if (response.answer == SmtAnswer::Sat) {
       for (unsigned i = 0; i < targets.size(); ++i) {
         auto value = response.model.find("h" + std::to_string(i));
@@ -564,11 +806,19 @@ std::map<unsigned, Term> Proposer::invariants() {
   std::map<unsigned, Term> result;
   if (in.cuts.empty())
     return result;
-  std::map<unsigned, std::vector<Term>> active;
+  std::map<unsigned, CandidateList> active;
   live = liveStates();
   loop = loopOf();
   for (unsigned cut : in.cuts)
     active[cut] = invariantCandidates(cut);
+  if (std::getenv("GG_TERM_CANDIDATE_COUNTS")) { // prototype measurement only
+    llvm::errs() << "invariant candidates made: " << candidatesMade << " over " << in.cuts.size()
+                 << " cuts, of them linear pairs (relation 6): " << linearMade
+                 << ", pair bounds (relation 7): " << boundsMade << ", higher arity (relation 6, k >= 3): " << higherMade;
+    for (const auto &[k, made] : arityMade)
+      llvm::errs() << (k == arityMade.begin()->first ? " [" : ", ") << "k=" << k << ": " << made;
+    llvm::errs() << (arityMade.empty() ? "" : "]") << "\n";
+  }
   try {
     bool changed = true;
     while (changed) {
@@ -581,11 +831,227 @@ std::map<unsigned, Term> Proposer::invariants() {
     stats.failure = "invariant search ran out of queries";
     return result;
   }
+  if (std::getenv("GG_TERM_INV_CEGIS")) { // EXPERIMENT; unset, nothing below is asked
+    try {
+      synthesizeInvariants(active);
+    } catch (const BudgetExhausted &) {
+      // What Houdini kept, and what was added before the queries ran out, stands.
+    }
+  }
   for (unsigned cut : in.cuts) {
     stats.invariantsKept += active[cut].size();
     result[cut] = conjunction(active[cut]);
   }
   return result;
+}
+
+// EXPERIMENT (branch exp/houdini-cegis only; GG_TERM_INV_CEGIS set): linear invariants whose
+// coefficients are not chosen from a list but asked of the solver, after Houdini.
+//
+// Where it looks: a path from a cut back to itself that changes no loop-carried variable and
+// writes no memory (a stall). While the invariants kept leave such a path enabled, no rank
+// exists. Its atoms are the loop-carried variables of the cut's block, the states that the
+// path from the entry gives a closed value that is no constant, and the parameters; all of
+// one bit-vector sort, six at most.
+//
+// What it does, per stall, first for an equality and then for a bound:
+//   1. Asks the solver whether the stall is enabled under the invariants of the cut. Unsat:
+//      done. Sat: the atoms' values in the model are a state the invariant must exclude.
+//   2. Asks the solver (integers) for coefficients in [-4, 4] and a constant in [-4, 4] such
+//      that the template  k + sum k_i * atom_i == 0 (mod 2^w)  or, of the sign-extended atoms,
+//      k + sum k_i * atom_i >= 0  is false of every excluded state, true of every state seen
+//      to be reached, and carried by every step seen. These are samples: they prove nothing.
+//   3. Asks the solver whether that candidate is an invariant, with the obligation Houdini
+//      uses (invariantViolation) on every path into the cut, the candidate assumed at the
+//      source of the paths that start at the cut. Unsat on all: it joins the invariants of
+//      the cut, and 1 is asked again. Sat: the model is a new sample (a state reached, when
+//      the path starts elsewhere; a step, when it starts at the cut), and 2 is asked again.
+// Rounds of 2 and 3 are bounded per stall and template by a limit of their own, 100, or
+// GG_TERM_INV_CEGIS_ROUNDS: not by maxCegisRounds (24), which stays the limit of the ranks'
+// cegis alone. (At 24 the bound of half_budget_stall was not reached; it took 27 rounds.)
+// Whatever joins the invariants is checked again with everything else by the certificate's
+// checker.
+static unsigned invariantCegisRounds() {
+  return environmentNumber("GG_TERM_INV_CEGIS_ROUNDS", 100);
+}
+
+void Proposer::synthesizeInvariants(std::map<unsigned, CandidateList> &active) {
+  for (const CutPath &stall : in.set.paths) {
+    if (stall.fromEntry || stall.from != stall.to)
+      continue;
+    bool still = true;
+    for (const StateVar &s : program.state)
+      if (s.loopCarried && stall.state[s.id] && stall.state[s.id] != terms.state(s.id, s.sort))
+        still = false;
+    for (Term written : stall.memory)
+      still = still && !written;
+    if (!still)
+      continue;
+    const unsigned cut = stall.from;
+    std::vector<Term> atoms;
+    auto add = [&](Term t) {
+      if (t->sort.kind == Sort::BV && (atoms.empty() || atoms[0]->sort == t->sort) &&
+          !llvm::is_contained(atoms, t) && atoms.size() < 6)
+        atoms.push_back(t);
+    };
+    for (const StateVar &s : program.state)
+      if (s.loopCarried && s.location == cut)
+        add(terms.state(s.id, s.sort));
+    if (atoms.empty())
+      continue;
+    for (const CutPath &path : in.set.paths)
+      if (path.fromEntry && path.to == cut)
+        for (const StateVar &s : program.state) {
+          Term value = path.state[s.id];
+          if (!s.loopCarried && value && value->op != TermOp::Const &&
+              stateSupport(value).empty() && !readsMemory(value) &&
+              !containsOp(value, TermOp::Shadow))
+            add(terms.state(s.id, s.sort));
+        }
+    for (const Parameter &p : program.parameters)
+      add(terms.param(p.id, p.sort));
+    if (!invariantCegis(stall, atoms, /*equality=*/true, active))
+      invariantCegis(stall, atoms, /*equality=*/false, active);
+  }
+}
+
+/// True when the stall is no longer enabled under the invariants of its cut.
+bool Proposer::invariantCegis(const CutPath &stall, llvm::ArrayRef<Term> atoms, bool equality,
+                              std::map<unsigned, CandidateList> &active) {
+  const unsigned cut = stall.from, count = atoms.size(), width = atoms[0]->sort.width;
+  const unsigned wide = width + 5; // 6 atoms * 4 * 2^(w-1) + 4 < 2^(w+4)
+  const int bound = 4;
+  const unsigned rounds = invariantCegisRounds();
+  using Point = std::vector<int64_t>;
+  std::vector<Point> reached, excluded;
+  std::vector<std::pair<Point, Point>> steps;
+  auto note = [&](const std::string &text) {
+    llvm::errs() << "[inv-cegis] cut L" << cut << " path " << stall.id << " "
+                 << (equality ? "equality" : "bound") << ": " << text << "\n";
+  };
+  auto name = [&](Term atom) {
+    return (atom->op == TermOp::Param ? "p" : "s") + std::to_string(atom->index);
+  };
+  auto read = [&](const SmtResponse &response, const std::string &prefix) {
+    Point point;
+    for (unsigned k = 0; k < count; ++k) {
+      auto value = response.model.find(prefix + std::to_string(k));
+      point.push_back(value == response.model.end()
+                          ? 0
+                          : APInt(width, value->second, 10).getSExtValue());
+    }
+    return point;
+  };
+  auto integer = [](int64_t v) {
+    return v < 0 ? "(- " + std::to_string(-v) + ")" : std::to_string(v);
+  };
+  auto holds = [&](const Point &point) {
+    std::string sum = "k";
+    for (unsigned k = 0; k < count; ++k)
+      sum = "(+ " + sum + " (* k" + std::to_string(k) + " " + integer(point[k]) + "))";
+    return equality ? "(= (mod " + sum + " " + std::to_string(uint64_t(1) << width) + ") 0)"
+                    : "(>= " + sum + " 0)";
+  };
+
+  for (unsigned round = 0; round < rounds;) {
+    // 1. Is the stall enabled?
+    Aux before;
+    for (unsigned k = 0; k < count; ++k)
+      before.push_back({"u" + std::to_string(k), atoms[k]});
+    Term enabled = terms.logicalAnd(terms.logicalAnd(in.scope, conjunction(active[cut])),
+                                    stall.condition);
+    SmtResponse open = ask(enabled, before, /*wantModel=*/true);
+    if (open.answer == SmtAnswer::Unsat) {
+      note("the stall is not enabled, after " + std::to_string(round) + " rounds");
+      return true;
+    }
+    if (open.answer != SmtAnswer::Sat)
+      return false;
+    excluded.push_back(read(open, "u"));
+
+    for (bool accepted = false; !accepted;) {
+      if (round++ >= rounds) {
+        note("gave up after " + std::to_string(round - 1) + " rounds");
+        return false;
+      }
+      // 2. Coefficients that fit the samples.
+      std::string script = std::string("; invariant synthesis, ") +
+                           (equality ? "equality" : "bound") + "\n";
+      for (unsigned k = 0; k <= count; ++k) {
+        std::string k_ = k == count ? "k" : "k" + std::to_string(k);
+        script += "(declare-const " + k_ + " Int)\n(assert (and (<= " + integer(-bound) +
+                  " " + k_ + ") (<= " + k_ + " " + integer(bound) + ")))\n";
+      }
+      for (const Point &point : reached)
+        script += "(assert " + holds(point) + ")\n";
+      for (const Point &point : excluded)
+        script += "(assert (not " + holds(point) + "))\n";
+      for (const auto &[from, to] : steps)
+        script += "(assert (=> " + holds(from) + " " + holds(to) + "))\n";
+      script += "(check-sat)\n";
+      if (stats.queries >= in.limits.maxProposerQueries)
+        throw BudgetExhausted{};
+      ++stats.queries;
+      SmtResponse solved = in.backend.check(script, in.limits.solver, /*wantModel=*/true);
+      if (solved.answer != SmtAnswer::Sat) {
+        note("no coefficients fit the samples, after " + std::to_string(round) + " rounds");
+        return false;
+      }
+      auto coefficient = [&](const std::string &k_) {
+        auto value = solved.model.find(k_);
+        return value == solved.model.end() ? int64_t(0)
+                                           : APInt(16, value->second, 10).getSExtValue();
+      };
+      const unsigned at = equality ? width : wide;
+      Term sum = terms.bv(APInt(at, coefficient("k"), /*isSigned=*/true));
+      std::string text = std::to_string(coefficient("k"));
+      for (unsigned k = 0; k < count; ++k) {
+        int64_t c = coefficient("k" + std::to_string(k));
+        if (c == 0)
+          continue;
+        sum = terms.binary(TermOp::Add, sum,
+                           terms.binary(TermOp::Mul, terms.bv(APInt(at, c, /*isSigned=*/true)),
+                                        equality ? atoms[k] : terms.sext(atoms[k], at)));
+        text += " + " + std::to_string(c) + "*" + name(atoms[k]);
+      }
+      Term zero = terms.bv(APInt(at, 0));
+      Term candidate = terms.icmp(equality ? Predicate::Eq : Predicate::Sge, sum, zero);
+      text += equality ? " == 0 (mod 2^" + std::to_string(width) + ")"
+                       : " >= 0 (sign-extended to " + std::to_string(at) + " bits)";
+
+      // 3. Is it an invariant? The solver says, path by path.
+      accepted = true;
+      for (const CutPath &path : in.set.paths) {
+        if (path.to != cut)
+          continue;
+        Term source = path.fromEntry ? terms.boolean(true) : conjunction(active[path.from]);
+        if (!path.fromEntry && path.from == cut)
+          source = terms.logicalAnd(source, candidate);
+        Aux aux = before;
+        for (unsigned k = 0; k < count; ++k)
+          aux.push_back({"v" + std::to_string(k), postTerm(program, path, atoms[k])});
+        SmtResponse checked = ask(
+            invariantViolation(program, in.scope, path, source, candidate), aux,
+            /*wantModel=*/true);
+        if (checked.answer == SmtAnswer::Unsat)
+          continue;
+        if (checked.answer != SmtAnswer::Sat)
+          return false;
+        if (path.fromEntry || path.from != cut)
+          reached.push_back(read(checked, "v"));
+        else
+          steps.push_back({read(checked, "u"), read(checked, "v")});
+        accepted = false;
+        break;
+      }
+      if (accepted) {
+        active[cut].push_back(candidate);
+        note("kept after " + std::to_string(round) + " rounds: " + text);
+      }
+    }
+  }
+  note("gave up after " + std::to_string(rounds) + " rounds");
+  return false;
 }
 
 std::vector<Term>
@@ -1109,10 +1575,15 @@ bool Proposer::solveComponent(llvm::ArrayRef<unsigned> component,
       hints.push_back({hint.rank, hint.origin});
   // The least coefficients last, and only when nothing before them gave a rank:
   // whatever was proved without them is proved as it was, query for query.
+  //
+  // The three searches below ask the solver to make their candidates, and attempt
+  // takes none once the attempts are spent: then they are not asked at all. What
+  // they would have added to the parameter models for the replay is not added.
+  auto spent = [&] { return rankAttempts >= in.limits.maxRankCandidates; };
   return tryAll(hints) || tryAll(guardDistances(component)) ||
-         tryAll(modularDistances(component, inside)) ||
-         tryAll(affineRanks(component, inside)) ||
-         tryAll(leastAffineRanks(component, inside));
+         (!spent() && tryAll(modularDistances(component, inside))) ||
+         (!spent() && tryAll(affineRanks(component, inside))) ||
+         (!spent() && tryAll(leastAffineRanks(component, inside)));
 }
 
 bool Proposer::solve(llvm::ArrayRef<unsigned> current, std::vector<RankLevel> &out) {

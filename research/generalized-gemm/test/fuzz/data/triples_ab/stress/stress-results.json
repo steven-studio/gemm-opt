@@ -1,0 +1,92 @@
+[
+ {
+  "function": "multi_var_4",
+  "driver": "A:c47c787",
+  "verdict": "UNKNOWN",
+  "queries": 576,
+  "kept": 53,
+  "ranks": 96,
+  "stderr": "invariant candidates made: 641 over 1 cuts, of them linear pairs (relation 6): 108, pair bounds (relation 7): 150",
+  "seconds": [
+   5.330493211746216,
+   5.359869003295898,
+   5.317097902297974
+  ],
+  "median": 5.330493211746216
+ },
+ {
+  "function": "multi_var_4",
+  "driver": "B:triples-derived",
+  "verdict": "UNKNOWN",
+  "queries": 576,
+  "kept": 53,
+  "ranks": 96,
+  "stderr": "invariant candidates made: 673 over 1 cuts, of them linear pairs (relation 6): 108, pair bounds (relation 7): 150, triples (experiment): 32",
+  "seconds": [
+   5.368267059326172,
+   5.405292749404907,
+   5.3649985790252686
+  ],
+  "median": 5.368267059326172
+ },
+ {
+  "function": "multi_var_6",
+  "driver": "A:c47c787",
+  "verdict": "UNKNOWN",
+  "queries": 979,
+  "kept": 73,
+  "ranks": 96,
+  "stderr": "invariant candidates made: 845 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150",
+  "seconds": [
+   20.771892070770264,
+   20.77897834777832,
+   20.743260622024536
+  ],
+  "median": 20.771892070770264
+ },
+ {
+  "function": "multi_var_6",
+  "driver": "B:triples-derived",
+  "verdict": "UNKNOWN",
+  "queries": 978,
+  "kept": 73,
+  "ranks": 96,
+  "stderr": "invariant candidates made: 995 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150, triples (experiment): 150",
+  "seconds": [
+   20.810641050338745,
+   20.769437074661255,
+   20.73770546913147
+  ],
+  "median": 20.769437074661255
+ },
+ {
+  "function": "multi_var_8",
+  "driver": "A:c47c787",
+  "verdict": "UNKNOWN",
+  "queries": 1020,
+  "kept": 91,
+  "ranks": 96,
+  "stderr": "invariant candidates made: 927 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150",
+  "seconds": [
+   49.43319511413574,
+   51.021963119506836,
+   49.6637327671051
+  ],
+  "median": 49.6637327671051
+ },
+ {
+  "function": "multi_var_8",
+  "driver": "B:triples-derived",
+  "verdict": "UNKNOWN",
+  "queries": 1019,
+  "kept": 91,
+  "ranks": 96,
+  "stderr": "invariant candidates made: 1077 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150, triples (experiment): 150",
+  "seconds": [
+   50.213199853897095,
+   49.82907485961914,
+   49.39175057411194
+  ],
+  "median": 49.82907485961914
+ }
+]

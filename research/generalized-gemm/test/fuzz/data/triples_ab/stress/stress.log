@@ -1,0 +1,36 @@
+multi_var_4 A:c47c787          run1 UNKNOWN  q=  576 kept=  53 ranks=  96   5.33s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 641 over 1 cuts, of them linear pairs (relation 6): 108, pair bounds (relation 7): 150
+multi_var_4 A:c47c787          run2 UNKNOWN  q=  576 kept=  53 ranks=  96   5.36s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 641 over 1 cuts, of them linear pairs (relation 6): 108, pair bounds (relation 7): 150
+multi_var_4 A:c47c787          run3 UNKNOWN  q=  576 kept=  53 ranks=  96   5.32s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 641 over 1 cuts, of them linear pairs (relation 6): 108, pair bounds (relation 7): 150
+multi_var_4 B:triples-derived  run1 UNKNOWN  q=  576 kept=  53 ranks=  96   5.37s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 673 over 1 cuts, of them linear pairs (relation 6): 108, pair bounds (relation 7): 150, triples (experiment): 32
+multi_var_4 B:triples-derived  run2 UNKNOWN  q=  576 kept=  53 ranks=  96   5.41s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 673 over 1 cuts, of them linear pairs (relation 6): 108, pair bounds (relation 7): 150, triples (experiment): 32
+multi_var_4 B:triples-derived  run3 UNKNOWN  q=  576 kept=  53 ranks=  96   5.36s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 673 over 1 cuts, of them linear pairs (relation 6): 108, pair bounds (relation 7): 150, triples (experiment): 32
+multi_var_6 A:c47c787          run1 UNKNOWN  q=  979 kept=  73 ranks=  96  20.77s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 845 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150
+multi_var_6 A:c47c787          run2 UNKNOWN  q=  979 kept=  73 ranks=  96  20.78s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 845 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150
+multi_var_6 A:c47c787          run3 UNKNOWN  q=  979 kept=  73 ranks=  96  20.74s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 845 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150
+multi_var_6 B:triples-derived  run1 UNKNOWN  q=  978 kept=  73 ranks=  96  20.81s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 995 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150, triples (experiment): 150
+multi_var_6 B:triples-derived  run2 UNKNOWN  q=  978 kept=  73 ranks=  96  20.77s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 995 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150, triples (experiment): 150
+multi_var_6 B:triples-derived  run3 UNKNOWN  q=  978 kept=  73 ranks=  96  20.74s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 995 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150, triples (experiment): 150
+multi_var_8 A:c47c787          run1 UNKNOWN  q= 1020 kept=  91 ranks=  96  49.43s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 927 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150
+multi_var_8 A:c47c787          run2 UNKNOWN  q= 1020 kept=  91 ranks=  96  51.02s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 927 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150
+multi_var_8 A:c47c787          run3 UNKNOWN  q= 1020 kept=  91 ranks=  96  49.66s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 927 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150
+multi_var_8 B:triples-derived  run1 UNKNOWN  q= 1019 kept=  91 ranks=  96  50.21s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 1077 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150, triples (experiment): 150
+multi_var_8 B:triples-derived  run2 UNKNOWN  q= 1019 kept=  91 ranks=  96  49.83s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 1077 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150, triples (experiment): 150
+multi_var_8 B:triples-derived  run3 UNKNOWN  q= 1019 kept=  91 ranks=  96  49.39s failure='no rank for the SCC at L1'
+   stderr: invariant candidates made: 1077 over 1 cuts, of them linear pairs (relation 6): 150, pair bounds (relation 7): 150, triples (experiment): 150

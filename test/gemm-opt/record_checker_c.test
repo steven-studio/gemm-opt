@@ -1,0 +1,199 @@
+# The independent check of the in-bounds claim once more, in C
+# (tools/record-checker/check_nest_records.c): the same checks as the script
+# tools/record-checker/check_nest_records.py, in the same order, with the same messages. The
+# program is built here, by Inputs/build_c_record_checker.py, with the C compiler of the
+# environment (CC, or cc) and the address and undefined-behaviour sanitizers; no part of the
+# repository's build makes it and nothing of gemm-opt runs it.
+#
+# Sections 1 to 5 are the cases of record_checker.test, each run through
+# Inputs/compare_record_checkers.py: both checkers on the same files, which must print the
+# same and end with the same status; what FileCheck then reads is the program's output. The
+# lines expected are those of record_checker.test, unchanged. Section 6 is what the program
+# does where the script stops with a Python exception or has integers without a limit, and
+# section 7 the two on files changed at random.
+DEFINE: %{bin} = %t.bin
+DEFINE: %{check} = %python %S/Inputs/compare_record_checkers.py %src_root/tools/record-checker/check_nest_records.py %{bin}/check_nest_records same
+DEFINE: %{program} = %{bin}/check_nest_records
+DEFINE: %{cert} = --certificate %obj_root/generated/GemmOpt/VerifiedRules.inc
+DEFINE: %{opts} = "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate" --max-level=1 --candidates-per-group=1 --timeout-ms=30000 --max-points=1024
+DEFINE: %{open} = "--scope=3:1:2,4:1:2,5:1:2,dim(0.0):1:2,dim(0.1):1:2,dim(1.0):1:2,dim(1.1):1:2,dim(2.0):1:2,dim(2.1):1:2"
+
+# 0. The program is built, and checked against itself. Its decision (integer_check) is
+# compared with the claim's definition run at every value of 4 and 5 bits, on random claims
+# (its own generator: the claims are not the script's); and three builds with one check
+# compiled out (-DMUTANT_...) must fail that comparison.
+RUN: %python %S/Inputs/build_c_record_checker.py %src_root/tools/record-checker/check_nest_records.c %{bin} | FileCheck %s --check-prefix=BUILD
+BUILD:      check_nest_records: built with every warning an error, and the address and undefined-behaviour sanitizers
+BUILD-NEXT: mutant_no_lower_bound: built
+BUILD-NEXT: mutant_no_wrap_check: built
+BUILD-NEXT: mutant_no_plus_one: built
+RUN: %{program} --self-test | FileCheck %s --check-prefix=SELF
+SELF: self-test: 4000 random claims at 4 and 5 bits (seed 20261212): {{[1-9][0-9]*}} accepted, each of them true by enumeration; {{[1-9][0-9]*}} rejected and false; {{[0-9]+}} rejected though true (the integer check is sufficient, not necessary)
+RUN: not %{bin}/mutant_no_lower_bound --self-test | FileCheck %s --check-prefix=MUTANT
+RUN: not %{bin}/mutant_no_wrap_check --self-test | FileCheck %s --check-prefix=MUTANT
+RUN: not %{bin}/mutant_no_plus_one --self-test | FileCheck %s --check-prefix=MUTANT
+MUTANT: self-test {{[0-9]+}}: UNSOUND: the integer check accepts, and at {{[45]}} bits, with
+
+# 1. Records as gemm-opt writes them: confirmed. By the rule fast path (the proof source is
+# compared with the build's certificate), and by the solver.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --index-bit-width=64 %{opts} %{open} -o %t.fast.json
+RUN: %{check} %t.fast.json --mlir %S/Inputs/dynamic_bounds.mlir %{cert} | FileCheck %s --check-prefix=FAST
+FAST:      nest 0 of open_roots: in_bounds CONFIRMED at 64 bits: 6 subscripts, 6 by a conjunct of the guard; 6 replayed by enumeration at 4 bits; proof source offline_rule_spec (dynamic-bounds.unsigned), in the certificate; levels and views are the input's
+FAST-NEXT: // 1 confirmed, 0 rejected, 0 without a claim; NOT CHECKED here: the record's status, the ordered fold, Theorem 13 and the views' proofs
+RUN: %gemm-opt %S/Inputs/dynamic_bounds.mlir --function=open_roots --index-bit-width=64 %{opts} %{open} --rule-fast-path=false -o %t.live.json
+RUN: %{check} %t.live.json --mlir %S/Inputs/dynamic_bounds.mlir | FileCheck %s --check-prefix=LIVE
+LIVE: nest 0 of open_roots: in_bounds CONFIRMED at 64 bits: 6 subscripts, 6 by a conjunct of the guard; 6 replayed by enumeration at 4 bits; proof source live_z3; levels and views are the input's
+# A negative coefficient (@reversed_const, A[i][3 - k] with k to 4): both ends of the subscript.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed_const --index-bit-width=64 %{opts} "--scope=3:1:2,4:1:2,dim(0.0):2:2,dim(0.1):4:4" -o %t.revc.json
+RUN: %{check} %t.revc.json --mlir %S/Inputs/dynamic_bounds_outcomes.mlir | FileCheck %s --check-prefix=REVC
+REVC: nest 0 of reversed_const: in_bounds CONFIRMED at 64 bits: 6 subscripts, 5 by a conjunct of the guard; 6 replayed by enumeration at 4 bits; proof source live_z3; levels and views are the input's
+# An 8-bit index (@wide: extents of 128, no guard): the claim's definition is run at 8 bits,
+# the claim's own width. The same record said to be of 16 bits is rejected: M may be 32767.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=wide --index-bit-width=8 %{opts} --scope=3:1:2,4:1:2,5:1:2 --rule-fast-path=false -o %t.wide.json
+RUN: %{check} %t.wide.json --mlir %S/Inputs/dynamic_bounds_outcomes.mlir | FileCheck %s --check-prefix=WIDE
+WIDE: nest 0 of wide: in_bounds CONFIRMED at 8 bits: 6 subscripts, 0 by a conjunct of the guard; 6 replayed by enumeration at 8 bits; proof source live_z3; levels and views are the input's
+RUN: sed 's/"index_width":8/"index_width":16/' %t.wide.json > %t.wide16.json
+RUN: not %{check} %t.wide16.json --record-only | FileCheck %s --check-prefix=WIDE16
+WIDE16: nest 0 of wide: REJECTED: the record says dimension 0 of the view of C needs no guard: dimension 0 of the view of C is not kept below extent 0 of root 2: its greatest subscript plus one is argument 3, as much as 32767; the root's type fixes no such extent and no conjunct of the guard is on it
+# A claim that is not made is none to check, and no failure.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed --index-bit-width=64 %{opts} --scope=3:1:2,4:1:2,5:1:2 -o %t.rev.json
+RUN: %{check} %t.rev.json --mlir %S/Inputs/dynamic_bounds_outcomes.mlir | FileCheck %s --check-prefix=REV
+REV:      nest 0 of reversed: in_bounds is UNKNOWN: no claim is made
+REV-NEXT: // 0 confirmed, 0 rejected, 1 without a claim
+
+# 2. A claim forged to PROVEN (@reversed, A[i][3 - k] with k to K). The status alone: the
+# record's own obligations say otherwise.
+RUN: sed 's/"status":"UNKNOWN","tier":"PROPOSED"},"runtime_guard"/"status":"PROVEN","tier":"SYMBOLIC"},"runtime_guard"/' %t.rev.json > %t.rev-status.json
+RUN: not %{check} %t.rev-status.json --mlir %S/Inputs/dynamic_bounds_outcomes.mlir | FileCheck %s --check-prefix=REV-STATUS
+REV-STATUS: nest 0 of reversed: REJECTED: in_bounds is PROVEN, and its obligation of dimension 0 of the view of C is not proved
+# The obligations forged as well: the arithmetic says otherwise. C has 4 rows and M may be
+# any value, with no conjunct of a guard.
+RUN: sed -e 's/"status":"UNKNOWN","tier":"PROPOSED"},"runtime_guard"/"status":"PROVEN","tier":"SYMBOLIC"},"runtime_guard"/' -e 's/"proved":false/"proved":true/g' %t.rev.json > %t.rev-all.json
+RUN: not %{check} %t.rev-all.json --mlir %S/Inputs/dynamic_bounds_outcomes.mlir | FileCheck %s --check-prefix=REV-ALL
+REV-ALL: nest 0 of reversed: REJECTED: dimension 0 of the view of C is not kept below extent 0 of root 2: its greatest subscript plus one is argument 3, as much as 9223372036854775807; the root's type fixes no such extent and no conjunct of the guard is on it
+
+# 3. Below 0, out of bounds, wrapping: the record of @reversed_const, one number changed.
+# The subscript's constant 3 -> 2: its least value is then 2 - 3.
+RUN: sed 's/"constant":3,"form":"-level2 + 3"/"constant":2,"form":"-level2 + 3"/' %t.revc.json > %t.below.json
+RUN: not %{check} %t.below.json --record-only | FileCheck %s --check-prefix=BELOW
+BELOW: nest 0 of reversed_const: REJECTED: dimension 1 of the view of A may be below 0: its least subscript, -1, is -1 at some value of the run
+# The same edit with the input at hand: the record's view is not the nest's.
+RUN: not %{check} %t.below.json --mlir %S/Inputs/dynamic_bounds_outcomes.mlir | FileCheck %s --check-prefix=BELOW-IR
+BELOW-IR: nest 0 of reversed_const: REJECTED: the input loads root 0 [(0, {0: 1}), (3, {2: -1})] and root 1 [(0, {2: 1}), (0, {1: 1})], and the record's views of A and B are root 0 [(0, {0: 1}), (2, {2: -1})] and root 1 [(0, {2: 1}), (0, {1: 1})]
+# The guard's conjunct 4 -> 3, its text with it: one column short.
+RUN: sed 's/{"constant":4,"dimension":1,"kind":"extent_at_least","parameters":\[\],"root":0,"text":"extent 1 of root 0 >= 4"}/{"constant":3,"dimension":1,"kind":"extent_at_least","parameters":[],"root":0,"text":"extent 1 of root 0 >= 3"}/' %t.revc.json > %t.short.json
+RUN: not %{check} %t.short.json --mlir %S/Inputs/dynamic_bounds_outcomes.mlir | FileCheck %s --check-prefix=SHORT
+SHORT: nest 0 of reversed_const: REJECTED: dimension 1 of the view of A is not kept below extent 1 of root 0: its greatest subscript plus one is 4, as much as 4; the conjunct >= 3 is short of the greatest subscript plus one, 4, by 1
+# The conjunct taken away.
+RUN: sed 's/{"constant":4,"dimension":1,"kind":"extent_at_least","parameters":\[\],"root":0,"text":"extent 1 of root 0 >= 4"},//' %t.revc.json > %t.noguard.json
+RUN: not diff -q %t.revc.json %t.noguard.json
+RUN: not %{check} %t.noguard.json --mlir %S/Inputs/dynamic_bounds_outcomes.mlir | FileCheck %s --check-prefix=NOGUARD
+NOGUARD: nest 0 of reversed_const: REJECTED: dimension 1 of the view of A is not kept below extent 1 of root 0: its greatest subscript plus one is 4, as much as 4; the root's type fixes no such extent and no conjunct of the guard is on it
+# A coefficient of the least 64-bit value.
+RUN: sed 's/"constant":3,"form":"-level2 + 3","levels":\[{"coefficient":-1,/"constant":3,"form":"-level2 + 3","levels":[{"coefficient":-9223372036854775808,/' %t.revc.json > %t.huge.json
+RUN: not %{check} %t.huge.json --record-only | FileCheck %s --check-prefix=HUGE
+HUGE: nest 0 of reversed_const: REJECTED: dimension 1 of the view of A may be below 0: its least subscript, -27670116110564327421, is -27670116110564327421 at some value of the run
+# A conjunct whose right-hand side wraps at 64 bits (4 * M, of the record of @open_roots): at
+# M = 2^62 it reads 0 and says nothing.
+RUN: sed 's/"parameters":\[{"argument":3,"coefficient":1,"source":"argument"}\],"root":2,"text":"extent 0 of root 2 >= argument 3"/"parameters":[{"argument":3,"coefficient":4,"source":"argument"}],"root":2,"text":"extent 0 of root 2 >= 4 * argument 3"/' %t.live.json > %t.wrap.json
+RUN: not %{check} %t.wrap.json --mlir %S/Inputs/dynamic_bounds.mlir | FileCheck %s --check-prefix=WRAP
+WRAP: nest 0 of open_roots: REJECTED: dimension 0 of the view of C is not kept below extent 0 of root 2: its greatest subscript plus one is argument 3, as much as 9223372036854775807; the conjunct >= 4 * argument 3 may wrap at 64 bits
+
+# 4. Fields that do not agree, or are not there.
+# A view rewritten so that the record agrees with itself (A[i][3 - k] said to be A[i][k]): by
+# the record alone the claim holds, and it is the comparison with the input that rejects it.
+RUN: sed 's/"constant":3,"form":"-level2 + 3","levels":\[{"coefficient":-1,/"constant":0,"form":"-level2 + 3","levels":[{"coefficient":1,/' %t.revc.json > %t.view.json
+RUN: %{check} %t.view.json --record-only | FileCheck %s --check-prefix=VIEW-ALONE
+VIEW-ALONE: nest 0 of reversed_const: in_bounds CONFIRMED at 64 bits: 6 subscripts, 5 by a conjunct of the guard; 6 replayed by enumeration at 4 bits; proof source live_z3; levels and views NOT compared with the input
+RUN: not %{check} %t.view.json --mlir %S/Inputs/dynamic_bounds_outcomes.mlir | FileCheck %s --check-prefix=VIEW-IR
+VIEW-IR: nest 0 of reversed_const: REJECTED: the input loads root 0 [(0, {0: 1}), (3, {2: -1})] and root 1 [(0, {2: 1}), (0, {1: 1})], and the record's views of A and B are root 0 [(0, {0: 1}), (0, {2: 1})] and root 1 [(0, {2: 1}), (0, {1: 1})]
+# A conjunct whose numbers are not what it prints.
+RUN: sed 's/{"constant":4,"dimension":1,"kind":"extent_at_least","parameters":\[\],"root":0,"text":"extent 1 of root 0 >= 4"}/{"constant":9,"dimension":1,"kind":"extent_at_least","parameters":[],"root":0,"text":"extent 1 of root 0 >= 4"}/' %t.revc.json > %t.text.json
+RUN: not %{check} %t.text.json --record-only | FileCheck %s --check-prefix=TEXT
+TEXT: nest 0 of reversed_const: REJECTED: conjunct 3 of the runtime guard prints `extent 1 of root 0 >= 4`, and its fields say `extent 1 of root 0 >= 9`
+# A level's upper bound that is not the loop's (k to 4, said to be to 3).
+RUN: sed 's/"extent":4,"level":2,"lower":0,"signed":false,"upper":4/"extent":4,"level":2,"lower":0,"signed":false,"upper":3/' %t.revc.json > %t.level.json
+RUN: not diff -q %t.revc.json %t.level.json
+RUN: not %{check} %t.level.json --mlir %S/Inputs/dynamic_bounds_outcomes.mlir | FileCheck %s --check-prefix=LEVEL
+LEVEL: nest 0 of reversed_const: REJECTED: the levels of the input run to ['argument 3', 'argument 4', 4], and the record's to ['argument 3', 'argument 4', 3]
+# A field that is not there.
+RUN: sed 's/"parameters_at_least":1,//' %t.revc.json > %t.missing.json
+RUN: not %{check} %t.missing.json --record-only | FileCheck %s --check-prefix=MISSING
+MISSING: nest 0 of reversed_const: REJECTED: the record has no `gemm.dynamic_bounds.in_bounds.parameters_at_least`
+# The proof source of a claim by a rule: the table's digest, the rule, its width, and the
+# certificate to compare them with.
+RUN: sed 's/"rule_table":"[0-9a-f]*"/"rule_table":"0000000000000000"/' %t.fast.json > %t.digest.json
+RUN: not %{check} %t.digest.json --record-only %{cert} | FileCheck %s --check-prefix=DIGEST
+DIGEST: nest 0 of open_roots: REJECTED: the record's rule table is 0000000000000000, and the certificate's is {{[0-9a-f]+}}
+RUN: sed 's/"rules":\["dynamic-bounds.unsigned"\]/"rules":["gather.pull"]/' %t.fast.json > %t.rule.json
+RUN: not %{check} %t.rule.json --record-only %{cert} | FileCheck %s --check-prefix=RULE
+RULE: nest 0 of open_roots: REJECTED: an obligation's answer is `not asked: an instance of rule dynamic-bounds.unsigned`, no instance of a rule of `gemm.dynamic_bounds.verified_rule.rules`
+RUN: sed 's/"verified_rule":{"index_width":64/"verified_rule":{"index_width":8/' %t.fast.json > %t.rulewidth.json
+RUN: not %{check} %t.rulewidth.json --record-only %{cert} | FileCheck %s --check-prefix=RULEWIDTH
+RULEWIDTH: nest 0 of open_roots: REJECTED: the rule was verified at 8 bits, and the record's claims are at 64
+RUN: sed 's/"verified_by":"offline_rule_spec"/"verified_by":"trust me"/' %t.fast.json > %t.by.json
+RUN: not %{check} %t.by.json --record-only %{cert} | FileCheck %s --check-prefix=BY
+BY: nest 0 of open_roots: REJECTED: `gemm.dynamic_bounds.verified_by` is `trust me`
+RUN: not %{check} %t.fast.json --record-only | FileCheck %s --check-prefix=NOCERT
+NOCERT: nest 0 of open_roots: REJECTED: the claim is by a rule the build verified, and no --certificate is given to compare it with
+
+# 5. A nest the reader of the input does not read is refused, not passed (@gather_rows of
+# Inputs/rule_fast_path.mlir has `rule_rewrites` and no in-bounds claim: said, and not checked).
+RUN: %gemm-opt %S/Inputs/rule_fast_path.mlir --function=gather_rows --index-bit-width=64 "--authorize=roots 0 and 1 are separate,roots 0 and 2 are separate,roots 1 and 2 are separate,roots 0 and 3 are separate,roots 1 and 3 are separate,roots 2 and 3 are separate" -o %t.gather.json
+RUN: %{check} %t.gather.json --record-only | FileCheck %s --check-prefix=GATHER
+GATHER: nest 0 of gather_rows: no in-bounds claim; `rule_rewrites` is NOT CHECKED here
+# Neither of --mlir and --record-only is no way to run it.
+RUN: not %{check} %t.revc.json 2>&1 | FileCheck %s --check-prefix=USAGE
+USAGE: check_nest_records: give RECORDS and one of --mlir INPUT and --record-only
+
+# 6. Where C is not Python. Four records at which the script stops with a Python exception
+# (no verdict, a traceback); the program rejects each. A claim that is not made, said to be
+# at the tier SYMBOLIC, without its list of conjuncts:
+RUN: sed 's/"status":"UNKNOWN","tier":"PROPOSED"},"runtime_guard":\[\],/"status":"UNKNOWN","tier":"SYMBOLIC"},/' %t.rev.json > %t.nolist.json
+RUN: not diff -q %t.rev.json %t.nolist.json
+RUN: not %{program} %t.nolist.json --record-only | FileCheck %s --check-prefix=NOLIST
+NOLIST: nest 0 of reversed: REJECTED: the record has no `gemm.dynamic_bounds.runtime_guard`
+RUN: not %python %src_root/tools/record-checker/check_nest_records.py %t.nolist.json --record-only 2>&1 | FileCheck %s --check-prefix=NOLIST-SCRIPT
+NOLIST-SCRIPT: KeyError: 'runtime_guard'
+# An obligation of a claim by a rule whose answer is a number:
+RUN: sed 's/"answer":"not asked: an instance of rule dynamic-bounds.unsigned"/"answer":7/' %t.fast.json > %t.answer.json
+RUN: not %{program} %t.answer.json --record-only %{cert} | FileCheck %s --check-prefix=ANSWER
+ANSWER: nest 0 of open_roots: REJECTED: an obligation's answer is `7`, no instance of a rule of `gemm.dynamic_bounds.verified_rule.rules`
+RUN: not %python %src_root/tools/record-checker/check_nest_records.py %t.answer.json --record-only %{cert} 2>&1 | FileCheck %s --check-prefix=ANSWER-SCRIPT
+ANSWER-SCRIPT: TypeError
+# An input whose function has no body (the braces taken out of it):
+RUN: sed 's/[{}]//g' %S/Inputs/dynamic_bounds_outcomes.mlir > %t.nobody.mlir
+RUN: not %{program} %t.revc.json --mlir %t.nobody.mlir | FileCheck %s --check-prefix=NOBODY
+NOBODY: nest 0 of reversed_const: REJECTED: the body of @reversed_const does not end
+RUN: not %python %src_root/tools/record-checker/check_nest_records.py %t.revc.json --mlir %t.nobody.mlir 2>&1 | FileCheck %s --check-prefix=NOBODY-SCRIPT
+NOBODY-SCRIPT: ValueError
+# (The fourth, a view of rank 0 compared with the input, has no case here.)
+#
+# An integer beyond 64 bits (2^64 as a level's upper bound): not read, and the claim rejected.
+# The script, whose integers have no limit, rejects it by the arithmetic.
+RUN: sed 's/"extent":4,"level":2,"lower":0,"signed":false,"upper":4/"extent":4,"level":2,"lower":0,"signed":false,"upper":18446744073709551616/' %t.revc.json > %t.beyond.json
+RUN: not %{program} %t.beyond.json --record-only | FileCheck %s --check-prefix=BEYOND
+BEYOND: nest 0 of reversed_const: REJECTED: `gemm.levels[2].upper` of the record, 18446744073709551616, is an integer beyond 64 bits, which this checker does not read
+RUN: not %python %src_root/tools/record-checker/check_nest_records.py %t.beyond.json --record-only | FileCheck %s --check-prefix=BEYOND-SCRIPT
+BEYOND-SCRIPT: nest 0 of reversed_const: REJECTED:
+# A conjunct whose right-hand side leaves 128 bits ((2^64 - 1) * M + (2^64 - 1) * N): nothing
+# wraps, and the claim is rejected. The script says the conjunct may wrap at 64 bits.
+RUN: sed 's/"parameters":\[{"argument":3,"coefficient":1,"source":"argument"}\],"root":2,"text":"extent 0 of root 2 >= argument 3"/"parameters":[{"argument":3,"coefficient":18446744073709551615,"source":"argument"},{"argument":4,"coefficient":18446744073709551615,"source":"argument"}],"root":2,"text":"extent 0 of root 2 >= 18446744073709551615 * argument 3 + 18446744073709551615 * argument 4"/' %t.live.json > %t.wider.json
+RUN: not %{program} %t.wider.json --record-only | FileCheck %s --check-prefix=WIDER
+WIDER: nest 0 of open_roots: REJECTED: the arithmetic of the claim does not fit 128 bits: nothing of it is decided here
+RUN: not %python %src_root/tools/record-checker/check_nest_records.py %t.wider.json --record-only | FileCheck %s --check-prefix=WIDER-SCRIPT
+WIDER-SCRIPT: nest 0 of open_roots: REJECTED: {{.*}}may wrap at 64 bits
+# A file that is no JSON, and one that is not there: no verdict, status 2.
+RUN: sed 's/^\[/[,/' %t.revc.json > %t.nojson.json
+RUN: not %{program} %t.nojson.json --record-only 2>&1 | FileCheck %s --check-prefix=NOJSON
+NOJSON: check_nest_records: {{.*}}.nojson.json is no JSON: a value is expected
+RUN: not %{program} %t.absent.json --record-only 2>&1 | FileCheck %s --check-prefix=ABSENT
+ABSENT: check_nest_records: cannot read {{.*}}.absent.json:
+
+# 7. The two checkers on 300 files changed at random: a record of the four above with one to
+# three of its values changed, or its input with a line changed. They print the same and end
+# with the same status, but where the script stops with an exception and the program rejects,
+# and where the program rejects for an integer beyond 64 bits or arithmetic beyond 128.
+RUN: %python %S/Inputs/compare_record_checkers.py %src_root/tools/record-checker/check_nest_records.py %{program} fuzz %t.fuzz 300 20261213 %obj_root/generated/GemmOpt/VerifiedRules.inc %t.fast.json %S/Inputs/dynamic_bounds.mlir %t.live.json %S/Inputs/dynamic_bounds.mlir %t.revc.json %S/Inputs/dynamic_bounds_outcomes.mlir %t.wide.json %S/Inputs/dynamic_bounds_outcomes.mlir | FileCheck %s --check-prefix=FUZZ
+FUZZ:      fuzz: 300 changed files (seed 20261213): {{[1-9][0-9]*}} the same; {{[0-9]+}} the script stops with an exception and the program rejects; {{[0-9]+}} the program rejects for 64 or 128 bits
+FUZZ-NEXT: fuzz: the program said {{[1-9][0-9]*}} CONFIRMED, {{[1-9][0-9]*}} REJECTED,

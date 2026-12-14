@@ -37,8 +37,10 @@ WIDE-FAST-SAME: "verified_by":"offline_rule_spec"
 
 # 2. No guard is proposed (@reversed: A[i][3 - k]). The subscript is no instance of the rule
 # (it is not one level as it is), so the fast path misses and the solver is asked. The first
-# three subscripts get a guard each; the fourth is outside without one and has a negative
-# coefficient, the analysis stops there, and the claim is UNKNOWN: the two subscripts of B
+# three subscripts get a guard each; the fourth is outside without one, and its negative
+# coefficient is on a level that runs to K, so its least value, 3 - (K - 1), has no bound and
+# no guard of an extent keeps it at 0 or above: the analysis stops there, and the claim is
+# UNKNOWN: the two subscripts of B
 # are not asked about, and the record carries no guard, the three chosen before the stop
 # being no guard of the nest.
 RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed --index-bit-width=64 %{opts} %{scope} -o %t.rev.json
@@ -46,7 +48,7 @@ RUN: FileCheck %s --check-prefix=REV < %t.rev.json
 REV:      "dynamic_bounds":{"in_bounds":{
 REV-SAME: {"answer":"sat","dimension":1,"extent":"4","index":"-level2 + 3","proved":false,"view":"A","without_guard":false},
 REV-SAME: {"answer":"","dimension":0,"extent":"4","index":"level2","proved":false,"view":"B","without_guard":false},
-REV-SAME: "queries":4,"reason":"dimension 1 of the view of A is not inside its root without a guard, and its subscript has a negative coefficient or constant: no guard is proposed for it",
+REV-SAME: "queries":4,"reason":"dimension 1 of the view of A is not inside its root without a guard, and its subscript has a negative coefficient on a level that runs to a parameter, so its least value has no bound: no guard is proposed for it",
 REV-SAME: "status":"UNKNOWN","tier":"PROPOSED"},"runtime_guard":[],"verified_by":"live_z3"}
 REV:      "status":"VERIFIED_NOT_MAPPED"
 REV-NOT:  offline_rule_spec
@@ -57,6 +59,60 @@ REV-CONTRACT-NOT: runtime guard:
 RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed --target=systolic --records=%t.rev.json | FileCheck %s --check-prefix=REV-HANDOFF
 REV-HANDOFF:      nest 0 of reversed: target systolic: refused: the contract's extents are symbols, and the record does not prove that every access of the nest is inside its root (gemm.dynamic_bounds.in_bounds)
 REV-HANDOFF-NEXT: // 0 accepted, 1 refused
+# The claim edited to PROVEN, nothing else: the first layer evaluates the least subscript
+# itself, at every value K may take, and refuses.
+RUN: sed 's/"status":"UNKNOWN","tier":"PROPOSED"},"runtime_guard"/"status":"PROVEN","tier":"SYMBOLIC"},"runtime_guard"/' %t.rev.json > %t.rev-claim.json
+RUN: not diff -q %t.rev.json %t.rev-claim.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed --target=systolic --records=%t.rev-claim.json | FileCheck %s --check-prefix=REV-CLAIM
+REV-CLAIM:     nest 0 of reversed: target systolic: refused: dimension 1 of the view of A is not kept at 0 or above: its least subscript is -9223372036854775803 at some value of the run
+REV-CLAIM-NOT: handoff:
+REV-CLAIM:     // 0 accepted, 1 refused
+
+# 2b. A negative coefficient on a level that runs to a constant (@reversed_const: A[i][3 - k],
+# k to 4, A's extents open). The least subscript is 0 and the greatest 3 by the nest's own
+# constants, so a guard is proposed, the greatest subscript plus one, and the solver proves
+# the subscript inside under it.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed_const --index-bit-width=64 %{opts} "--scope=3:1:2,4:1:2,dim(0.0):2:2,dim(0.1):4:4" -o %t.revc.json
+RUN: FileCheck %s --check-prefix=REVC < %t.revc.json
+REVC:      "dynamic_bounds":{"in_bounds":{
+REVC-SAME: {"answer":"unsat","dimension":1,"extent":"extent 1 of root 0","index":"-level2 + 3","proved":true,"view":"A","without_guard":false},
+REVC-SAME: "reason":"every subscript is below its extent at every value of the parameters that is at least 1, under the runtime guard",
+REVC-SAME: "status":"PROVEN","tier":"SYMBOLIC"},"runtime_guard":[
+REVC-SAME: {"constant":4,"dimension":1,"kind":"extent_at_least","parameters":[],"root":0,"text":"extent 1 of root 0 >= 4"},
+REVC-SAME: "verified_by":"live_z3"}
+REVC:      "status":"VERIFIED_NOT_MAPPED"
+# The first layer evaluates both ends of the subscript itself, and takes the contract.
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed_const --target=systolic --records=%t.revc.json | FileCheck %s --check-prefix=REVC-HANDOFF
+REVC-HANDOFF: nest 0 of reversed_const: target systolic: accepted
+REVC-HANDOFF: extents: M argument 3, N argument 4, K 4
+REVC-HANDOFF: runtime guard: extent 1 of root 0 >= 4
+REVC-HANDOFF: // 1 accepted, 0 refused
+# The record's constant of the subscript edited from 3 to 2, the claim left PROVEN: the least
+# subscript is then 2 - 3, and the first layer refuses.
+RUN: sed 's/"constant":3,"form":"-level2 + 3"/"constant":2,"form":"-level2 + 3"/' %t.revc.json > %t.revc-below.json
+RUN: not diff -q %t.revc.json %t.revc-below.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed_const --target=systolic --records=%t.revc-below.json | FileCheck %s --check-prefix=REVC-BELOW
+REVC-BELOW:     nest 0 of reversed_const: target systolic: refused: dimension 1 of the view of A is not kept at 0 or above: its least subscript is -1 at some value of the run
+REVC-BELOW-NOT: handoff:
+REVC-BELOW:     // 0 accepted, 1 refused
+# The constant edited to 4: the greatest subscript plus one is then 5, and the guard says 4.
+RUN: sed 's/"constant":3,"form":"-level2 + 3"/"constant":4,"form":"-level2 + 3"/' %t.revc.json > %t.revc-above.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed_const --target=systolic --records=%t.revc-above.json | FileCheck %s --check-prefix=REVC-ABOVE
+REVC-ABOVE:     nest 0 of reversed_const: target systolic: refused: dimension 1 of the view of A is not kept inside root 0 by the contract's runtime guard
+REVC-ABOVE-NOT: handoff:
+# The guard's constant edited from 4 to 3: one column short of the greatest subscript.
+RUN: sed 's/{"constant":4,"dimension":1,"kind":"extent_at_least","parameters":\[\],"root":0,"text":"extent 1 of root 0 >= 4"}/{"constant":3,"dimension":1,"kind":"extent_at_least","parameters":[],"root":0,"text":"extent 1 of root 0 >= 3"}/' %t.revc.json > %t.revc-short.json
+RUN: not diff -q %t.revc.json %t.revc-short.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed_const --target=systolic --records=%t.revc-short.json | FileCheck %s --check-prefix=REVC-SHORT
+REVC-SHORT:     nest 0 of reversed_const: target systolic: refused: dimension 1 of the view of A is not kept inside root 0 by the contract's runtime guard
+REVC-SHORT-NOT: handoff:
+# A coefficient of the least 64-bit value: the bounds do not fit 64 bits, and nothing is
+# evaluated.
+RUN: sed 's/"constant":3,"form":"-level2 + 3","levels":\[{"coefficient":-1,/"constant":3,"form":"-level2 + 3","levels":[{"coefficient":-9223372036854775808,/' %t.revc.json > %t.revc-overflow.json
+RUN: not diff -q %t.revc.json %t.revc-overflow.json
+RUN: %gemm-opt %S/Inputs/dynamic_bounds_outcomes.mlir --function=reversed_const --target=systolic --records=%t.revc-overflow.json | FileCheck %s --check-prefix=REVC-OVERFLOW
+REVC-OVERFLOW:     nest 0 of reversed_const: target systolic: refused: dimension 1 of the view of A has bounds that overflow 64 bits: whether it stays inside its root is not evaluated here
+REVC-OVERFLOW-NOT: handoff:
 
 # 3. The claim does not apply (Inputs/rule_fast_path.mlir, @past_extent: K is the constant 5
 # over roots of 4 columns). Every run leaves A at k = 4, so no run completes, the checkers

@@ -1,0 +1,545 @@
+[gg-term] event=run input="/home/steven-studio/work/gemm-opt-mlir/research/generalized-gemm/test/fuzz/data/houdini_cegis/nonunit/nonunit_probes.mlir" solver="z3 4.13.3" rlimit=20000000 timeout_ms=10000 max_proposer_queries=2500 max_checker_queries=4096 scope="" authorize=""
+[gg-term] fn=half_budget_stall event=begin fingerprint=e87cd58c1fa8e9e7ebb99c02f19794e59b86aed0636175ff91d38ac8d65d5ca3 supported=1
+[gg-term] fn=half_budget_stall q=1 stage="domain" digest=c88d7c06eec53e0c bytes=83 want_model=0 rlimit=20000000 timeout_ms=10000 answer=SAT ms=6 detail=""
+[gg-term] fn=half_budget_stall q=2 stage="proposal" digest=966d5588c7239b7e bytes=23686 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=6 detail=""
+[gg-term] fn=half_budget_stall q=2 model h0=1 h1=1 h10=1 h100=1 h101=1 h102=1 h103=0 h104=0 h105=0 h106=0 h107=0 h108=0 h109=0 h11=1 h110=0 h111=1 h112=1 h113=1 h114=1 h115=0 h116=0 h117=0 h118=0 h119=1 h12=1 h120=1 h121=1 h122=1 h123=0 h124=0 h125=0 h126=0 h127=0 h128=0 h129=1 h13=1 h130=1 h131=1 h132=1 h133=1 h134=1 h135=1 h136=1 h137=0 h138=0 h139=0 h14=1 h140=0 h141=0 h142=0 h143=0 h144=0 h145=1 h146=1 h147=1 h148=1 h149=1 h15=1 h150=1 h151=1 h152=1 h153=1 h154=1 h155=1 h156=1 h157=1 h158=1 h159=1 h16=1 h160=1 h161=1 h162=1 h163=1 h164=1 h165=1 h166=1 h167=1 h168=1 h17=1 h18=1 h19=1 h2=1 h20=0 h21=0 h22=0 h23=1 h24=1 h25=0 h26=0 h27=1 h28=1 h29=0 h3=1 h30=0 h31=1 h32=1 h33=0 h34=0 h35=1 h36=1 h37=0 h38=0 h39=1 h4=1 h40=1 h41=1 h42=1 h43=1 h44=1 h45=1 h46=1 h47=1 h48=1 h49=1 h5=1 h50=1 h51=1 h52=1 h53=1 h54=1 h55=1 h56=1 h57=0 h58=0 h59=1 h6=1 h60=1 h61=0 h62=0 h63=1 h64=1 h65=1 h66=1 h67=1 h68=1 h69=1 h7=1 h70=1 h71=1 h72=1 h73=1 h74=1 h75=1 h76=1 h77=1 h78=1 h79=1 h8=1 h80=1 h81=1 h82=1 h83=1 h84=1 h85=1 h86=1 h87=0 h88=0 h89=0 h9=1 h90=0 h91=1 h92=1 h93=1 h94=1 h95=0 h96=0 h97=0 h98=0 h99=1 p0=0 s6=0 t0=0 t101=3 t106=7 t115=5 t2=1 t3=2 t6=1
+[gg-term] fn=half_budget_stall q=3 stage="proposal" digest=ff30c9f8f3717317 bytes=17381 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=6 detail=""
+[gg-term] fn=half_budget_stall q=3 model h0=1 h1=1 h10=1 h100=1 h101=1 h102=0 h103=0 h104=0 h105=0 h106=0 h107=0 h108=1 h109=1 h11=1 h110=1 h111=1 h112=1 h113=1 h114=1 h115=1 h116=0 h117=0 h118=1 h119=1 h12=1 h13=1 h14=1 h15=1 h16=1 h17=1 h18=1 h19=1 h2=1 h20=0 h21=0 h22=0 h23=0 h24=1 h25=1 h26=1 h27=1 h28=1 h29=1 h3=1 h30=1 h31=1 h32=1 h33=1 h34=1 h35=1 h36=1 h37=1 h38=1 h39=1 h4=1 h40=1 h41=1 h42=1 h43=1 h44=1 h45=1 h46=1 h47=1 h48=1 h49=1 h5=1 h50=1 h51=1 h52=1 h53=1 h54=1 h55=1 h56=1 h57=1 h58=1 h59=1 h6=1 h60=1 h61=1 h62=1 h63=1 h64=1 h65=1 h66=1 h67=1 h68=1 h69=1 h7=1 h70=1 h71=1 h72=1 h73=1 h74=1 h75=1 h76=0 h77=0 h78=0 h79=0 h8=1 h80=0 h81=0 h82=0 h83=0 h84=1 h85=1 h86=1 h87=1 h88=1 h89=1 h9=1 h90=1 h91=1 h92=1 h93=1 h94=1 h95=1 h96=1 h97=1 h98=0 h99=0 p0=56 s6=0
+[gg-term] fn=half_budget_stall q=4 stage="proposal" digest=eb3433495441f5da bytes=14351 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=4 model h0=1 h1=1 h10=1 h11=1 h12=1 h13=1 h14=1 h15=1 h16=1 h17=1 h18=1 h19=1 h2=1 h20=1 h21=1 h22=1 h23=1 h24=1 h25=1 h26=1 h27=1 h28=1 h29=1 h3=1 h30=1 h31=1 h32=1 h33=1 h34=1 h35=1 h36=1 h37=1 h38=1 h39=1 h4=1 h40=1 h41=1 h42=1 h43=1 h44=1 h45=1 h46=1 h47=1 h48=1 h49=1 h5=1 h50=1 h51=1 h52=1 h53=1 h54=1 h55=1 h56=1 h57=1 h58=1 h59=1 h6=1 h60=1 h61=1 h62=1 h63=1 h64=1 h65=1 h66=1 h67=1 h68=1 h69=1 h7=1 h70=1 h71=1 h72=1 h73=1 h74=1 h75=1 h76=0 h77=0 h78=1 h79=1 h8=1 h80=1 h81=1 h82=0 h83=0 h84=1 h85=1 h86=1 h87=1 h88=1 h89=1 h9=1 h90=1 h91=1 h92=1 h93=1 h94=1 h95=1 h96=1 h97=1 p0=58 s6=128
+[gg-term] fn=half_budget_stall q=5 stage="proposal" digest=d1d83a1fd724a292 bytes=13789 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=5 model h0=1 h1=1 h10=1 h11=1 h12=1 h13=1 h14=1 h15=1 h16=1 h17=1 h18=1 h19=1 h2=1 h20=1 h21=1 h22=1 h23=1 h24=1 h25=1 h26=1 h27=1 h28=1 h29=1 h3=1 h30=1 h31=1 h32=1 h33=1 h34=1 h35=1 h36=1 h37=1 h38=1 h39=1 h4=1 h40=1 h41=1 h42=1 h43=1 h44=1 h45=1 h46=1 h47=1 h48=1 h49=1 h5=1 h50=1 h51=1 h52=1 h53=1 h54=1 h55=1 h56=1 h57=1 h58=1 h59=1 h6=1 h60=1 h61=1 h62=1 h63=1 h64=1 h65=1 h66=1 h67=1 h68=1 h69=1 h7=1 h70=1 h71=1 h72=1 h73=1 h74=1 h75=1 h76=0 h77=0 h78=1 h79=1 h8=1 h80=1 h81=1 h82=1 h83=1 h84=1 h85=1 h86=1 h87=1 h88=1 h89=1 h9=1 h90=1 h91=1 h92=1 h93=1 p0=69 s6=1
+[gg-term] fn=half_budget_stall q=6 stage="proposal" digest=c36417ee5d747667 bytes=13508 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=7 stage="proposal" digest=8b652ed0501303ac bytes=29584 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=5 detail=""
+[gg-term] fn=half_budget_stall q=8 stage="proposal" digest=78eb68c1d9f439c0 bytes=27330 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=8 model h0=1 h1=1 h10=1 h11=1 h12=1 h13=1 h14=1 h15=1 h16=1 h17=1 h18=1 h19=1 h2=1 h20=0 h21=0 h22=1 h23=1 h24=0 h25=0 h26=1 h27=1 h28=0 h29=0 h3=1 h30=1 h31=1 h32=0 h33=0 h34=0 h35=0 h36=0 h37=0 h38=0 h39=0 h4=1 h40=0 h41=0 h42=1 h43=1 h44=1 h45=1 h46=1 h47=1 h48=1 h49=1 h5=1 h50=1 h51=1 h52=1 h53=1 h54=1 h55=1 h56=1 h57=1 h58=1 h59=1 h6=1 h60=1 h61=1 h62=1 h63=1 h64=1 h65=1 h66=1 h67=1 h68=1 h69=1 h7=1 h70=1 h71=1 h72=1 h73=1 h74=1 h75=1 h76=1 h77=1 h78=0 h79=0 h8=0 h80=0 h81=0 h82=0 h83=0 h84=1 h85=1 h86=1 h87=1 h88=1 h89=1 h9=0 h90=1 h91=1 p0=32 s0=0 s1=1 s2=2 s3=64 s4=0 s5=32 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=9 stage="proposal" digest=f895de42a7ad10e1 bytes=22700 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=9 model h0=1 h1=1 h10=1 h11=1 h12=1 h13=1 h14=1 h15=1 h16=1 h17=1 h18=1 h19=1 h2=1 h20=1 h21=1 h22=1 h23=1 h24=1 h25=1 h26=1 h27=1 h28=1 h29=1 h3=1 h30=1 h31=1 h32=1 h33=1 h34=1 h35=1 h36=1 h37=1 h38=1 h39=1 h4=1 h40=1 h41=1 h42=1 h43=1 h44=1 h45=1 h46=0 h47=0 h48=0 h49=0 h5=1 h50=0 h51=0 h52=0 h53=0 h54=1 h55=1 h56=1 h57=1 h58=1 h59=1 h6=1 h60=1 h61=1 h62=1 h63=1 h64=1 h65=1 h66=1 h67=1 h7=1 h8=1 h9=1 p0=1 s0=0 s1=1 s2=2 s3=2 s4=0 s5=1 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=10 stage="proposal" digest=52d605b129173365 bytes=21342 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=7 detail=""
+[gg-term] fn=half_budget_stall q=11 stage="proposal" digest=28d21d1a3b3a7501 bytes=12810 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=12 stage="proposal" digest=d767de8e619d9882 bytes=8827 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=13 stage="proposal" digest=189dc3906247336f bytes=19638 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=7 detail=""
+[gg-term] fn=half_budget_stall q=13 model h0=1 h1=1 h10=1 h11=1 h12=1 h13=1 h14=1 h15=1 h16=1 h17=1 h18=1 h19=1 h2=1 h20=1 h21=1 h22=1 h23=1 h24=1 h25=1 h26=0 h27=0 h28=1 h29=1 h3=1 h30=0 h31=0 h32=1 h33=1 h34=0 h35=0 h36=0 h37=0 h38=0 h39=0 h4=1 h40=0 h41=0 h42=0 h43=0 h44=0 h45=0 h46=0 h47=0 h48=0 h49=0 h5=1 h50=1 h51=1 h52=1 h53=1 h54=1 h55=1 h56=1 h57=1 h58=1 h59=1 h6=1 h7=1 h8=0 h9=0 p0=63 s0=0 s1=1 s2=2 s3=126 s4=54 s5=63 s6=54 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=14 stage="proposal" digest=3647006b866dbfe5 bytes=15561 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=14 model h0=1 h1=1 h10=1 h11=1 h12=1 h13=1 h14=1 h15=1 h16=1 h17=1 h18=1 h19=1 h2=1 h20=1 h21=1 h22=1 h23=1 h24=1 h25=1 h26=1 h27=1 h28=1 h29=1 h3=1 h30=1 h31=1 h32=1 h33=1 h34=0 h35=0 h36=1 h37=1 h4=1 h5=1 h6=1 h7=1 h8=1 h9=1 p0=62 s0=0 s1=1 s2=2 s3=124 s4=122 s5=62 s6=122 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=15 stage="proposal" digest=414a029429e42d55 bytes=15161 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=16 stage="proposal" digest=62c67c09a478d86f bytes=11098 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=7 detail=""
+[gg-term] fn=half_budget_stall q=17 stage="proposal" digest=ad897db9584b38a6 bytes=8165 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=18 stage="proposal" digest=265db5c29c98c6df bytes=5057 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=19 stage="proposal" digest=c76e9cf8d010f6ef bytes=11623 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=10 detail=""
+[gg-term] fn=half_budget_stall q=20 stage="proposal" digest=62c67c09a478d86f bytes=11098 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=9 detail=""
+[gg-term] fn=half_budget_stall q=21 stage="proposal" digest=ad897db9584b38a6 bytes=8165 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=22 stage="proposal" digest=0921da16fcc4bbdc bytes=6330 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=6 detail=""
+[gg-term] fn=half_budget_stall q=22 model p0=36 s0=0 s1=1 s2=2 s3=72 s4=62 s5=0 s6=62 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=62 u1=0 u2=72 u3=36
+[gg-term] fn=half_budget_stall q=23 stage="invariant synthesis, equality" digest=18f6375058b13716 bytes=439 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=23 model k=1 k0=0 k1=0 k2=0 k3=0
+[gg-term] fn=half_budget_stall q=24 stage="proposal" digest=34b0880a5022871d bytes=1078 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=24 model p0=0 s3=0 s4=0 s5=0 t0=0 t2=1 u0=0 u1=0 u2=0 u3=0 v0=0 v1=0 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=25 stage="invariant synthesis, equality" digest=63dec0df380ade9c bytes=518 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=25 model k=0 k0=0 k1=0 k2=1 k3=0
+[gg-term] fn=half_budget_stall q=26 stage="proposal" digest=92eeeb38c61f6721 bytes=1182 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=half_budget_stall q=26 model p0=64 s3=0 s4=0 s5=0 u0=0 u1=0 u2=0 u3=64 v0=0 v1=64 v2=128 v3=64
+[gg-term] fn=half_budget_stall q=27 stage="invariant synthesis, equality" digest=a680f0806617cec6 bytes=605 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=27 model k=0 k0=1 k1=0 k2=0 k3=0
+[gg-term] fn=half_budget_stall q=28 stage="proposal" digest=688ff19a0233bc0b bytes=1182 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=29 stage="proposal" digest=c67724224fd8a6aa bytes=7430 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=30 stage="proposal" digest=fab5c7336fbe2096 bytes=7426 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=6 detail=""
+[gg-term] fn=half_budget_stall q=30 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=0 s5=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=0 u1=2 u2=4 u3=2 v0=2 v1=2 v2=4 v3=2
+[gg-term] fn=half_budget_stall q=31 stage="invariant synthesis, equality" digest=adeaf82b82ab937d bytes=759 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=31 model k=0 k0=-4 k1=-4 k2=-4 k3=-4
+[gg-term] fn=half_budget_stall q=32 stage="proposal" digest=c620185179f2aae6 bytes=1459 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=32 model p0=9 s3=0 s4=0 s5=0 u0=0 u1=0 u2=0 u3=9 v0=0 v1=9 v2=18 v3=9
+[gg-term] fn=half_budget_stall q=33 stage="invariant synthesis, equality" digest=02ea614680b60080 bytes=839 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=33 model k=0 k0=0 k1=-4 k2=0 k3=4
+[gg-term] fn=half_budget_stall q=34 stage="proposal" digest=3baebe8f0493eb3c bytes=1342 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=35 stage="proposal" digest=03eebfcbacaff00a bytes=7690 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=6 detail=""
+[gg-term] fn=half_budget_stall q=35 model p0=16 s0=0 s1=1 s2=2 s3=32 s4=30 s5=16 s6=30 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=30 u1=16 u2=32 u3=16 v0=32 v1=15 v2=32 v3=16
+[gg-term] fn=half_budget_stall q=36 stage="invariant synthesis, equality" digest=dee90971d508a464 bytes=1001 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=5 detail=""
+[gg-term] fn=half_budget_stall q=37 stage="proposal" digest=0921da16fcc4bbdc bytes=6330 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=37 model p0=36 s0=0 s1=1 s2=2 s3=72 s4=62 s5=0 s6=62 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=62 u1=0 u2=72 u3=36
+[gg-term] fn=half_budget_stall q=38 stage="invariant synthesis, bound" digest=0125aad3d5b22227 bytes=427 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=38 model k=-1 k0=0 k1=0 k2=0 k3=0
+[gg-term] fn=half_budget_stall q=39 stage="proposal" digest=f3c1b33cb01dddbf bytes=1143 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=39 model p0=0 s3=0 s4=0 s5=0 t0=0 t1836=8191 t1837=0 u0=0 u1=0 u2=0 u3=0 v0=0 v1=0 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=40 stage="invariant synthesis, bound" digest=366fa5bd92d455e4 bytes=497 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=40 model k=0 k0=-1 k1=0 k2=0 k3=0
+[gg-term] fn=half_budget_stall q=41 stage="proposal" digest=49f3961b80e0c93f bytes=1314 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=42 stage="proposal" digest=1209bc704d4a4964 bytes=7681 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=43 stage="proposal" digest=cb24eb5e035af1e5 bytes=7677 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=half_budget_stall q=43 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=0 s5=2 s6=0 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=0 u1=2 u2=4 u3=2 v0=2 v1=2 v2=4 v3=2
+[gg-term] fn=half_budget_stall q=44 stage="invariant synthesis, bound" digest=9df22bd476ad96ef bytes=633 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=44 model k=0 k0=-1 k1=-1 k2=0 k3=0
+[gg-term] fn=half_budget_stall q=45 stage="proposal" digest=35acf5da4a509d4b bytes=1485 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=45 model p0=64 s3=0 s4=0 s5=0 u0=0 u1=0 u2=0 u3=64 v0=0 v1=64 v2=128 v3=64
+[gg-term] fn=half_budget_stall q=46 stage="invariant synthesis, bound" digest=3e57525941ef4ef2 bytes=711 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=46 model k=4 k0=3 k1=3 k2=-1 k3=-4
+[gg-term] fn=half_budget_stall q=47 stage="proposal" digest=406c31548de098e0 bytes=1912 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=47 model p0=88 s3=0 s4=0 s5=0 u0=0 u1=0 u2=0 u3=88 v0=0 v1=88 v2=176 v3=88
+[gg-term] fn=half_budget_stall q=48 stage="invariant synthesis, bound" digest=5d3fcde07d49998a bytes=788 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=48 model k=0 k0=3 k1=4 k2=-1 k3=-4
+[gg-term] fn=half_budget_stall q=49 stage="proposal" digest=44d9e18665de3fef bytes=1912 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=49 model p0=32 s3=0 s4=0 s5=0 u0=0 u1=0 u2=0 u3=32 v0=0 v1=32 v2=64 v3=32
+[gg-term] fn=half_budget_stall q=50 stage="invariant synthesis, bound" digest=5d4e2c3c7fadda28 bytes=861 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=50 model k=0 k0=0 k1=1 k2=0 k3=-1
+[gg-term] fn=half_budget_stall q=51 stage="proposal" digest=83a824141a1ff9be bytes=1473 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=52 stage="proposal" digest=931b45b34908a686 bytes=7955 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=half_budget_stall q=52 model p0=12 s0=0 s1=1 s2=2 s3=24 s4=6 s5=12 s6=6 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=6 u1=12 u2=24 u3=12 v0=8 v1=11 v2=24 v3=12
+[gg-term] fn=half_budget_stall q=53 stage="invariant synthesis, bound" digest=90a57b256e04ea33 bytes=1003 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=53 model k=2 k0=-1 k1=2 k2=0 k3=-2
+[gg-term] fn=half_budget_stall q=54 stage="proposal" digest=82de66506c4fe1e4 bytes=1694 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=55 stage="proposal" digest=95d9a84e23f5836e bytes=8349 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=7 detail=""
+[gg-term] fn=half_budget_stall q=55 model p0=24 s0=0 s1=1 s2=2 s3=48 s4=2 s5=24 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=2 u1=24 u2=48 u3=24 v0=4 v1=23 v2=48 v3=24
+[gg-term] fn=half_budget_stall q=56 stage="invariant synthesis, bound" digest=7f5e548a87989f39 bytes=1145 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=9 detail=""
+[gg-term] fn=half_budget_stall q=56 model k=4 k0=-3 k1=-3 k2=0 k3=4
+[gg-term] fn=half_budget_stall q=57 stage="proposal" digest=f19dc930cdd93bb9 bytes=1644 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=58 stage="proposal" digest=5b3c30151c50c587 bytes=8299 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=10 detail=""
+[gg-term] fn=half_budget_stall q=58 model p0=48 s0=0 s1=1 s2=2 s3=96 s4=54 s5=11 s6=54 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=54 u1=11 u2=96 u3=48 v0=56 v1=10 v2=96 v3=48
+[gg-term] fn=half_budget_stall q=59 stage="invariant synthesis, bound" digest=053e58274a48c6ab bytes=1289 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=59 model k=4 k0=-3 k1=-2 k2=0 k3=3
+[gg-term] fn=half_budget_stall q=60 stage="proposal" digest=51cd8e9f0efb9a19 bytes=1741 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=61 stage="proposal" digest=b69b167e7922429a bytes=8396 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=61 model p0=62 s0=0 s1=1 s2=2 s3=124 s4=62 s5=1 s6=62 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=62 u1=1 u2=124 u3=62 v0=64 v1=0 v2=124 v3=62
+[gg-term] fn=half_budget_stall q=62 stage="invariant synthesis, bound" digest=ebf41a5a3a25de59 bytes=1433 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=33 detail=""
+[gg-term] fn=half_budget_stall q=62 model k=3 k0=0 k1=3 k2=-3 k3=3
+[gg-term] fn=half_budget_stall q=63 stage="proposal" digest=ff722a33ee18a8eb bytes=1588 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=5 detail=""
+[gg-term] fn=half_budget_stall q=64 stage="proposal" digest=691e5922f44d976b bytes=8183 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=7 detail=""
+[gg-term] fn=half_budget_stall q=64 model p0=17 s0=0 s1=1 s2=2 s3=34 s4=18 s5=16 s6=18 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=18 u1=16 u2=34 u3=17 v0=20 v1=15 v2=34 v3=17
+[gg-term] fn=half_budget_stall q=65 stage="invariant synthesis, bound" digest=f4a822fe7342a7d5 bytes=1577 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=12 detail=""
+[gg-term] fn=half_budget_stall q=65 model k=4 k0=-3 k1=-1 k2=-1 k3=4
+[gg-term] fn=half_budget_stall q=66 stage="proposal" digest=3333e8ec8841326e bytes=1865 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=67 stage="proposal" digest=19038710a2b1e5f8 bytes=8577 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=9 detail=""
+[gg-term] fn=half_budget_stall q=67 model p0=16 s0=0 s1=1 s2=2 s3=32 s4=6 s5=15 s6=6 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=6 u1=15 u2=32 u3=16 v0=8 v1=14 v2=32 v3=16
+[gg-term] fn=half_budget_stall q=68 stage="invariant synthesis, bound" digest=96c3d75bc4eaa7be bytes=1719 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=19 detail=""
+[gg-term] fn=half_budget_stall q=68 model k=4 k0=-1 k1=0 k2=-2 k3=4
+[gg-term] fn=half_budget_stall q=69 stage="proposal" digest=5bd0ed8664b15313 bytes=1753 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=70 stage="proposal" digest=83cf96f46e0433de bytes=8233 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=7 detail=""
+[gg-term] fn=half_budget_stall q=71 stage="proposal" digest=2e184613e6ace76a bytes=8229 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=6 detail=""
+[gg-term] fn=half_budget_stall q=71 model p0=8 s0=0 s1=1 s2=2 s3=16 s4=4 s5=4 s6=4 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=4 u1=4 u2=16 u3=8 v0=6 v1=4 v2=16 v3=8
+[gg-term] fn=half_budget_stall q=72 stage="invariant synthesis, bound" digest=93dd00175940edfc bytes=1857 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=18 detail=""
+[gg-term] fn=half_budget_stall q=72 model k=4 k0=-3 k1=3 k2=0 k3=-2
+[gg-term] fn=half_budget_stall q=73 stage="proposal" digest=15f910cbd280fea9 bytes=1741 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=74 stage="proposal" digest=a0a5af43f4037106 bytes=8396 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=74 model p0=62 s0=0 s1=1 s2=2 s3=124 s4=18 s5=60 s6=18 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=18 u1=60 u2=124 u3=62 v0=20 v1=59 v2=124 v3=62
+[gg-term] fn=half_budget_stall q=75 stage="invariant synthesis, bound" digest=6c52f0e04600d57a bytes=2003 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=87 detail=""
+[gg-term] fn=half_budget_stall q=75 model k=3 k0=-1 k1=-1 k2=0 k3=1
+[gg-term] fn=half_budget_stall q=76 stage="proposal" digest=95c6fb4c19741d6b bytes=1691 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=77 stage="proposal" digest=dd815403710279d0 bytes=8346 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=7 detail=""
+[gg-term] fn=half_budget_stall q=77 model p0=60 s0=0 s1=1 s2=2 s3=120 s4=62 s5=1 s6=62 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=62 u1=1 u2=120 u3=60 v0=64 v1=0 v2=120 v3=60
+[gg-term] fn=half_budget_stall q=78 stage="invariant synthesis, bound" digest=71e655e245eb7916 bytes=2147 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=66 detail=""
+[gg-term] fn=half_budget_stall q=78 model k=4 k0=-1 k1=-1 k2=0 k3=1
+[gg-term] fn=half_budget_stall q=79 stage="proposal" digest=6fc6f914173b4288 bytes=1691 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=80 stage="proposal" digest=d49b0260a9a6a21c bytes=8346 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=7 detail=""
+[gg-term] fn=half_budget_stall q=80 model p0=63 s0=0 s1=1 s2=2 s3=126 s4=66 s5=1 s6=66 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=66 u1=1 u2=126 u3=63 v0=68 v1=0 v2=126 v3=63
+[gg-term] fn=half_budget_stall q=81 stage="invariant synthesis, bound" digest=e49c3059c9ce32ea bytes=2291 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=187 detail=""
+[gg-term] fn=half_budget_stall q=81 model k=0 k0=-1 k1=4 k2=-3 k3=3
+[gg-term] fn=half_budget_stall q=82 stage="proposal" digest=87b483c3833ef6bc bytes=1912 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=5 detail=""
+[gg-term] fn=half_budget_stall q=83 stage="proposal" digest=a79ce52ca62bfcac bytes=8624 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=83 model p0=27 s0=0 s1=1 s2=2 s3=54 s4=6 s5=22 s6=6 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=6 u1=22 u2=54 u3=27 v0=8 v1=21 v2=54 v3=27
+[gg-term] fn=half_budget_stall q=84 stage="invariant synthesis, bound" digest=864f58ec4a2ff266 bytes=2433 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=81 detail=""
+[gg-term] fn=half_budget_stall q=84 model k=0 k0=-3 k1=-1 k2=0 k3=4
+[gg-term] fn=half_budget_stall q=85 stage="proposal" digest=50d62736c3da6647 bytes=1694 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=86 stage="proposal" digest=7ffa620b153b0a50 bytes=8349 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=7 detail=""
+[gg-term] fn=half_budget_stall q=86 model p0=62 s0=0 s1=1 s2=2 s3=124 s4=82 s5=1 s6=82 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=82 u1=1 u2=124 u3=62 v0=84 v1=0 v2=124 v3=62
+[gg-term] fn=half_budget_stall q=87 stage="invariant synthesis, bound" digest=1c971618ea23ff16 bytes=2577 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=280 detail=""
+[gg-term] fn=half_budget_stall q=87 model k=0 k0=-4 k1=2 k2=1 k3=0
+[gg-term] fn=half_budget_stall q=88 stage="proposal" digest=15020a671e028307 bytes=1750 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=89 stage="proposal" digest=52986092896c507f bytes=8347 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=7 detail=""
+[gg-term] fn=half_budget_stall q=89 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=42 s5=33 s6=42 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=42 u1=33 u2=110 u3=55 v0=44 v1=32 v2=110 v3=55
+[gg-term] fn=half_budget_stall q=90 stage="invariant synthesis, bound" digest=74d0e4b0bd093f24 bytes=2723 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=226 detail=""
+[gg-term] fn=half_budget_stall q=90 model k=4 k0=-4 k1=1 k2=-1 k3=4
+[gg-term] fn=half_budget_stall q=91 stage="proposal" digest=d5c4715d9587be7b bytes=1912 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=92 stage="proposal" digest=bc94e82131e56403 bytes=8624 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=92 model p0=12 s0=0 s1=1 s2=2 s3=24 s4=10 s5=12 s6=10 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=10 u1=12 u2=24 u3=12 v0=12 v1=11 v2=24 v3=12
+[gg-term] fn=half_budget_stall q=93 stage="invariant synthesis, bound" digest=564099ab6e7fe21c bytes=2867 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=220 detail=""
+[gg-term] fn=half_budget_stall q=93 model k=3 k0=-4 k1=2 k2=1 k3=0
+[gg-term] fn=half_budget_stall q=94 stage="proposal" digest=7f9aa7a68da9e043 bytes=1797 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=95 stage="proposal" digest=122575278ec0908c bytes=8394 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=95 model p0=8 s0=0 s1=1 s2=2 s3=16 s4=6 s5=3 s6=6 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=6 u1=3 u2=16 u3=8 v0=8 v1=2 v2=16 v3=8
+[gg-term] fn=half_budget_stall q=96 stage="invariant synthesis, bound" digest=9326c6f9e8ee3d93 bytes=3005 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=247 detail=""
+[gg-term] fn=half_budget_stall q=96 model k=4 k0=-3 k1=4 k2=-1 k3=0
+[gg-term] fn=half_budget_stall q=97 stage="proposal" digest=50e12d9219ec7995 bytes=1753 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=98 stage="proposal" digest=57eaffd6f26b9b0a bytes=8350 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=98 model p0=56 s0=0 s1=1 s2=2 s3=112 s4=30 s5=51 s6=30 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=30 u1=51 u2=112 u3=56 v0=32 v1=50 v2=112 v3=56
+[gg-term] fn=half_budget_stall q=99 stage="invariant synthesis, bound" digest=4319ad4031ba3343 bytes=3151 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=221 detail=""
+[gg-term] fn=half_budget_stall q=99 model k=3 k0=-3 k1=3 k2=-1 k3=1
+[gg-term] fn=half_budget_stall q=100 stage="proposal" digest=61e8e923879b6a6b bytes=1912 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=101 stage="proposal" digest=b195f0c7d8d07b40 bytes=8624 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=9 detail=""
+[gg-term] fn=half_budget_stall q=101 model p0=47 s0=0 s1=1 s2=2 s3=94 s4=18 s5=33 s6=18 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=18 u1=33 u2=94 u3=47 v0=20 v1=32 v2=94 v3=47
+[gg-term] fn=half_budget_stall q=102 stage="invariant synthesis, bound" digest=e153884ba63496d7 bytes=3295 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=280 detail=""
+[gg-term] fn=half_budget_stall q=102 model k=3 k0=-4 k1=4 k2=-1 k3=1
+[gg-term] fn=half_budget_stall q=103 stage="proposal" digest=246c0490fda9cbb5 bytes=1959 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=104 stage="proposal" digest=47db4ec804af75b2 bytes=8671 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=104 model p0=7 s0=0 s1=1 s2=2 s3=14 s4=6 s5=7 s6=6 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=6 u1=7 u2=14 u3=7 v0=8 v1=6 v2=14 v3=7
+[gg-term] fn=half_budget_stall q=105 stage="invariant synthesis, bound" digest=c9b858a938225415 bytes=3433 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=231 detail=""
+[gg-term] fn=half_budget_stall q=105 model k=4 k0=-2 k1=-2 k2=0 k3=3
+[gg-term] fn=half_budget_stall q=106 stage="proposal" digest=3dd5184502fa10e8 bytes=1691 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=107 stage="proposal" digest=f8a5c82e555cff55 bytes=8346 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=107 model p0=37 s0=0 s1=1 s2=2 s3=74 s4=26 s5=31 s6=26 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=26 u1=31 u2=74 u3=37 v0=28 v1=30 v2=74 v3=37
+[gg-term] fn=half_budget_stall q=108 stage="proposal" digest=554403fb86a7fc8f bytes=8500 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=7 detail=""
+[gg-term] fn=half_budget_stall q=109 stage="proposal" digest=523d4dc6e2a07611 bytes=8271 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=110 stage="proposal" digest=bb7ffaae9cbbd799 bytes=7309 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=110 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=111 stage="proposal" digest=9394c5022c3d11f7 bytes=7309 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=112 stage="proposal" digest=f2f43cea99dff4f3 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=112 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=113 stage="proposal" digest=bf2cf19ecc686cb4 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=114 stage="proposal" digest=6b003b1e36f4e369 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=114 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=115 stage="proposal" digest=8e895f73303cf480 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=116 stage="proposal" digest=9d9786b8bb231b3f bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=116 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=117 stage="proposal" digest=ff90d7404b38c566 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=118 stage="proposal" digest=b0e1211a86015624 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=118 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=119 stage="proposal" digest=25971bf06d8b4bcb bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=120 stage="proposal" digest=e49ce55d53c03b7f bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=120 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=121 stage="proposal" digest=8415d2daae5f38b8 bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=122 stage="proposal" digest=7521766f14049cfc bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=122 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=123 stage="proposal" digest=9f31d4dfe6839119 bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=124 stage="proposal" digest=c91185e51895a4fa bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=124 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=125 stage="proposal" digest=f54b703e8fb46757 bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=126 stage="proposal" digest=fcbbeae09109bd77 bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=126 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=127 stage="proposal" digest=ad7b4422bf9951db bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=128 stage="proposal" digest=b930cfe640a5d594 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=128 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=129 stage="proposal" digest=602cc8539f880961 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=130 stage="proposal" digest=079d2d705981329f bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=130 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=131 stage="proposal" digest=4fa9f70a09e9f37c bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=132 stage="proposal" digest=d8d95c0c127a1ac1 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=132 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=133 stage="proposal" digest=669c9aa3f4a59737 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=134 stage="proposal" digest=456f608ca9b7bfc1 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=134 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=135 stage="proposal" digest=eaff46436db69a72 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=136 stage="proposal" digest=8caacb4df1e9ab1a bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=136 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=137 stage="proposal" digest=d048705ad9b002fe bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=138 stage="proposal" digest=5ac0c31108a1ab1b bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=138 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=139 stage="proposal" digest=947733904d86e654 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=140 stage="proposal" digest=c0bb78f734c41c40 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=140 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=141 stage="proposal" digest=ec60ba669e0f8f60 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=142 stage="proposal" digest=3cd5334b533d3ea6 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=142 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=143 stage="proposal" digest=19da46cb6100608e bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=144 stage="proposal" digest=1c7ad6daaf80484c bytes=6541 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=144 model d0=0 d1=0 d2=0 d3=0 p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=145 stage="proposal" digest=aa5a7f884d7b322c bytes=7523 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=145 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=108 u1=110 u2=0 u3=0 v0=108 v1=110 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=146 stage="(declare-const a0 Int)" digest=c082245f9cff30aa bytes=607 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=147 stage="proposal" digest=75e4dfd5226d0ea6 bytes=7523 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=147 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=2 u1=4 u2=0 u3=0 v0=2 v1=4 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=148 stage="(declare-const a0 Int)" digest=f1e41f7ce03738aa bytes=591 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=149 stage="proposal" digest=731be70b52057e4d bytes=7236 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=149 model p0=36 s0=0 s1=1 s2=2 s3=72 s4=62 s5=0 s6=62 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=62 u1=72 u2=0 u3=0 v0=62 v1=72 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=150 stage="proposal" digest=f736cab9d7e7208e bytes=7236 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=150 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=108 u1=110 u2=0 u3=0 v0=108 v1=110 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=151 stage="proposal" digest=387a7c5a61db8866 bytes=8659 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=7 detail=""
+[gg-term] fn=half_budget_stall q=152 stage="proposal" digest=f4a72576e42e6f60 bytes=8430 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=8 detail=""
+[gg-term] fn=half_budget_stall q=153 stage="proposal" digest=c3e5fda414f1d0b1 bytes=7412 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=153 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=154 stage="proposal" digest=6fa6c08de5b6ab45 bytes=7412 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=155 stage="proposal" digest=f2f43cea99dff4f3 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=155 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=156 stage="proposal" digest=bf2cf19ecc686cb4 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=157 stage="proposal" digest=6b003b1e36f4e369 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=157 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=158 stage="proposal" digest=8e895f73303cf480 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=159 stage="proposal" digest=9d9786b8bb231b3f bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=159 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=160 stage="proposal" digest=ff90d7404b38c566 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=161 stage="proposal" digest=b0e1211a86015624 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=161 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=162 stage="proposal" digest=25971bf06d8b4bcb bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=163 stage="proposal" digest=e49ce55d53c03b7f bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=163 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=164 stage="proposal" digest=8415d2daae5f38b8 bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=165 stage="proposal" digest=7521766f14049cfc bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=165 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=166 stage="proposal" digest=9f31d4dfe6839119 bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=167 stage="proposal" digest=c91185e51895a4fa bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=167 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=168 stage="proposal" digest=f54b703e8fb46757 bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=169 stage="proposal" digest=fcbbeae09109bd77 bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=169 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=170 stage="proposal" digest=ad7b4422bf9951db bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=171 stage="proposal" digest=b930cfe640a5d594 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=171 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=172 stage="proposal" digest=602cc8539f880961 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=173 stage="proposal" digest=079d2d705981329f bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=173 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=174 stage="proposal" digest=4fa9f70a09e9f37c bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=175 stage="proposal" digest=d8d95c0c127a1ac1 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=175 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=176 stage="proposal" digest=669c9aa3f4a59737 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=177 stage="proposal" digest=456f608ca9b7bfc1 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=177 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=178 stage="proposal" digest=eaff46436db69a72 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=179 stage="proposal" digest=8caacb4df1e9ab1a bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=179 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=180 stage="proposal" digest=d048705ad9b002fe bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=181 stage="proposal" digest=5ac0c31108a1ab1b bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=181 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=182 stage="proposal" digest=947733904d86e654 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=183 stage="proposal" digest=c0bb78f734c41c40 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=183 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=184 stage="proposal" digest=ec60ba669e0f8f60 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=185 stage="proposal" digest=3cd5334b533d3ea6 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=185 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=186 stage="proposal" digest=19da46cb6100608e bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=187 stage="proposal" digest=1c7ad6daaf80484c bytes=6541 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=187 model d0=0 d1=0 d2=0 d3=0 p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=188 stage="proposal" digest=aa5a7f884d7b322c bytes=7523 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=188 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=108 u1=110 u2=0 u3=0 v0=108 v1=110 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=189 stage="(declare-const a0 Int)" digest=c082245f9cff30aa bytes=607 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=190 stage="proposal" digest=75e4dfd5226d0ea6 bytes=7523 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=190 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=2 u1=4 u2=0 u3=0 v0=2 v1=4 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=191 stage="(declare-const a0 Int)" digest=f1e41f7ce03738aa bytes=591 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=192 stage="proposal" digest=731be70b52057e4d bytes=7236 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=192 model p0=36 s0=0 s1=1 s2=2 s3=72 s4=62 s5=0 s6=62 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=62 u1=72 u2=0 u3=0 v0=62 v1=72 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=193 stage="proposal" digest=f736cab9d7e7208e bytes=7236 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=193 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=108 u1=110 u2=0 u3=0 v0=108 v1=110 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=194 stage="proposal" digest=3e48dd9354203120 bytes=8500 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=6 detail=""
+[gg-term] fn=half_budget_stall q=194 model p0=63 s0=0 s1=1 s2=2 s3=126 s4=122 s5=1 s6=122 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=195 stage="proposal" digest=5607fbb03dda3b27 bytes=8500 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=6 detail=""
+[gg-term] fn=half_budget_stall q=195 model p0=63 s0=0 s1=1 s2=2 s3=126 s4=74 s5=1 s6=74 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=196 stage="proposal" digest=ee8a455de6a01836 bytes=8659 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=6 detail=""
+[gg-term] fn=half_budget_stall q=196 model p0=63 s0=0 s1=1 s2=2 s3=126 s4=122 s5=1 s6=122 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=197 stage="proposal" digest=802003d66a035546 bytes=8659 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=6 detail=""
+[gg-term] fn=half_budget_stall q=197 model p0=63 s0=0 s1=1 s2=2 s3=126 s4=122 s5=1 s6=122 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=198 stage="proposal" digest=ef5fc35133e0e785 bytes=8499 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=half_budget_stall q=198 model p0=63 s0=0 s1=1 s2=2 s3=126 s4=74 s5=33 s6=74 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=199 stage="proposal" digest=be20bab6abd2384d bytes=8499 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=half_budget_stall q=199 model p0=63 s0=0 s1=1 s2=2 s3=126 s4=74 s5=9 s6=74 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=200 stage="proposal" digest=b8933419687decd1 bytes=8658 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=half_budget_stall q=200 model p0=63 s0=0 s1=1 s2=2 s3=126 s4=74 s5=1 s6=74 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=201 stage="proposal" digest=71b3a0764adbe46c bytes=8658 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=half_budget_stall q=201 model p0=36 s0=0 s1=1 s2=2 s3=72 s4=66 s5=5 s6=66 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=202 stage="proposal" digest=ca5e7f8ce3e01743 bytes=8499 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=203 stage="proposal" digest=d6b5af531c140bcb bytes=8154 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=half_budget_stall q=203 model p0=53 s0=0 s1=1 s2=2 s3=106 s4=72 s5=1 s6=72 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=204 stage="proposal" digest=45020e9820d7b24f bytes=8154 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=205 stage="proposal" digest=60a289219e5892b5 bytes=7308 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=205 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=206 stage="proposal" digest=6c18d74ec8ea8618 bytes=7308 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=207 stage="proposal" digest=e16e249ac049dfd7 bytes=7999 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=208 stage="proposal" digest=42b7001c4793549d bytes=7061 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=208 model p0=49 s0=0 s1=1 s2=2 s3=98 s4=96 s5=0 s6=96 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=209 stage="proposal" digest=bd2e9b20389162f3 bytes=7061 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=210 stage="proposal" digest=f2f43cea99dff4f3 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=210 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=211 stage="proposal" digest=bf2cf19ecc686cb4 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=212 stage="proposal" digest=6b003b1e36f4e369 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=212 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=213 stage="proposal" digest=8e895f73303cf480 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=214 stage="proposal" digest=9d9786b8bb231b3f bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=214 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=215 stage="proposal" digest=ff90d7404b38c566 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=216 stage="proposal" digest=b0e1211a86015624 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=half_budget_stall q=216 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=217 stage="proposal" digest=25971bf06d8b4bcb bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=218 stage="proposal" digest=e49ce55d53c03b7f bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=218 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=219 stage="proposal" digest=8415d2daae5f38b8 bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=220 stage="proposal" digest=7521766f14049cfc bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=220 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=221 stage="proposal" digest=9f31d4dfe6839119 bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=222 stage="proposal" digest=c91185e51895a4fa bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=222 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=223 stage="proposal" digest=f54b703e8fb46757 bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=224 stage="proposal" digest=fcbbeae09109bd77 bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=224 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=225 stage="proposal" digest=ad7b4422bf9951db bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=226 stage="proposal" digest=b930cfe640a5d594 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=226 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=227 stage="proposal" digest=602cc8539f880961 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=228 stage="proposal" digest=079d2d705981329f bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=228 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=229 stage="proposal" digest=4fa9f70a09e9f37c bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=230 stage="proposal" digest=d8d95c0c127a1ac1 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=230 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=231 stage="proposal" digest=669c9aa3f4a59737 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=232 stage="proposal" digest=456f608ca9b7bfc1 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=232 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=233 stage="proposal" digest=eaff46436db69a72 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=234 stage="proposal" digest=8caacb4df1e9ab1a bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=234 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=235 stage="proposal" digest=d048705ad9b002fe bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=236 stage="proposal" digest=5ac0c31108a1ab1b bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=236 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=237 stage="proposal" digest=947733904d86e654 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=238 stage="proposal" digest=c0bb78f734c41c40 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=238 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=239 stage="proposal" digest=ec60ba669e0f8f60 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=240 stage="proposal" digest=3cd5334b533d3ea6 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=240 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=241 stage="proposal" digest=19da46cb6100608e bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=242 stage="proposal" digest=1c7ad6daaf80484c bytes=6541 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=242 model d0=0 d1=0 d2=0 d3=0 p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=243 stage="proposal" digest=aa5a7f884d7b322c bytes=7523 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=243 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=108 u1=110 u2=0 u3=0 v0=108 v1=110 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=244 stage="(declare-const a0 Int)" digest=c082245f9cff30aa bytes=607 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=245 stage="proposal" digest=75e4dfd5226d0ea6 bytes=7523 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=245 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=2 u1=4 u2=0 u3=0 v0=2 v1=4 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=246 stage="(declare-const a0 Int)" digest=f1e41f7ce03738aa bytes=591 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=247 stage="proposal" digest=731be70b52057e4d bytes=7236 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=247 model p0=36 s0=0 s1=1 s2=2 s3=72 s4=62 s5=0 s6=62 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=62 u1=72 u2=0 u3=0 v0=62 v1=72 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=248 stage="proposal" digest=f736cab9d7e7208e bytes=7236 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=248 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=108 u1=110 u2=0 u3=0 v0=108 v1=110 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=249 stage="proposal" digest=28731fb05f33102c bytes=8158 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=250 stage="proposal" digest=ae01762bd5b5624d bytes=7164 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=250 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=251 stage="proposal" digest=cff528e77ff80baf bytes=7164 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=252 stage="proposal" digest=f2f43cea99dff4f3 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=252 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=253 stage="proposal" digest=bf2cf19ecc686cb4 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=254 stage="proposal" digest=6b003b1e36f4e369 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=254 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=255 stage="proposal" digest=8e895f73303cf480 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=256 stage="proposal" digest=9d9786b8bb231b3f bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=256 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=257 stage="proposal" digest=ff90d7404b38c566 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=258 stage="proposal" digest=b0e1211a86015624 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=258 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=259 stage="proposal" digest=25971bf06d8b4bcb bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=260 stage="proposal" digest=e49ce55d53c03b7f bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=260 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=261 stage="proposal" digest=8415d2daae5f38b8 bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=262 stage="proposal" digest=7521766f14049cfc bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=262 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=263 stage="proposal" digest=9f31d4dfe6839119 bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=264 stage="proposal" digest=c91185e51895a4fa bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=264 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=265 stage="proposal" digest=f54b703e8fb46757 bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=266 stage="proposal" digest=fcbbeae09109bd77 bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=266 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=267 stage="proposal" digest=ad7b4422bf9951db bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=268 stage="proposal" digest=b930cfe640a5d594 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=268 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=269 stage="proposal" digest=602cc8539f880961 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=270 stage="proposal" digest=079d2d705981329f bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=270 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=271 stage="proposal" digest=4fa9f70a09e9f37c bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=272 stage="proposal" digest=d8d95c0c127a1ac1 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=272 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=273 stage="proposal" digest=669c9aa3f4a59737 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=274 stage="proposal" digest=456f608ca9b7bfc1 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=274 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=275 stage="proposal" digest=eaff46436db69a72 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=276 stage="proposal" digest=8caacb4df1e9ab1a bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=276 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=277 stage="proposal" digest=d048705ad9b002fe bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=278 stage="proposal" digest=5ac0c31108a1ab1b bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=278 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=279 stage="proposal" digest=947733904d86e654 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=280 stage="proposal" digest=c0bb78f734c41c40 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=280 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=281 stage="proposal" digest=ec60ba669e0f8f60 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=282 stage="proposal" digest=3cd5334b533d3ea6 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=282 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=283 stage="proposal" digest=19da46cb6100608e bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=284 stage="proposal" digest=1c7ad6daaf80484c bytes=6541 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=284 model d0=0 d1=0 d2=0 d3=0 p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=285 stage="proposal" digest=aa5a7f884d7b322c bytes=7523 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=285 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=108 u1=110 u2=0 u3=0 v0=108 v1=110 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=286 stage="(declare-const a0 Int)" digest=c082245f9cff30aa bytes=607 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=287 stage="proposal" digest=75e4dfd5226d0ea6 bytes=7523 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=287 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=2 u1=4 u2=0 u3=0 v0=2 v1=4 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=288 stage="(declare-const a0 Int)" digest=f1e41f7ce03738aa bytes=591 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=289 stage="proposal" digest=731be70b52057e4d bytes=7236 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=289 model p0=36 s0=0 s1=1 s2=2 s3=72 s4=62 s5=0 s6=62 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=62 u1=72 u2=0 u3=0 v0=62 v1=72 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=290 stage="proposal" digest=f736cab9d7e7208e bytes=7236 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=290 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=108 u1=110 u2=0 u3=0 v0=108 v1=110 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=291 stage="proposal" digest=44bf11ab349244e9 bytes=7999 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=292 stage="proposal" digest=3bc2a5fb8d2a9789 bytes=7061 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=292 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=293 stage="proposal" digest=395ecc71d8122545 bytes=7061 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=294 stage="proposal" digest=f2f43cea99dff4f3 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=294 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=295 stage="proposal" digest=bf2cf19ecc686cb4 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=296 stage="proposal" digest=6b003b1e36f4e369 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=296 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=297 stage="proposal" digest=8e895f73303cf480 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=298 stage="proposal" digest=9d9786b8bb231b3f bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=298 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=299 stage="proposal" digest=ff90d7404b38c566 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=300 stage="proposal" digest=b0e1211a86015624 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=300 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=301 stage="proposal" digest=25971bf06d8b4bcb bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=302 stage="proposal" digest=e49ce55d53c03b7f bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=302 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=303 stage="proposal" digest=8415d2daae5f38b8 bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=304 stage="proposal" digest=7521766f14049cfc bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=304 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=305 stage="proposal" digest=9f31d4dfe6839119 bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=306 stage="proposal" digest=c91185e51895a4fa bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=306 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=307 stage="proposal" digest=f54b703e8fb46757 bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=308 stage="proposal" digest=fcbbeae09109bd77 bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=308 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=309 stage="proposal" digest=ad7b4422bf9951db bytes=6566 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=310 stage="proposal" digest=b930cfe640a5d594 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=310 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=311 stage="proposal" digest=602cc8539f880961 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=312 stage="proposal" digest=079d2d705981329f bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=5 detail=""
+[gg-term] fn=half_budget_stall q=312 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=313 stage="proposal" digest=4fa9f70a09e9f37c bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=314 stage="proposal" digest=d8d95c0c127a1ac1 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=314 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=315 stage="proposal" digest=669c9aa3f4a59737 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=316 stage="proposal" digest=456f608ca9b7bfc1 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=316 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=317 stage="proposal" digest=eaff46436db69a72 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=318 stage="proposal" digest=8caacb4df1e9ab1a bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=318 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=319 stage="proposal" digest=d048705ad9b002fe bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=320 stage="proposal" digest=5ac0c31108a1ab1b bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=320 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=321 stage="proposal" digest=947733904d86e654 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=322 stage="proposal" digest=c0bb78f734c41c40 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=322 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=323 stage="proposal" digest=ec60ba669e0f8f60 bytes=6573 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=324 stage="proposal" digest=3cd5334b533d3ea6 bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=324 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=325 stage="proposal" digest=19da46cb6100608e bytes=6676 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=326 stage="proposal" digest=1c7ad6daaf80484c bytes=6541 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=326 model d0=0 d1=0 d2=0 d3=0 p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=327 stage="proposal" digest=aa5a7f884d7b322c bytes=7523 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=327 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=108 u1=110 u2=0 u3=0 v0=108 v1=110 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=328 stage="(declare-const a0 Int)" digest=c082245f9cff30aa bytes=607 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=329 stage="proposal" digest=75e4dfd5226d0ea6 bytes=7523 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=329 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=2 u1=4 u2=0 u3=0 v0=2 v1=4 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=330 stage="(declare-const a0 Int)" digest=f1e41f7ce03738aa bytes=591 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=1 detail=""
+[gg-term] fn=half_budget_stall q=331 stage="proposal" digest=731be70b52057e4d bytes=7236 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=331 model p0=36 s0=0 s1=1 s2=2 s3=72 s4=62 s5=0 s6=62 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=62 u1=72 u2=0 u3=0 v0=62 v1=72 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=332 stage="proposal" digest=f736cab9d7e7208e bytes=7236 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=332 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0 u0=108 u1=110 u2=0 u3=0 v0=108 v1=110 v2=0 v3=0
+[gg-term] fn=half_budget_stall q=333 stage="proposal" digest=aaa1bdb963e34674 bytes=8158 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=3 detail=""
+[gg-term] fn=half_budget_stall q=334 stage="proposal" digest=96387b9119511e55 bytes=7164 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=334 model p0=55 s0=0 s1=1 s2=2 s3=110 s4=108 s5=0 s6=108 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=335 stage="proposal" digest=31e2ae64c831b731 bytes=7164 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=336 stage="proposal" digest=f2f43cea99dff4f3 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=336 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=337 stage="proposal" digest=bf2cf19ecc686cb4 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=338 stage="proposal" digest=6b003b1e36f4e369 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=338 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=339 stage="proposal" digest=8e895f73303cf480 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=340 stage="proposal" digest=9d9786b8bb231b3f bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=340 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=341 stage="proposal" digest=ff90d7404b38c566 bytes=6464 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=342 stage="proposal" digest=b0e1211a86015624 bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=342 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=343 stage="proposal" digest=25971bf06d8b4bcb bytes=6567 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall q=344 stage="proposal" digest=e49ce55d53c03b7f bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=SAT ms=4 detail=""
+[gg-term] fn=half_budget_stall q=344 model p0=2 s0=0 s1=1 s2=2 s3=4 s4=2 s5=0 s6=2 sp0=0 sp1=0 sp2=0 sp3=0 sp4=0 sp5=0 sp6=0
+[gg-term] fn=half_budget_stall q=345 stage="proposal" digest=8415d2daae5f38b8 bytes=6463 want_model=1 rlimit=20000000 timeout_ms=10000 answer=UNSAT ms=2 detail=""
+[gg-term] fn=half_budget_stall event=stop kind=UB status=UNKNOWN sites=0 discharged=0 detail=""
+[gg-term] fn=half_budget_stall event=stop kind=UNDERSPECIFIED status=UNKNOWN sites=0 discharged=0 detail=""
+[gg-term] fn=half_budget_stall event=stop kind=MODEL_LIMIT status=UNKNOWN sites=0 discharged=0 detail=""
+[gg-term] fn=half_budget_stall event=verdict verdict=UNKNOWN status=UNKNOWN q_total=345 q_proposer=344 sat=195 unsat=150 unknown=0 rank_candidates=96 invariants_kept=36 obligations=0 reason="no rank for the SCC at L2" proposal_failure="no rank for the SCC at L2" conflict=""

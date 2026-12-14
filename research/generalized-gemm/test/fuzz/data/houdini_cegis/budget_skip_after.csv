@@ -1,0 +1,199 @@
+group,file,function,setting,env,verdict,q_proposer,q_total,q_cegis_synthesis,q_unknown,rank_candidates,kept,seconds,load1,origins,failure,reason
+stress,multi_var.mlir,multi_var_4,templates,,PROVEN_TERMINATING,29,54,0,0,1,57,1.1,1.0,T1 guard distance,,O0-O7 discharged
+stress,multi_var.mlir,multi_var_4,cegis,,PROVEN_TERMINATING,29,54,0,0,1,57,1.1,1.0,T1 guard distance,,O0-O7 discharged
+stress,multi_var.mlir,multi_var_4,default,,PROVEN_TERMINATING,29,54,0,0,1,57,1.09,1.0,T1 guard distance,,O0-O7 discharged
+stress,multi_var.mlir,multi_var_6,templates,,PROVEN_TERMINATING,39,74,0,0,1,77,2.42,1.0,T1 guard distance,,O0-O7 discharged
+stress,multi_var.mlir,multi_var_6,cegis,,PROVEN_TERMINATING,39,74,0,0,1,77,2.43,1.0,T1 guard distance,,O0-O7 discharged
+stress,multi_var.mlir,multi_var_6,default,,PROVEN_TERMINATING,39,74,0,0,1,77,2.41,1.0,T1 guard distance,,O0-O7 discharged
+stress,multi_var.mlir,multi_var_8,templates,,PROVEN_TERMINATING,48,93,0,0,1,95,4.05,1.0,T1 guard distance,,O0-O7 discharged
+stress,multi_var.mlir,multi_var_8,cegis,,PROVEN_TERMINATING,48,93,0,0,1,95,4.02,1.0,T1 guard distance,,O0-O7 discharged
+stress,multi_var.mlir,multi_var_8,default,,PROVEN_TERMINATING,48,93,0,0,1,95,4.02,1.0,T1 guard distance,,O0-O7 discharged
+stress-pairs-only,multi_var.mlir,multi_var_4,templates,GG_TERM_LINEAR_MAX_ARITY=2,UNKNOWN,241,242,0,0,96,53,2.48,1.0,,no rank for the SCC at L1,no rank for the SCC at L1
+stress-pairs-only,multi_var.mlir,multi_var_4,cegis,GG_TERM_LINEAR_MAX_ARITY=2,UNKNOWN,253,254,6,0,96,53,2.55,1.0,,no rank for the SCC at L1,no rank for the SCC at L1
+stress-pairs-only,multi_var.mlir,multi_var_4,default,GG_TERM_LINEAR_MAX_ARITY=2,UNKNOWN,259,260,6,0,96,53,2.63,1.0,,no rank for the SCC at L1,no rank for the SCC at L1
+stress-pairs-only,multi_var.mlir,multi_var_6,templates,GG_TERM_LINEAR_MAX_ARITY=2,UNKNOWN,254,255,0,0,96,73,3.23,1.0,,no rank for the SCC at L1,no rank for the SCC at L1
+stress-pairs-only,multi_var.mlir,multi_var_6,cegis,GG_TERM_LINEAR_MAX_ARITY=2,UNKNOWN,262,263,4,0,96,73,3.18,1.0,,no rank for the SCC at L1,no rank for the SCC at L1
+stress-pairs-only,multi_var.mlir,multi_var_6,default,GG_TERM_LINEAR_MAX_ARITY=2,UNKNOWN,266,267,4,0,96,73,3.25,1.0,,no rank for the SCC at L1,no rank for the SCC at L1
+stress-pairs-only,multi_var.mlir,multi_var_8,templates,GG_TERM_LINEAR_MAX_ARITY=2,UNKNOWN,249,250,0,0,96,91,5.47,1.0,,no rank for the SCC at L1,no rank for the SCC at L1
+stress-pairs-only,multi_var.mlir,multi_var_8,cegis,GG_TERM_LINEAR_MAX_ARITY=2,UNKNOWN,253,254,2,0,96,91,5.4,1.0,,no rank for the SCC at L1,no rank for the SCC at L1
+stress-pairs-only,multi_var.mlir,multi_var_8,default,GG_TERM_LINEAR_MAX_ARITY=2,UNKNOWN,255,256,2,0,96,91,5.42,1.0,,no rank for the SCC at L1,no rank for the SCC at L1
+pairs,term_linear_pairs.mlir,sum_stall,templates,,PROVEN_TERMINATING,12,27,0,0,1,26,0.13,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,sum_stall,cegis,,PROVEN_TERMINATING,12,27,0,0,1,26,0.15,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,sum_stall,default,,PROVEN_TERMINATING,12,27,0,0,1,26,0.13,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,sum_stall_unsigned,templates,,PROVEN_TERMINATING,18,33,0,0,1,26,0.22,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,sum_stall_unsigned,cegis,,PROVEN_TERMINATING,18,33,0,0,1,26,0.22,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,sum_stall_unsigned,default,,PROVEN_TERMINATING,18,33,0,0,1,26,0.22,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,diff_step,templates,,PROVEN_TERMINATING_IF_DEFINED,15,26,0,0,1,14,0.16,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+pairs,term_linear_pairs.mlir,diff_step,cegis,,PROVEN_TERMINATING_IF_DEFINED,15,26,0,0,1,14,0.16,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+pairs,term_linear_pairs.mlir,diff_step,default,,PROVEN_TERMINATING_IF_DEFINED,15,26,0,0,1,14,0.19,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+pairs,term_linear_pairs.mlir,sum_broken,templates,,REFUTED_NONTERMINATING,84,85,0,0,32,25,0.38,1.0,,no rank for the SCC at L1,"exact replay repeats a complete configuration after 193 steps, with period 3"
+pairs,term_linear_pairs.mlir,sum_broken,cegis,,REFUTED_NONTERMINATING,228,229,48,0,50,25,1.09,1.0,,no rank for the SCC at L1,"exact replay repeats a complete configuration after 193 steps, with period 3"
+pairs,term_linear_pairs.mlir,sum_broken,default,,REFUTED_NONTERMINATING,308,309,52,0,68,25,1.42,1.0,,no rank for the SCC at L1,"exact replay repeats a complete configuration after 193 steps, with period 3"
+pairs,term_linear_pairs.mlir,sum3_stall,templates,,PROVEN_TERMINATING,25,45,0,0,1,36,0.66,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,sum3_stall,cegis,,PROVEN_TERMINATING,25,45,0,0,1,36,0.66,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,sum3_stall,default,,PROVEN_TERMINATING,25,45,0,0,1,36,0.66,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,sum_lower_stall,templates,,PROVEN_TERMINATING,22,42,0,0,1,25,0.23,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,sum_lower_stall,cegis,,PROVEN_TERMINATING,22,42,0,0,1,25,0.23,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,sum_lower_stall,default,,PROVEN_TERMINATING,22,42,0,0,1,25,0.23,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,sum_upper_stall,templates,,PROVEN_TERMINATING,21,41,0,0,3,23,0.23,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,sum_upper_stall,cegis,,PROVEN_TERMINATING,21,41,0,0,3,23,0.23,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,sum_upper_stall,default,,PROVEN_TERMINATING,21,41,0,0,3,23,0.26,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,sum_lower_wrap,templates,,REFUTED_NONTERMINATING,227,228,0,0,96,31,1.35,1.0,,no rank for the SCC at L1,"exact replay repeats a complete configuration after 1 steps, with period 3"
+pairs,term_linear_pairs.mlir,sum_lower_wrap,cegis,,REFUTED_NONTERMINATING,247,248,10,0,96,31,1.45,1.0,,no rank for the SCC at L1,"exact replay repeats a complete configuration after 1 steps, with period 3"
+pairs,term_linear_pairs.mlir,sum_lower_wrap,default,,REFUTED_NONTERMINATING,257,258,10,0,96,31,1.53,1.0,,no rank for the SCC at L1,"exact replay repeats a complete configuration after 1 steps, with period 3"
+pairs,term_linear_pairs.mlir,sum_lower_broken,templates,,REFUTED_NONTERMINATING,137,138,0,0,48,24,0.87,1.0,,no rank for the SCC at L1,"exact replay repeats a complete configuration after 257 steps, with period 3"
+pairs,term_linear_pairs.mlir,sum_lower_broken,cegis,,REFUTED_NONTERMINATING,507,508,111,0,96,24,3.45,1.0,,no rank for the SCC at L1,"exact replay repeats a complete configuration after 257 steps, with period 3"
+pairs,term_linear_pairs.mlir,sum_lower_broken,default,,REFUTED_NONTERMINATING,515,516,111,0,96,24,3.52,1.0,,no rank for the SCC at L1,"exact replay repeats a complete configuration after 257 steps, with period 3"
+pairs,term_linear_pairs.mlir,nest_reset_budget,templates,,PROVEN_TERMINATING,35,59,0,0,2,70,0.56,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,nest_reset_budget,cegis,,PROVEN_TERMINATING,35,59,0,0,2,70,0.58,1.0,T1 guard distance,,O0-O7 discharged
+pairs,term_linear_pairs.mlir,nest_reset_budget,default,,PROVEN_TERMINATING,35,59,0,0,2,70,0.56,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p01_tri_up,templates,,PROVEN_TERMINATING,26,45,0,0,2,52,0.2,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p01_tri_up,cegis,,PROVEN_TERMINATING,26,45,0,0,2,52,0.2,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p01_tri_up,default,,PROVEN_TERMINATING,26,45,0,0,2,52,0.2,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p02_tri_down,templates,,PROVEN_TERMINATING,45,64,0,0,6,42,0.25,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p02_tri_down,cegis,,PROVEN_TERMINATING,45,64,0,0,6,42,0.25,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p02_tri_down,default,,PROVEN_TERMINATING,45,64,0,0,6,42,0.25,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p10_shrinking,templates,,PROVEN_TERMINATING,32,51,0,0,2,52,0.24,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p10_shrinking,cegis,,PROVEN_TERMINATING,32,51,0,0,2,52,0.24,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p10_shrinking,default,,PROVEN_TERMINATING,32,51,0,0,2,52,0.24,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p11_step_outer_nsw,templates,,PROVEN_TERMINATING,38,57,0,0,4,46,0.25,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p11_step_outer_nsw,cegis,,PROVEN_TERMINATING,38,57,0,0,4,46,0.25,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p11_step_outer_nsw,default,,PROVEN_TERMINATING,38,57,0,0,4,46,0.25,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p13_step_derived_nsw,templates,,PROVEN_TERMINATING_IF_DEFINED,33,52,0,0,2,42,0.35,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p13_step_derived_nsw,cegis,,PROVEN_TERMINATING_IF_DEFINED,33,52,0,0,2,42,0.35,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p13_step_derived_nsw,default,,PROVEN_TERMINATING_IF_DEFINED,33,52,0,0,2,42,0.35,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p16_bubble,templates,,PROVEN_TERMINATING,41,60,0,0,4,62,0.3,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p16_bubble,cegis,,PROVEN_TERMINATING,41,60,0,0,4,62,0.3,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p16_bubble,default,,PROVEN_TERMINATING,41,60,0,0,4,62,0.3,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p20_window_nsw,templates,,PROVEN_TERMINATING_IF_DEFINED,34,53,0,0,2,37,0.23,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p20_window_nsw,cegis,,PROVEN_TERMINATING_IF_DEFINED,34,53,0,0,2,37,0.23,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p20_window_nsw,default,,PROVEN_TERMINATING_IF_DEFINED,34,53,0,0,2,37,0.23,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p26_down_to_outer,templates,,PROVEN_TERMINATING,34,53,0,0,4,32,0.33,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p26_down_to_outer,cegis,,PROVEN_TERMINATING,34,53,0,0,4,32,0.33,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p26_down_to_outer,default,,PROVEN_TERMINATING,34,53,0,0,4,32,0.33,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p05_jump_nsw,templates,,PROVEN_TERMINATING_IF_DEFINED,34,53,0,0,2,30,0.22,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p05_jump_nsw,cegis,,PROVEN_TERMINATING_IF_DEFINED,34,53,0,0,2,30,0.22,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p05_jump_nsw,default,,PROVEN_TERMINATING_IF_DEFINED,34,53,0,0,2,30,0.22,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p37_advance_nsw,templates,,PROVEN_TERMINATING_IF_DEFINED,38,57,0,0,2,38,0.39,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p37_advance_nsw,cegis,,PROVEN_TERMINATING_IF_DEFINED,38,57,0,0,2,38,0.37,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p37_advance_nsw,default,,PROVEN_TERMINATING_IF_DEFINED,38,57,0,0,2,38,0.37,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p40_scaled_nsw,templates,,PROVEN_TERMINATING_IF_DEFINED,37,56,0,0,2,54,0.27,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p40_scaled_nsw,cegis,,PROVEN_TERMINATING_IF_DEFINED,37,56,0,0,2,54,0.27,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p40_scaled_nsw,default,,PROVEN_TERMINATING_IF_DEFINED,37,56,0,0,2,54,0.27,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p03_carried_inner,templates,,PROVEN_TERMINATING,38,57,0,0,2,84,0.38,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p03_carried_inner,cegis,,PROVEN_TERMINATING,38,57,0,0,2,84,0.38,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p03_carried_inner,default,,PROVEN_TERMINATING,38,57,0,0,2,84,0.36,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p04_inner_steps_outer_nsw,templates,,PROVEN_TERMINATING_IF_DEFINED,45,64,0,0,2,47,0.52,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p04_inner_steps_outer_nsw,cegis,,PROVEN_TERMINATING_IF_DEFINED,45,64,0,0,2,47,0.52,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p04_inner_steps_outer_nsw,default,,PROVEN_TERMINATING_IF_DEFINED,45,64,0,0,2,47,0.52,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p09_lo_chase,templates,,PROVEN_TERMINATING,39,58,0,0,2,84,0.36,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p09_lo_chase,cegis,,PROVEN_TERMINATING,39,58,0,0,2,84,0.38,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p09_lo_chase,default,,PROVEN_TERMINATING,39,58,0,0,2,84,0.39,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p06_double_nsw,templates,,UNKNOWN,21,22,0,0,4,22,0.12,1.0,,no rank for the SCC at L1,no rank for the SCC at L1
+probes,probes1_8.mlir,p06_double_nsw,cegis,,UNKNOWN,117,118,48,0,4,22,0.67,1.0,,no rank for the SCC at L1,no rank for the SCC at L1
+probes,probes1_8.mlir,p06_double_nsw,default,,PROVEN_TERMINATING_IF_DEFINED,122,132,48,0,5,22,0.73,1.0,"T3 bounded affine, least coefficients",,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p07_offset_nsw,templates,,PROVEN_TERMINATING_IF_DEFINED,15,25,0,0,1,15,0.17,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p07_offset_nsw,cegis,,PROVEN_TERMINATING_IF_DEFINED,15,25,0,0,1,15,0.17,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p07_offset_nsw,default,,PROVEN_TERMINATING_IF_DEFINED,15,25,0,0,1,15,0.17,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p07n_offset_nested_nsw,templates,,PROVEN_TERMINATING_IF_DEFINED,44,63,0,0,2,56,0.47,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p07n_offset_nested_nsw,cegis,,PROVEN_TERMINATING_IF_DEFINED,44,63,0,0,2,56,0.47,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p07n_offset_nested_nsw,default,,PROVEN_TERMINATING_IF_DEFINED,44,63,0,0,2,56,0.47,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p08_sum_nsw,templates,,PROVEN_TERMINATING,9,19,0,0,1,23,0.13,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p08_sum_nsw,cegis,,PROVEN_TERMINATING,9,19,0,0,1,23,0.12,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p08_sum_nsw,default,,PROVEN_TERMINATING,9,19,0,0,1,23,0.13,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p14_gcd,templates,,UNKNOWN,37,38,0,0,8,30,0.41,1.0,,no rank for the SCC at L2,no rank for the SCC at L2
+probes,probes1_8.mlir,p14_gcd,cegis,,PROVEN_TERMINATING,71,87,8,0,9,30,0.72,1.0,T3 bounded affine,,O0-O7 discharged
+probes,probes1_8.mlir,p14_gcd,default,,PROVEN_TERMINATING,71,87,8,0,9,30,0.72,1.0,T3 bounded affine,,O0-O7 discharged
+probes,probes1_8.mlir,p18_tri3,templates,,PROVEN_TERMINATING,60,90,0,0,3,127,0.58,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p18_tri3,cegis,,PROVEN_TERMINATING,60,90,0,0,3,127,0.57,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p18_tri3,default,,PROVEN_TERMINATING,60,90,0,0,3,127,0.56,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p22_break,templates,,PROVEN_TERMINATING,37,60,0,0,2,54,0.4,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p22_break,cegis,,PROVEN_TERMINATING,37,60,0,0,2,54,0.31,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p22_break,default,,PROVEN_TERMINATING,37,60,0,0,2,54,0.4,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p34_dowhile_nsw,templates,,PROVEN_TERMINATING,39,57,0,0,2,40,0.26,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p34_dowhile_nsw,cegis,,PROVEN_TERMINATING,39,57,0,0,2,40,0.26,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p34_dowhile_nsw,default,,PROVEN_TERMINATING,39,57,0,0,2,40,0.28,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p38_remaining_nsw,templates,,PROVEN_TERMINATING_IF_DEFINED,32,52,0,0,2,54,0.37,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p38_remaining_nsw,cegis,,PROVEN_TERMINATING_IF_DEFINED,32,52,0,0,2,54,0.3,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p38_remaining_nsw,default,,PROVEN_TERMINATING_IF_DEFINED,32,52,0,0,2,54,0.37,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p41_step_state_nsw,templates,,PROVEN_TERMINATING_IF_DEFINED,52,71,0,0,2,69,0.5,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p41_step_state_nsw,cegis,,PROVEN_TERMINATING_IF_DEFINED,52,71,0,0,2,69,0.5,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p41_step_state_nsw,default,,PROVEN_TERMINATING_IF_DEFINED,52,71,0,0,2,69,0.5,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p42_outer_step_from_inner_nsw,templates,,PROVEN_TERMINATING_IF_DEFINED,40,60,0,0,2,42,0.29,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p42_outer_step_from_inner_nsw,cegis,,PROVEN_TERMINATING_IF_DEFINED,40,60,0,0,2,42,0.28,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p42_outer_step_from_inner_nsw,default,,PROVEN_TERMINATING_IF_DEFINED,40,60,0,0,2,42,0.29,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes1_8.mlir,p43_converge,templates,,PROVEN_TERMINATING,29,48,0,0,2,76,0.39,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p43_converge,cegis,,PROVEN_TERMINATING,29,48,0,0,2,76,0.39,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p43_converge,default,,PROVEN_TERMINATING,29,48,0,0,2,76,0.39,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p44_half_nsw,templates,,PROVEN_TERMINATING,26,45,0,0,2,60,0.21,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p44_half_nsw,cegis,,PROVEN_TERMINATING,26,45,0,0,2,60,0.21,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes1_8.mlir,p44_half_nsw,default,,PROVEN_TERMINATING,26,45,0,0,2,60,0.21,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes2_8.mlir,a1_step_i_plus_1,templates,,PROVEN_TERMINATING_IF_DEFINED,33,52,0,0,2,42,0.26,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a1_step_i_plus_1,cegis,,PROVEN_TERMINATING_IF_DEFINED,33,52,0,0,2,42,0.28,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a1_step_i_plus_1,default,,PROVEN_TERMINATING_IF_DEFINED,33,52,0,0,2,42,0.26,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a2_step_n_minus_i,templates,,PROVEN_TERMINATING_IF_DEFINED,33,52,0,0,2,42,0.26,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a2_step_n_minus_i,cegis,,PROVEN_TERMINATING_IF_DEFINED,33,52,0,0,2,42,0.28,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a2_step_n_minus_i,default,,PROVEN_TERMINATING_IF_DEFINED,33,52,0,0,2,42,0.25,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a7_step_masked,templates,,PROVEN_TERMINATING_IF_DEFINED,36,55,0,0,2,48,0.26,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a7_step_masked,cegis,,PROVEN_TERMINATING_IF_DEFINED,36,55,0,0,2,48,0.26,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a7_step_masked,default,,PROVEN_TERMINATING_IF_DEFINED,36,55,0,0,2,48,0.26,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a11_step_down,templates,,PROVEN_TERMINATING,36,55,0,0,4,40,0.26,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes2_8.mlir,a11_step_down,cegis,,PROVEN_TERMINATING,36,55,0,0,4,40,0.26,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes2_8.mlir,a11_step_down,default,,PROVEN_TERMINATING,36,55,0,0,4,40,0.26,1.0,T1 guard distance,,O0-O7 discharged
+probes,probes2_8.mlir,a8_step_entry,templates,,PROVEN_TERMINATING_IF_DEFINED,34,53,0,0,2,44,0.26,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a8_step_entry,cegis,,PROVEN_TERMINATING_IF_DEFINED,34,53,0,0,2,44,0.27,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a8_step_entry,default,,PROVEN_TERMINATING_IF_DEFINED,34,53,0,0,2,44,0.27,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a0_step_inline,templates,,PROVEN_TERMINATING_IF_DEFINED,36,55,0,0,2,38,0.26,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a0_step_inline,cegis,,PROVEN_TERMINATING_IF_DEFINED,36,55,0,0,2,38,0.26,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a0_step_inline,default,,PROVEN_TERMINATING_IF_DEFINED,36,55,0,0,2,38,0.26,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a5_step_carried,templates,,PROVEN_TERMINATING_IF_DEFINED,40,59,0,0,2,62,0.5,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a5_step_carried,cegis,,PROVEN_TERMINATING_IF_DEFINED,40,59,0,0,2,62,0.49,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a5_step_carried,default,,PROVEN_TERMINATING_IF_DEFINED,40,59,0,0,2,62,0.49,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a3_step_gap,templates,,PROVEN_TERMINATING_IF_DEFINED,33,52,0,0,2,42,0.33,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a3_step_gap,cegis,,PROVEN_TERMINATING_IF_DEFINED,33,52,0,0,2,42,0.35,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a3_step_gap,default,,PROVEN_TERMINATING_IF_DEFINED,33,52,0,0,2,42,0.26,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a4_step_conserved,templates,,PROVEN_TERMINATING_IF_DEFINED,63,83,0,0,4,60,0.68,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a4_step_conserved,cegis,,PROVEN_TERMINATING_IF_DEFINED,63,83,0,0,4,60,0.68,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a4_step_conserved,default,,PROVEN_TERMINATING_IF_DEFINED,63,83,0,0,4,60,0.71,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a4b_step_other_counter,templates,,PROVEN_TERMINATING_IF_DEFINED,46,65,0,0,4,76,0.47,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a4b_step_other_counter,cegis,,PROVEN_TERMINATING_IF_DEFINED,46,65,0,0,4,76,0.46,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a4b_step_other_counter,default,,PROVEN_TERMINATING_IF_DEFINED,46,65,0,0,4,76,0.46,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a10_step_two_levels,templates,,PROVEN_TERMINATING_IF_DEFINED,73,103,0,0,3,90,0.74,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a10_step_two_levels,cegis,,PROVEN_TERMINATING_IF_DEFINED,73,103,0,0,3,90,0.74,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,a10_step_two_levels,default,,PROVEN_TERMINATING_IF_DEFINED,73,103,0,0,3,90,0.74,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,c1_step_distance,templates,,PROVEN_TERMINATING_IF_DEFINED,31,50,0,0,2,31,0.28,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,c1_step_distance,cegis,,PROVEN_TERMINATING_IF_DEFINED,31,50,0,0,2,31,0.25,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,c1_step_distance,default,,PROVEN_TERMINATING_IF_DEFINED,31,50,0,0,2,31,0.25,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,c2_step_scaled_distance,templates,,PROVEN_TERMINATING_IF_DEFINED,37,56,0,0,2,42,0.29,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,c2_step_scaled_distance,cegis,,PROVEN_TERMINATING_IF_DEFINED,37,56,0,0,2,42,0.29,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,c2_step_scaled_distance,default,,PROVEN_TERMINATING_IF_DEFINED,37,56,0,0,2,42,0.29,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,c3_step_offset_pair,templates,,PROVEN_TERMINATING_IF_DEFINED,53,72,0,0,2,72,1.4,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,c3_step_offset_pair,cegis,,PROVEN_TERMINATING_IF_DEFINED,53,72,0,0,2,72,1.45,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,c3_step_offset_pair,default,,PROVEN_TERMINATING_IF_DEFINED,53,72,0,0,2,72,1.45,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x1,templates,,PROVEN_TERMINATING_IF_DEFINED,34,53,0,0,2,30,0.23,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x1,cegis,,PROVEN_TERMINATING_IF_DEFINED,34,53,0,0,2,30,0.22,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x1,default,,PROVEN_TERMINATING_IF_DEFINED,34,53,0,0,2,30,0.22,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x3,templates,,PROVEN_TERMINATING_IF_DEFINED,140,189,0,0,6,192,1.39,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x3,cegis,,PROVEN_TERMINATING_IF_DEFINED,140,189,0,0,6,192,1.05,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x3,default,,PROVEN_TERMINATING_IF_DEFINED,140,189,0,0,6,192,1.05,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x4,templates,,PROVEN_TERMINATING_IF_DEFINED,203,267,0,0,8,312,2.18,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x4,cegis,,PROVEN_TERMINATING_IF_DEFINED,203,267,0,0,8,312,2.19,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x4,default,,PROVEN_TERMINATING_IF_DEFINED,203,267,0,0,8,312,2.17,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x5,templates,,PROVEN_TERMINATING_IF_DEFINED,285,364,0,0,10,460,3.39,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x5,cegis,,PROVEN_TERMINATING_IF_DEFINED,285,364,0,0,10,460,3.4,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x5,default,,PROVEN_TERMINATING_IF_DEFINED,285,364,0,0,10,460,3.29,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x6,templates,,PROVEN_TERMINATING_IF_DEFINED,384,478,0,0,12,636,5.12,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x6,cegis,,PROVEN_TERMINATING_IF_DEFINED,384,478,0,0,12,636,5.01,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_jump_x6,default,,PROVEN_TERMINATING_IF_DEFINED,384,478,0,0,12,636,4.82,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_distance_x3,templates,,PROVEN_TERMINATING_IF_DEFINED,138,187,0,0,6,195,1.35,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_distance_x3,cegis,,PROVEN_TERMINATING_IF_DEFINED,138,187,0,0,6,195,1.21,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_distance_x3,default,,PROVEN_TERMINATING_IF_DEFINED,138,187,0,0,6,195,1.55,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_distance_x4,templates,,PROVEN_TERMINATING_IF_DEFINED,202,266,0,0,8,316,2.42,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_distance_x4,cegis,,PROVEN_TERMINATING_IF_DEFINED,202,266,0,0,8,316,2.42,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_distance_x4,default,,PROVEN_TERMINATING_IF_DEFINED,202,266,0,0,8,316,2.42,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_distance_x5,templates,,PROVEN_TERMINATING_IF_DEFINED,293,372,0,0,10,465,3.72,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_distance_x5,cegis,,PROVEN_TERMINATING_IF_DEFINED,293,372,0,0,10,465,3.78,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_distance_x5,default,,PROVEN_TERMINATING_IF_DEFINED,293,372,0,0,10,465,3.76,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_distance_x6,templates,,PROVEN_TERMINATING_IF_DEFINED,383,477,0,0,12,642,5.52,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_distance_x6,cegis,,PROVEN_TERMINATING_IF_DEFINED,383,477,0,0,12,642,5.48,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable
+probes,probes2_8.mlir,b_distance_x6,default,,PROVEN_TERMINATING_IF_DEFINED,383,477,0,0,12,642,5.01,1.0,T1 guard distance,,O0-O6 discharged; a stop was not shown unreachable

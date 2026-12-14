@@ -1,0 +1,9 @@
+A multi_var_4  PROVEN_TERMINATING   q_total= 54 q_proposer= 29 z3_unknown=0 timeouts=0 synthesis_q=0  1.10s | O0-O7 discharged
+B multi_var_4  PROVEN_TERMINATING   q_total= 55 q_proposer= 30 z3_unknown=0 timeouts=0 synthesis_q=0  1.09s | O0-O7 discharged
+     [inv-cegis] cut L1 path 4 equality: the stall is not enabled, after 0 rounds
+A multi_var_6  PROVEN_TERMINATING   q_total= 74 q_proposer= 39 z3_unknown=0 timeouts=0 synthesis_q=0  2.43s | O0-O7 discharged
+B multi_var_6  PROVEN_TERMINATING   q_total= 75 q_proposer= 40 z3_unknown=0 timeouts=0 synthesis_q=0  2.41s | O0-O7 discharged
+     [inv-cegis] cut L1 path 6 equality: the stall is not enabled, after 0 rounds
+A multi_var_8  PROVEN_TERMINATING   q_total= 93 q_proposer= 48 z3_unknown=0 timeouts=0 synthesis_q=0  4.01s | O0-O7 discharged
+B multi_var_8  PROVEN_TERMINATING   q_total= 94 q_proposer= 49 z3_unknown=0 timeouts=0 synthesis_q=0  4.03s | O0-O7 discharged
+     [inv-cegis] cut L1 path 8 equality: the stall is not enabled, after 0 rounds
