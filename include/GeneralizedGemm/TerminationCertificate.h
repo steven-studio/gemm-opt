@@ -111,10 +111,9 @@ struct TerminationLimits {
   unsigned maxCheckerQueries = 4096, maxProposerQueries = 2500;
   unsigned maxInvariantCandidates = 600, maxRankCandidates = 96;
   unsigned maxCegisRounds = 24;
-  // The search of an affine rank by least coefficients (TerminationProposers.cpp,
-  // leastAffine): its rounds, one solver query each at least, and the candidates
-  // it lists.
-  unsigned maxLeastRounds = 24, maxLeastCandidates = 4096;
+  // The linear rank by Farkas' lemma (TerminationProposers.cpp, farkasRank), after the
+  // other families: one query per signedness and strict set. false: not asked.
+  bool farkasRanks = true;
   // The synthesis of linear invariants from counterexamples (TerminationProposers.cpp,
   // strengthenInvariants), run only where the rank search found no rank: its rounds per
   // stall and template (0: it is not run), and the proposer queries it may spend in all,

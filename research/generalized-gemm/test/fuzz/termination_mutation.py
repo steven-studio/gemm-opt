@@ -106,13 +106,15 @@ MUTANTS = [
     ("scripts not screened", Z, "if (!isPlainScript(script, why)) {", "if (false) {"),
     # Coverage: a template that stops working must show.
     # T1 shows by the origin of its ranks (the unit test's list of rows), not by a verdict: T2
-    # and the least coefficients prove every row of the table without it.
+    # and the searches after it may prove the rows of the table without it.
     ("T1 removed", R, "tryAll(guardDistances(component))", "false"),
     ("T2 removed", R, "tryAll(modularDistances(component, inside))", "false"),
-    # Both searches of an affine rank: the second proves what the first does when the first
-    # gives none, so the family is gone only with both.
+    # Both searches of an affine rank: the second (Farkas) proves what the first does when
+    # the first gives none, so the family is gone only with both.
     ("T3 removed", R,
-     "tryAll(affineRanks(component, inside)) ||\n         tryAll(leastAffineRanks(component, inside))", "false"),
+     "(!spent() && tryAll(affineRanks(component, inside))) ||\n"
+     "         (!spent() && in.limits.farkasRanks && tryAll(farkasRanks(component, inside)))",
+     "false"),
     ("T4 removed", R, "  if (!solve(rest, children))\n    return false;", "  if (!rest.empty())\n    return false;"),
     ("Houdini removed", R, "      for (const CutPath &path : in.set.paths)\n        if (path.to != program.exitLocation())\n          refine(path, active, changed);", "      active.clear();"),
     # The equality of a state with its one definition (term_definitions.mlir). Neither can make

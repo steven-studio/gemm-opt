@@ -83,11 +83,10 @@ private:
   std::vector<Term> affineAtoms(llvm::ArrayRef<unsigned> component,
                                 llvm::ArrayRef<unsigned> inside);
   std::vector<std::pair<Term, std::string>>
-  leastAffineRanks(llvm::ArrayRef<unsigned> component,
-                   llvm::ArrayRef<unsigned> inside);
-  std::optional<Term> leastAffine(llvm::ArrayRef<Term> atoms, bool isSigned,
-                                  llvm::ArrayRef<unsigned> inside,
-                                  const std::set<unsigned> &strict);
+  farkasRanks(llvm::ArrayRef<unsigned> component, llvm::ArrayRef<unsigned> inside);
+  std::optional<Term> farkasRank(bool isSigned, llvm::ArrayRef<unsigned> inside,
+                                 const std::set<unsigned> &strict);
+  SmtResponse solveScript(const std::string &script); // one proposer query
   std::vector<Term> leavingComparisons(llvm::ArrayRef<unsigned> component);
   void rememberParameters(const SmtResponse &response);
 
@@ -1278,34 +1277,85 @@ static std::string smtInteger(const APInt &value) {
   return text[0] == '-' ? "(- " + text.substr(1) + ")" : text;
 }
 
+/// An integer the solver wrote in decimal ("-12"), or a rational ("-3/2", "4/1"), exactly: the
+/// numerator and the denominator, of `width` bits each, the denominator positive. False where
+/// the text is neither or does not fit.
+static bool parseRational(const std::string &text, unsigned width, APInt &numerator,
+                          APInt &denominator) {
+  size_t slash = text.find('/');
+  std::string top = text.substr(0, slash), bottom = slash == std::string::npos
+                                                         ? std::string("1")
+                                                         : text.substr(slash + 1);
+  auto parse = [&](const std::string &digits, APInt &out) {
+    bool negative = !digits.empty() && digits[0] == '-';
+    std::string body = negative ? digits.substr(1) : digits;
+    if (body.empty() || body.size() * 4 + 2 > width ||
+        !std::all_of(body.begin(), body.end(), [](char c) { return c >= '0' && c <= '9'; }))
+      return false;
+    out = APInt(width, body, 10);
+    if (negative)
+      out.negate();
+    return true;
+  };
+  return parse(top, numerator) && parse(bottom, denominator) && denominator.isStrictlyPositive();
+}
+
+/// c + sum a_k * atom_k, the atoms extended by their sign or not, in as many bits as the
+/// coefficients need: wherever the atoms are, |c| + sum |a_k| * 2^w (w the widest atom) is
+/// below 2^(W-1), so the sum is the integer's own value in W bits, and it wraps only by
+/// being negative. There is no bound on the coefficients; the width follows them.
+static Term affineRank(TermContext &terms, llvm::ArrayRef<Term> atoms,
+                       llvm::ArrayRef<APInt> coefficient, const APInt &constant,
+                       bool isSigned) {
+  unsigned sourceWidth = 0, given = constant.getBitWidth();
+  for (Term atom : atoms)
+    sourceWidth = std::max(sourceWidth, atom->sort.width);
+  for (const APInt &a : coefficient)
+    given = std::max(given, a.getBitWidth());
+  const unsigned sum = given + sourceWidth + 8 + llvm::Log2_32_Ceil(atoms.size() + 1);
+  APInt magnitude = constant.sext(sum).abs();
+  for (const APInt &a : coefficient)
+    magnitude += a.sext(sum).abs().shl(sourceWidth);
+  const unsigned width = std::max(magnitude.getActiveBits() + 2, sourceWidth + 2);
+  auto fit = [&](const APInt &value) { return value.sext(sum).trunc(width); };
+  Term rank = terms.bv(fit(constant));
+  for (unsigned k = 0; k < atoms.size(); ++k)
+    if (!coefficient[k].isZero())
+      rank = terms.binary(TermOp::Add, rank,
+                          terms.binary(TermOp::Mul, terms.bv(fit(coefficient[k])),
+                                       extended(terms, atoms[k], isSigned, width)));
+  return rank;
+}
+
+SmtResponse Proposer::solveScript(const std::string &script) {
+  if (stats.queries >= in.limits.maxProposerQueries)
+    throw BudgetExhausted{};
+  ++stats.queries;
+  return in.backend.check(script, in.limits.solver, /*wantModel=*/true);
+}
+
 /// Coefficients from concrete descent failures. Samples prove nothing: a
-/// result here is one more candidate for the checks.
+/// result here is one more candidate for the checks. The coefficients and the
+/// constant are integers with no bound: the rank's width follows them (affineRank).
 std::optional<Term> Proposer::cegis(llvm::ArrayRef<Term> atoms, bool isSigned,
                                     llvm::ArrayRef<unsigned> inside,
                                     const std::set<unsigned> &strict) {
   unsigned sourceWidth = 0;
   for (Term atom : atoms)
     sourceWidth = std::max(sourceWidth, atom->sort.width);
-  unsigned width = sourceWidth + 6, count = atoms.size();
+  // The samples: each atom's value, extended by one bit, holds it as an integer.
+  const unsigned sampled = sourceWidth + 1, count = atoms.size();
   struct Sample {
     unsigned path;
     std::vector<APInt> before, after;
   };
   std::vector<Sample> samples;
-  std::vector<APInt> coefficient(count, APInt(width, 0));
-  APInt constant(width, 0);
-  auto wide = [&](Term t) { return extended(terms, t, isSigned, width); };
-  auto rankOf = [&]() {
-    Term rank = terms.bv(constant);
-    for (unsigned k = 0; k < count; ++k)
-      rank = terms.binary(TermOp::Add, rank,
-                          terms.binary(TermOp::Mul, terms.bv(coefficient[k]),
-                                       wide(atoms[k])));
-    return rank;
-  };
+  std::vector<APInt> coefficient(count, APInt(sampled, 0));
+  APInt constant(sampled, 0);
+  auto wide = [&](Term t) { return extended(terms, t, isSigned, sampled); };
 
   for (unsigned round = 0; round < in.limits.maxCegisRounds; ++round) {
-    Term rank = rankOf();
+    Term rank = affineRank(terms, atoms, coefficient, constant, isSigned);
     bool failed = false;
     for (unsigned id : inside) {
       const CutPath &path = in.set.paths[id];
@@ -1328,9 +1378,9 @@ std::optional<Term> Proposer::cegis(llvm::ArrayRef<Term> atoms, bool isSigned,
       for (unsigned k = 0; k < count; ++k) {
         auto read = [&](const std::string &name) {
           auto value = response.model.find(name);
-          APInt bits(width, 0);
+          APInt bits(sampled, 0);
           if (value != response.model.end())
-            bits = APInt(width, value->second, 10);
+            bits = APInt(sampled, value->second, 10);
           return bits;
         };
         sample.before.push_back(read("u" + std::to_string(k)));
@@ -1345,14 +1395,9 @@ std::optional<Term> Proposer::cegis(llvm::ArrayRef<Term> atoms, bool isSigned,
 
     std::string script;
     auto coefficientName = [](unsigned k) { return "a" + std::to_string(k); };
-    for (unsigned k = 0; k < count; ++k) {
+    for (unsigned k = 0; k < count; ++k)
       script += "(declare-const " + coefficientName(k) + " Int)\n";
-      script += "(assert (and (<= (- 4) " + coefficientName(k) + ") (<= " +
-                coefficientName(k) + " 4)))\n";
-    }
-    APInt limit = APInt::getOneBitSet(width, sourceWidth + 1);
-    script += "(declare-const c Int)\n(assert (and (<= " + smtInteger(-limit) +
-              " c) (<= c " + smtInteger(limit) + ")))\n";
+    script += "(declare-const c Int)\n";
     auto linear = [&](const std::vector<APInt> &values, bool withConstant) {
       std::string sum = withConstant ? "c" : "0";
       for (unsigned k = 0; k < count; ++k)
@@ -1368,16 +1413,20 @@ std::optional<Term> Proposer::cegis(llvm::ArrayRef<Term> atoms, bool isSigned,
       script += "(assert (>= " + linear(sample.after, true) + " 0))\n";
     }
     script += "(check-sat)\n";
-    if (stats.queries >= in.limits.maxProposerQueries)
-      throw BudgetExhausted{};
-    ++stats.queries;
-    SmtResponse solved = in.backend.check(script, in.limits.solver, /*wantModel=*/true);
+    SmtResponse solved = solveScript(script);
     if (solved.answer != SmtAnswer::Sat)
       return std::nullopt;
+    // Integers of any size: as wide as the longest the model holds.
+    unsigned width = sampled;
+    for (const auto &[name, value] : solved.model)
+      width = std::max<unsigned>(width, value.size() * 4 + 8);
     auto read = [&](const std::string &name) {
+      APInt numerator(width, 0), denominator(width, 1);
       auto value = solved.model.find(name);
-      return value == solved.model.end() ? APInt(width, 0)
-                                         : APInt(width, value->second, 10);
+      if (value != solved.model.end() &&
+          !parseRational(value->second, width, numerator, denominator))
+        numerator = APInt(width, 0);
+      return numerator;
     };
     for (unsigned k = 0; k < count; ++k)
       coefficient[k] = read(coefficientName(k));
@@ -1422,181 +1471,482 @@ Proposer::affineRanks(llvm::ArrayRef<unsigned> component,
   for (bool isSigned : {true, false}) {
     std::set<unsigned> all(inside.begin(), inside.end());
     if (auto rank = cegis(atoms, isSigned, inside, all))
-      out.push_back({*rank, "T3 bounded affine"});
+      out.push_back({*rank, "T3 affine, CEGIS"});
     if (inside.size() > 1)
       for (unsigned pivot : inside) {
         if (auto rank = cegis(atoms, isSigned, inside, {pivot}))
-          out.push_back({*rank, "T3 bounded affine"});
+          out.push_back({*rank, "T3 affine, CEGIS"});
       }
   }
   return out;
 }
 
-/// The template of cegis once more, with nothing of it taken from a model.
+/// T3 by Farkas' lemma: a linear rank of the SCC, its coefficients solved for, not sampled
+/// and not listed.
 ///
-/// cegis asks the solver for coefficients and a constant that fit its samples and
-/// takes the model it is given. Which model that is, is the solver's choice, and
-/// the search stands or falls with it: for `while (x > 0 && y > 0) (x, y) =
-/// (y - 1, x)` the rank is x + y, one solver (Z3 4.8) reaches it, and another
-/// (Z3 4.13) finds the coefficients in its first round and then answers every
-/// round with the least constant its samples allow, one more than the round
-/// before, until the rounds are spent. Here the solver is asked for
-/// counterexamples and for nothing else.
+/// The paths are read as linear constraints over the integers (LinearRelaxation): the
+/// program's values as integers, signed or unsigned as the search is, with no wrapping; a
+/// comparison of the search's signedness, or an equality, is a constraint; what is not linear
+/// (a product of two values, a bitwise operation, a load) is a value of its own, of which only
+/// its range is known; a disjunction is left out. Each of those steps keeps every state the
+/// relaxed path allows, and lets more.
 ///
-///   The constant is the largest the template has, 2^(w+1) for atoms of w bits.
-///   No other is better. The rank is c + L(atoms) in w + 6 bits, |L| at most
-///   24 * 2^w (six atoms, coefficients to 4): with this c it stays below
-///   2^(w+6), so it wraps only by being negative, and wherever it is not
-///   negative with a smaller c it is not negative with this one. The descent
-///   does not read c.
+/// The rank is f(x) = c + sum a_k x_k over the parameters and the states the paths compare,
+/// change or read. On each path p, with its constraints A_p v <= b_p over the values v at its
+/// start (the invariant of its cut and the scope included, and every value's range), it must
+/// hold that
+///     f(x) - f(x') >= d_p,   f(x) >= 0,   f(x') >= 0,
+/// x' the path's updates (linear forms of v), d_p 1 on the strict paths and 0 on the others.
+/// Each is "A_p v <= b_p implies t(v) >= 0" with t linear in v, its coefficients linear in the
+/// unknowns a and c. By the affine form of Farkas' lemma, for a system that has a solution
+/// that holds if and only if there are multipliers l >= 0 with
+///     l^T A_p = -(the coefficients of t in v),   l^T b_p <= (the constant of t).
+/// The universally quantified implication is so replaced by linear constraints over the
+/// unknowns a, c and l, which the solver decides exactly over the rationals (QF_LRA): there
+/// is no bound on the coefficients, and where the relaxed paths have a linear rank of this
+/// form, it is found. Where a path's relaxation has no solution at all the lemma asks more
+/// than is needed; that path may then make the search fail, never pass.
 ///
-///   The coefficients are tried in one order: by the sum of their magnitudes,
-///   then atom by atom, each through 1, -1, 2, -2, ..., 0. A candidate that a
-///   sample refutes, in exact arithmetic, is passed over; the first one left is
-///   put to the solver, and a counterexample is one more sample. That sample
-///   refutes the candidate it came from (below 2^(w+6) the bit-vector order is
-///   the integers'), so every round moves on.
-///
-/// What comes of it: a rank that descends and stays in range as an integer is
-/// refuted by no sample, whatever the solver answers, so it is reached once the
-/// candidates before it are gone, each in one round at most. A result is one
-/// more candidate for the checks, as cegis's is.
-std::optional<Term> Proposer::leastAffine(llvm::ArrayRef<Term> atoms, bool isSigned,
-                                          llvm::ArrayRef<unsigned> inside,
-                                          const std::set<unsigned> &strict) {
-  unsigned sourceWidth = 0;
-  for (Term atom : atoms)
-    sourceWidth = std::max(sourceWidth, atom->sort.width);
-  const unsigned width = sourceWidth + 6, count = atoms.size();
-  // Sums of the samples, exactly: 24 values of `width` bits and the constant.
-  const unsigned exact = width + 8;
-  const APInt constant = APInt::getOneBitSet(width, sourceWidth + 1);
-  auto wide = [&](Term t) { return extended(terms, t, isSigned, width); };
+/// The solver's rationals are brought to integers: times the least common multiple of their
+/// denominators, then the coefficients divided by their greatest common divisor g and the
+/// constant by g rounded up. On integer values that keeps f(x) - f(x') >= 1 on the strict
+/// paths (a positive integer) and >= 0 on the rest, and f >= 0. The rank is then built in as many bits as its coefficients need
+/// (affineRank) and goes to attempt and to checkCertificate like any other: the relaxation
+/// knows nothing of wrapping, and it is the bit-vector checks that decide.
+namespace {
 
-  // The candidates in their order, the null one left out: it descends nowhere.
-  using Coefficients = std::array<int, 6>;
-  std::vector<Coefficients> candidates;
-  for (int norm = 1; norm <= 4 * int(count) &&
-                     candidates.size() < in.limits.maxLeastCandidates; ++norm) {
-    Coefficients current{};
-    std::function<void(unsigned, int)> place = [&](unsigned at, int left) {
-      if (candidates.size() >= in.limits.maxLeastCandidates)
-        return;
-      if (at == count) {
-        if (left == 0)
-          candidates.push_back(current);
-        return;
-      }
-      // What the atoms after this one can still take.
-      const int after = 4 * int(count - at - 1);
-      for (int magnitude = 1; magnitude <= std::min(4, left); ++magnitude)
-        for (int value : {magnitude, -magnitude})
-          if (left - magnitude <= after) {
-            current[at] = value;
-            place(at + 1, left - magnitude);
-          }
-      current[at] = 0;
-      if (left <= after)
-        place(at + 1, left);
-    };
-    place(0, norm);
+/// Exact integers of the relaxation. A program's constants are at most 64 bits; past
+/// kExactLimit bits a scaled form is not kept, and the term is a value of its own.
+constexpr unsigned kExact = 512, kExactLimit = 384;
+
+struct Linear {
+  std::map<unsigned, APInt> coefficient; // by the relaxation's index of the value
+  APInt constant = APInt(kExact, 0);
+  void add(const Linear &other, bool negated) {
+    for (const auto &[at, value] : other.coefficient) {
+      auto [it, made] = coefficient.try_emplace(at, APInt(kExact, 0));
+      it->second = negated ? it->second - value : it->second + value;
+      if (it->second.isZero())
+        coefficient.erase(it);
+    }
+    constant = negated ? constant - other.constant : constant + other.constant;
   }
-
-  struct Sample {
-    bool strict;
-    std::vector<APInt> before, after;
-  };
-  std::vector<Sample> samples;
-  auto linear = [&](const Coefficients &a, const std::vector<APInt> &values) {
-    APInt sum(exact, 0);
-    for (unsigned k = 0; k < count; ++k)
-      sum += APInt(exact, a[k], /*isSigned=*/true) * values[k];
-    return sum;
-  };
-  const APInt top = constant.zext(exact), zero(exact, 0), one(exact, 1);
-  auto fits = [&](const Coefficients &a) {
-    for (const Sample &sample : samples) {
-      APInt before = linear(a, sample.before), after = linear(a, sample.after);
-      if ((before - after).slt(sample.strict ? one : zero) ||
-          (top + before).isNegative() || (top + after).isNegative())
+  bool scale(const APInt &by) {
+    if (by.isZero()) {
+      coefficient.clear();
+      constant = APInt(kExact, 0);
+      return true;
+    }
+    for (auto &[at, value] : coefficient) {
+      value *= by;
+      if (value.getSignificantBits() > kExactLimit)
         return false;
     }
-    return true;
-  };
+    constant *= by;
+    return constant.getSignificantBits() <= kExactLimit;
+  }
+};
 
-  size_t next = 0;
-  for (unsigned round = 0; round < in.limits.maxLeastRounds; ++round) {
-    while (next < candidates.size() && !fits(candidates[next]))
-      ++next;
-    if (next == candidates.size())
-      return std::nullopt;
-    const Coefficients &a = candidates[next];
-    Term rank = terms.bv(constant);
-    for (unsigned k = 0; k < count; ++k)
-      if (a[k] != 0)
-        rank = terms.binary(TermOp::Add, rank,
-                            terms.binary(TermOp::Mul,
-                                         terms.bv(APInt(width, a[k], /*isSigned=*/true)),
-                                         wide(atoms[k])));
-    bool refuted = false;
-    for (unsigned id : inside) {
-      const CutPath &path = in.set.paths[id];
-      Aux aux;
-      for (unsigned k = 0; k < count; ++k) {
-        aux.push_back({"u" + std::to_string(k), wide(atoms[k])});
-        aux.push_back({"v" + std::to_string(k),
-                       postTerm(program, path, wide(atoms[k]))});
+class LinearRelaxation {
+public:
+  explicit LinearRelaxation(bool isSigned) : isSigned(isSigned) {}
+
+  std::vector<Term> values; // by index: a parameter, a state, or a term not linear
+
+  unsigned valueOf(Term t) {
+    auto [it, made] = index.try_emplace(t, values.size());
+    if (made)
+      values.push_back(t);
+    return it->second;
+  }
+
+  /// The integer that a constant's bits are, as the search reads them.
+  APInt integer(const APInt &bits) const {
+    if (bits.getBitWidth() > kExactLimit)
+      return APInt(kExact, 0);
+    return isSigned ? bits.sext(kExact) : bits.zext(kExact);
+  }
+
+  Linear linear(Term t) {
+    auto known = memo.find(t);
+    if (known != memo.end())
+      return known->second;
+    Linear out;
+    bool done = true;
+    auto opaque = [&] {
+      out = Linear();
+      out.coefficient[valueOf(t)] = APInt(kExact, 1);
+    };
+    auto constantOf = [](Term n) { return n->op == TermOp::Const; };
+    if (t->sort.kind != Sort::BV || t->sort.width > kExactLimit) {
+      opaque();
+    } else {
+      switch (t->op) {
+      case TermOp::Const:
+        out.constant = integer(t->value);
+        break;
+      case TermOp::Add:
+      case TermOp::Sub:
+        out = linear(t->args[0]);
+        out.add(linear(t->args[1]), t->op == TermOp::Sub);
+        break;
+      case TermOp::Mul:
+        if (constantOf(t->args[0]) || constantOf(t->args[1])) {
+          Term c = constantOf(t->args[0]) ? t->args[0] : t->args[1];
+          Term x = c == t->args[0] ? t->args[1] : t->args[0];
+          out = linear(x);
+          done = out.scale(integer(c->value));
+        } else {
+          done = false;
+        }
+        break;
+      case TermOp::Shl:
+        if (constantOf(t->args[1]) && t->args[1]->value.ult(t->sort.width)) {
+          out = linear(t->args[0]);
+          done = out.scale(
+              APInt::getOneBitSet(kExact, (unsigned)t->args[1]->value.getZExtValue()));
+        } else {
+          done = false;
+        }
+        break;
+      case TermOp::SExt:
+      case TermOp::ZExt:
+        // The same integer, where the extension is the one the search reads values by.
+        if ((t->op == TermOp::SExt) == isSigned)
+          out = linear(t->args[0]);
+        else
+          done = false;
+        break;
+      default:
+        // A parameter, a state, or what is not linear: a value of its own.
+        done = false;
+        break;
       }
-      SmtResponse response = ask(
-          descentViolation(program, in.set, in.scope, path, invariantAt(path.from),
-                           inside, rank, rank, strict.count(id) != 0),
-          aux, /*wantModel=*/true);
-      if (response.answer == SmtAnswer::Unsat)
-        continue;
-      if (response.answer != SmtAnswer::Sat)
-        return std::nullopt;
-      rememberParameters(response);
-      Sample sample{strict.count(id) != 0, {}, {}};
-      for (unsigned k = 0; k < count; ++k) {
-        auto read = [&](const std::string &name) {
-          auto value = response.model.find(name);
-          APInt bits(width, 0);
-          if (value != response.model.end())
-            bits = APInt(width, value->second, 10);
-          return bits.sext(exact);
-        };
-        sample.before.push_back(read("u" + std::to_string(k)));
-        sample.after.push_back(read("v" + std::to_string(k)));
-      }
-      samples.push_back(std::move(sample));
-      refuted = true;
+      if (!done)
+        opaque();
+    }
+    memo[t] = out;
+    return out;
+  }
+
+  /// Constraints row <= 0 that `condition` (negated, if so) implies; false where it is the
+  /// constant false.
+  bool rows(Term condition, bool negated, std::vector<Linear> &out) {
+    switch (condition->op) {
+    case TermOp::Const:
+      return condition->value.isOne() != negated;
+    case TermOp::Not:
+      return rows(condition->args[0], !negated, out);
+    case TermOp::And:
+    case TermOp::Or:
+      // A conjunction: both sides. A disjunction: left out.
+      if ((condition->op == TermOp::And) != negated)
+        return rows(condition->args[0], negated, out) &&
+               rows(condition->args[1], negated, out);
+      return true;
+    case TermOp::ICmp:
+      break;
+    default:
+      return true;
+    }
+    auto predicate = (Predicate)condition->aux;
+    if (negated)
+      predicate = negation(predicate);
+    Linear a = linear(condition->args[0]), b = linear(condition->args[1]);
+    auto lessThan = [&](const Linear &lo, const Linear &hi, bool strict) {
+      Linear row = lo; // lo - hi (+ 1) <= 0
+      row.add(hi, /*negated=*/true);
+      if (strict)
+        row.constant += 1;
+      out.push_back(std::move(row));
+    };
+    switch (predicate) {
+    case Predicate::Eq:
+      lessThan(a, b, false);
+      lessThan(b, a, false);
+      return true;
+    case Predicate::Ne:
+      return true;
+    case Predicate::Slt:
+    case Predicate::Sle:
+    case Predicate::Sgt:
+    case Predicate::Sge:
+      if (!isSigned)
+        return true;
+      break;
+    default:
+      if (isSigned)
+        return true;
       break;
     }
-    if (!refuted)
-      return rank;
-    ++next; // Its own sample refutes it.
+    switch (predicate) {
+    case Predicate::Slt:
+    case Predicate::Ult:
+      lessThan(a, b, true);
+      break;
+    case Predicate::Sle:
+    case Predicate::Ule:
+      lessThan(a, b, false);
+      break;
+    case Predicate::Sgt:
+    case Predicate::Ugt:
+      lessThan(b, a, true);
+      break;
+    default:
+      lessThan(b, a, false);
+      break;
+    }
+    return true;
   }
-  return std::nullopt;
+
+  /// lo <= v <= hi for the value's bits, as the search reads them.
+  void range(unsigned at, std::vector<Linear> &out) const {
+    unsigned width = values[at]->sort.width;
+    if (values[at]->sort.kind != Sort::BV || width > kExactLimit)
+      return;
+    APInt lo = isSigned ? APInt::getSignedMinValue(width).sext(kExact) : APInt(kExact, 0);
+    APInt hi = isSigned ? APInt::getSignedMaxValue(width).sext(kExact)
+                        : APInt::getMaxValue(width).zext(kExact);
+    Linear below, above; // lo - v <= 0, v - hi <= 0
+    below.coefficient[at] = APInt::getAllOnes(kExact);
+    below.constant = lo;
+    above.coefficient[at] = APInt(kExact, 1);
+    above.constant = -hi;
+    out.push_back(std::move(below));
+    out.push_back(std::move(above));
+  }
+
+private:
+  static Predicate negation(Predicate p) {
+    switch (p) {
+    case Predicate::Eq: return Predicate::Ne;
+    case Predicate::Ne: return Predicate::Eq;
+    case Predicate::Slt: return Predicate::Sge;
+    case Predicate::Sle: return Predicate::Sgt;
+    case Predicate::Sgt: return Predicate::Sle;
+    case Predicate::Sge: return Predicate::Slt;
+    case Predicate::Ult: return Predicate::Uge;
+    case Predicate::Ule: return Predicate::Ugt;
+    case Predicate::Ugt: return Predicate::Ule;
+    case Predicate::Uge: return Predicate::Ult;
+    }
+    return p;
+  }
+
+  bool isSigned;
+  std::map<Term, unsigned> index;
+  std::map<Term, Linear> memo;
+};
+
+/// An SMT-LIB real of an exact integer.
+std::string smtReal(const APInt &value) {
+  llvm::SmallString<64> text;
+  value.abs().toStringUnsigned(text, 10);
+  std::string body = text.str().str() + ".0";
+  return value.isNegative() ? "(- " + body + ")" : body;
 }
 
-/// The candidates of leastAffine, asked for as affineRanks asks cegis: every path
-/// strict, then one path strict at a time; signed, then unsigned.
+/// A linear combination over the unknowns, as SMT-LIB text; the constant may be 0.
+std::string smtSum(const std::vector<std::pair<std::string, APInt>> &terms,
+                   const APInt &constant) {
+  std::string sum = smtReal(constant);
+  for (const auto &[name, coefficient] : terms)
+    if (!coefficient.isZero())
+      sum = "(+ " + sum + " (* " + smtReal(coefficient) + " " + name + "))";
+  return sum;
+}
+
+} // namespace
+
+std::optional<Term> Proposer::farkasRank(bool isSigned, llvm::ArrayRef<unsigned> inside,
+                                         const std::set<unsigned> &strict) {
+  LinearRelaxation relax(isSigned);
+  struct PathSystem {
+    unsigned id;
+    std::vector<Linear> rows;
+  };
+  std::vector<PathSystem> systems;
+  // The constraints at the start of each path; a path whose relaxation is plainly empty
+  // (a constant false) owes nothing.
+  std::vector<unsigned> rankOver; // indices of the relaxation's values the rank reads
+  auto rankValue = [&](unsigned at) {
+    Term value = relax.values[at];
+    if ((value->op == TermOp::State || value->op == TermOp::Param) &&
+        value->sort.kind == Sort::BV && !llvm::is_contained(rankOver, at))
+      rankOver.push_back(at);
+  };
+  for (unsigned id : inside) {
+    const CutPath &path = in.set.paths[id];
+    PathSystem system{id, {}};
+    if (!relax.rows(in.scope, false, system.rows) ||
+        !relax.rows(invariantAt(path.from), false, system.rows) ||
+        !relax.rows(path.condition, false, system.rows))
+      continue;
+    for (const Linear &row : system.rows)
+      for (const auto &[at, value] : row.coefficient)
+        rankValue(at);
+    for (const StateVar &s : program.state)
+      if (s.sort.kind == Sort::BV && path.state[s.id] &&
+          path.state[s.id] != terms.state(s.id, s.sort))
+        rankValue(relax.valueOf(terms.state(s.id, s.sort)));
+    systems.push_back(std::move(system));
+  }
+  if (systems.empty())
+    return std::nullopt;
+  // What the updates read are values of the rank too, once.
+  for (size_t k = 0, known = rankOver.size(); k < known; ++k)
+    for (const PathSystem &system : systems)
+      for (const auto &[at, value] :
+           relax.linear(postTerm(program, in.set.paths[system.id], relax.values[rankOver[k]]))
+               .coefficient)
+        rankValue(at);
+  const unsigned count = rankOver.size();
+  if (!count)
+    return std::nullopt;
+
+  // The unknowns: a<k> and c, and the multipliers l<path>_<obligation>_<row> >= 0.
+  std::string script = "; T3 linear rank by Farkas' lemma\n";
+  auto a = [](unsigned k) { return "a" + std::to_string(k); };
+  for (unsigned k = 0; k < count; ++k)
+    script += "(declare-const " + a(k) + " Real)\n";
+  script += "(declare-const c Real)\n";
+  const APInt zero(kExact, 0), one(kExact, 1), minusOne = APInt::getAllOnes(kExact);
+  for (size_t j = 0; j < systems.size(); ++j) {
+    PathSystem &system = systems[j];
+    const CutPath &path = in.set.paths[system.id];
+    std::vector<Linear> after; // x'_k as linear forms of the values at the start
+    for (unsigned k = 0; k < count; ++k)
+      after.push_back(relax.linear(postTerm(program, path, relax.values[rankOver[k]])));
+    // Every value the obligations read, and its range.
+    std::vector<unsigned> read;
+    auto note = [&](unsigned at) {
+      if (!llvm::is_contained(read, at))
+        read.push_back(at);
+    };
+    for (const Linear &row : system.rows)
+      for (const auto &[at, value] : row.coefficient)
+        note(at);
+    for (unsigned k = 0; k < count; ++k) {
+      note(rankOver[k]);
+      for (const auto &[at, value] : after[k].coefficient)
+        note(at);
+    }
+    for (unsigned at : read)
+      relax.range(at, system.rows);
+
+    // t(v) = sum_v T_v v + T_0, each T a combination of a<k> and c.
+    struct Target {
+      std::map<unsigned, std::vector<std::pair<std::string, APInt>>> at;
+      std::vector<std::pair<std::string, APInt>> constant;
+      APInt fixed = APInt(kExact, 0);
+    };
+    auto coefficientOf = [](const Linear &form, unsigned at) {
+      auto found = form.coefficient.find(at);
+      return found == form.coefficient.end() ? APInt(kExact, 0) : found->second;
+    };
+    Target descent, before, later;
+    for (unsigned k = 0; k < count; ++k) {
+      // f(x) - f(x'): a_k (x_k - x'_k).
+      descent.at[rankOver[k]].push_back({a(k), one});
+      for (const auto &[at, value] : after[k].coefficient)
+        descent.at[at].push_back({a(k), -value});
+      descent.constant.push_back({a(k), -after[k].constant});
+      // f(x) and f(x').
+      before.at[rankOver[k]].push_back({a(k), one});
+      for (const auto &[at, value] : after[k].coefficient)
+        later.at[at].push_back({a(k), value});
+      later.constant.push_back({a(k), after[k].constant});
+    }
+    descent.fixed = strict.count(system.id) ? minusOne : zero;
+    before.constant.push_back({"c", one});
+    later.constant.push_back({"c", one});
+
+    const Target *targets[] = {&descent, &before, &later};
+    for (unsigned o = 0; o < 3; ++o) {
+      const Target &target = *targets[o];
+      std::string prefix = "l" + std::to_string(j) + "_" + std::to_string(o) + "_";
+      for (size_t i = 0; i < system.rows.size(); ++i)
+        script += "(declare-const " + prefix + std::to_string(i) +
+                  " Real)\n(assert (>= " + prefix + std::to_string(i) + " 0.0))\n";
+      // sum_i l_i A_iv + T_v = 0, for every value v.
+      for (unsigned at : read) {
+        std::vector<std::pair<std::string, APInt>> sum;
+        for (size_t i = 0; i < system.rows.size(); ++i)
+          sum.push_back({prefix + std::to_string(i), coefficientOf(system.rows[i], at)});
+        auto found = target.at.find(at);
+        if (found != target.at.end())
+          sum.insert(sum.end(), found->second.begin(), found->second.end());
+        script += "(assert (= " + smtSum(sum, zero) + " 0.0))\n";
+      }
+      // sum_i l_i b_i <= T_0, with b_i = -(the constant of row i), as
+      // T_0 + sum_i l_i (the constant of row i) >= 0.
+      std::vector<std::pair<std::string, APInt>> sum;
+      for (size_t i = 0; i < system.rows.size(); ++i)
+        sum.push_back({prefix + std::to_string(i), system.rows[i].constant});
+      sum.insert(sum.end(), target.constant.begin(), target.constant.end());
+      script += "(assert (>= " + smtSum(sum, target.fixed) + " 0.0))\n";
+    }
+  }
+  script += "(check-sat)\n";
+  SmtResponse solved = solveScript(script);
+  if (solved.answer != SmtAnswer::Sat)
+    return std::nullopt;
+
+  // Rationals to integers: times the lcm of the denominators, over the gcd of the whole.
+  unsigned width = 64;
+  for (unsigned k = 0; k <= count; ++k) {
+    auto value = solved.model.find(k == count ? std::string("c") : a(k));
+    if (value != solved.model.end())
+      width += value->second.size() * 4 + 8;
+  }
+  std::vector<APInt> numerator(count + 1, APInt(width, 0)),
+      denominator(count + 1, APInt(width, 1));
+  for (unsigned k = 0; k <= count; ++k) {
+    auto value = solved.model.find(k == count ? std::string("c") : a(k));
+    if (value != solved.model.end() &&
+        !parseRational(value->second, width, numerator[k], denominator[k]))
+      return std::nullopt;
+  }
+  APInt lcm(width, 1);
+  for (const APInt &d : denominator)
+    lcm = lcm.udiv(llvm::APIntOps::GreatestCommonDivisor(lcm, d)) * d;
+  // The coefficients over their gcd g, and the constant c/g rounded up: on integer values
+  // f(x) - f(x') is then a multiple of nothing but itself over g, so a positive descent stays
+  // at least 1, and c/g rounded up keeps f >= f/g >= 0.
+  APInt gcd(width, 0);
+  std::vector<APInt> whole;
+  for (unsigned k = 0; k <= count; ++k) {
+    whole.push_back(numerator[k] * lcm.udiv(denominator[k]));
+    if (k < count)
+      gcd = llvm::APIntOps::GreatestCommonDivisor(gcd, whole.back().abs());
+  }
+  if (gcd.isZero())
+    return std::nullopt; // every coefficient 0: no descent
+  APInt constant = whole.back();
+  whole.pop_back();
+  for (APInt &value : whole)
+    value = value.sdiv(gcd);
+  constant = llvm::APIntOps::RoundingSDiv(constant, gcd, APInt::Rounding::UP);
+  std::vector<Term> atoms;
+  for (unsigned at : rankOver)
+    atoms.push_back(relax.values[at]);
+  return affineRank(terms, atoms, whole, constant, isSigned);
+}
+
+/// The ranks of farkasRank, asked for as affineRanks asks cegis: every path strict, then one
+/// path strict at a time; signed, then unsigned.
 std::vector<std::pair<Term, std::string>>
-Proposer::leastAffineRanks(llvm::ArrayRef<unsigned> component,
-                           llvm::ArrayRef<unsigned> inside) {
+Proposer::farkasRanks(llvm::ArrayRef<unsigned> /*component*/,
+                      llvm::ArrayRef<unsigned> inside) {
   std::vector<std::pair<Term, std::string>> out;
-  std::vector<Term> atoms = affineAtoms(component, inside);
-  if (atoms.empty())
-    return out;
   for (bool isSigned : {true, false}) {
     std::set<unsigned> all(inside.begin(), inside.end());
-    if (auto rank = leastAffine(atoms, isSigned, inside, all))
-      out.push_back({*rank, "T3 bounded affine, least coefficients"});
+    if (auto rank = farkasRank(isSigned, inside, all))
+      out.push_back({*rank, "T3 linear, Farkas"});
     if (inside.size() > 1)
-      for (unsigned pivot : inside) {
-        if (auto rank = leastAffine(atoms, isSigned, inside, {pivot}))
-          out.push_back({*rank, "T3 bounded affine, least coefficients"});
-      }
+      for (unsigned pivot : inside)
+        if (auto rank = farkasRank(isSigned, inside, {pivot}))
+          out.push_back({*rank, "T3 linear, Farkas"});
   }
   return out;
 }
@@ -1681,7 +2031,7 @@ bool Proposer::solveComponent(llvm::ArrayRef<unsigned> component,
   for (const RankHint &hint : in.hints)
     if (hint.rank && hint.rank->sort.kind == Sort::BV && !readsMemory(hint.rank))
       hints.push_back({hint.rank, hint.origin});
-  // The least coefficients last, and only when nothing before them gave a rank:
+  // The Farkas search last, and only when nothing before them gave a rank:
   // whatever was proved without them is proved as it was, query for query.
   //
   // The three searches below ask the solver to make their candidates, and attempt
@@ -1691,7 +2041,7 @@ bool Proposer::solveComponent(llvm::ArrayRef<unsigned> component,
   return tryAll(hints) || tryAll(guardDistances(component)) ||
          (!spent() && tryAll(modularDistances(component, inside))) ||
          (!spent() && tryAll(affineRanks(component, inside))) ||
-         (!spent() && tryAll(leastAffineRanks(component, inside)));
+         (!spent() && in.limits.farkasRanks && tryAll(farkasRanks(component, inside)));
 }
 
 bool Proposer::solve(llvm::ArrayRef<unsigned> current, std::vector<RankLevel> &out) {

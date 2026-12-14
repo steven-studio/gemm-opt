@@ -44,6 +44,11 @@ SmtResponse Z3Backend::check(const std::string &script, const SmtLimits &limits,
         z3::expr value = model.get_const_interp(declaration);
         if ((value.is_bv() || value.is_int()) && value.is_numeral())
           response.model[declaration.name().str()] = value.get_decimal_string(0);
+        else if (value.is_real() && value.is_numeral())
+          // A rational, exactly: numerator/denominator, the denominator positive.
+          response.model[declaration.name().str()] =
+              value.numerator().get_decimal_string(0) + "/" +
+              value.denominator().get_decimal_string(0);
       }
     }
   } catch (const z3::exception &error) {

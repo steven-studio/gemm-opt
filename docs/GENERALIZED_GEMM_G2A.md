@@ -122,8 +122,8 @@ all earlier blocks did not stop, and `Inv` holds even at a state stuck on arriva
 | --- | --- |
 | T1 guard distance | `ext(b) − ext(a) + c`, `c` in {0, 1}, at width `w+2`, keeping the comparison's signedness; both signs for `eq`/`ne` |
 | T2 modular distance | `c⁻¹·(t − x) mod 2^w`, for odd `c` with `x' = x + c` on every path of the SCC |
-| T3 bounded affine | `Σ aₖ·ext(xₖ) + a₀`, `\|aₖ\| ≤ 4`, up to 6 atoms, by CEGIS on bit-level counterexamples with QF_LIA |
-| T3 by least coefficients | the same template, tried where T1 to T3 give no rank: `a₀ = 2^(w+1)`, the `aₖ` in a fixed order of increasing size, the solver asked for counterexamples only (see "The rank search and the solver's models") |
+| T3 affine, CEGIS | `Σ aₖ·ext(xₖ) + a₀`, integers with no bound (the rank's width follows them), up to 6 atoms, by CEGIS on bit-level counterexamples with QF_LIA |
+| T3 linear, Farkas | the same form over every parameter and state the SCC's paths compare, change or read, tried where T1 to T3 give no rank: the paths relaxed to linear constraints over the integers (no wrapping; disjunctions and non-linear terms over-approximated), the universal descent and bound conditions turned by Farkas' lemma into linear constraints on the coefficients and non-negative multipliers, solved exactly over the rationals (QF_LRA), brought to integers (lcm of the denominators, the coefficients over their gcd, the constant rounded up). It replaced "T3 by least coefficients" (the section below describes that earlier search) |
 | T4 lexicographic | SCC slicing over T1 to T3, one rank per node |
 | P2b hint | `generateCandidates` only, with the bound taken from the model's own comparisons |
 
@@ -248,6 +248,10 @@ then -63: one more counterexample, one more round, and the 24 rounds are spent. 
 the models happened to be others. So the verdict of the tool depended on the solver's choice
 among models, which no proof obligation fixes; it could never be wrong (the checker decides),
 but it was not stable.
+
+(`leastAffine`, described from here to the end of this section, was removed later: the Farkas
+search, `farkasRank`, takes its place, last after T1, T2 and T3, and its coefficients depend on
+no sample. What follows, measurements included, is of the commits that had it.)
 
 **What is changed.** `leastAffine` (`TerminationProposers.cpp`), tried last, after T1, T2 and
 T3 have given no rank for a component: the same template, with nothing of it left to a model.

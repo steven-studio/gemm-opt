@@ -474,8 +474,9 @@ static void testCatalogue(const std::string &text) {
   }
 
   // Which family gave the rank. With T1 taken out, T2 proves most of T1's rows, and the
-  // least coefficients, the last of the chain, prove the two it does not (b2_nsw and e_tri,
-  // which were UNKNOWN without T1 before that search, with Z3 4.13.3): the table above is
+  // last of the chain proved the two it does not (b2_nsw and e_tri, which were UNKNOWN
+  // without T1 before it, with Z3 4.13.3; that was measured with the least coefficients,
+  // which the Farkas search has replaced, and not again since): the table above is
   // passed all the same. So the verdicts do not show that T1 is tried, and the origin of
   // the ranks does. T1 comes first and its candidates are fixed terms that the checker
   // judges: no model of the solver decides any of this.

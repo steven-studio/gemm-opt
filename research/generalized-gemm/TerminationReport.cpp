@@ -63,10 +63,14 @@ static cl::opt<unsigned> invariantCegisRounds(
 static cl::opt<unsigned> invariantCegisQueries(
     "max-invariant-cegis-queries", cl::init(200),
     cl::desc("proposer queries that search may spend in all, within --max-proposer-queries"));
+static cl::opt<bool> farkasRanks(
+    "farkas-ranks", cl::init(true),
+    cl::desc("search a linear rank by Farkas' lemma when the other families give none"));
 static cl::opt<unsigned> leastRounds(
     "max-least-rounds", cl::init(24),
-    cl::desc("rounds of the affine rank search by least coefficients (0: that search "
-             "proposes nothing)"));
+    cl::desc("kept so that earlier command lines run: the search by least coefficients is "
+             "gone, and 0 here switches off the Farkas search that took its place (as "
+             "--farkas-ranks=false); any other value leaves it as --farkas-ranks says"));
 static cl::opt<unsigned> checkerQueries("max-checker-queries", cl::init(4096));
 static cl::opt<unsigned> maxPaths("max-paths", cl::init(512));
 static cl::opt<uint64_t> replayFuel("replay-fuel", cl::init(1u << 18));
@@ -316,7 +320,7 @@ int main(int argc, char **argv) {
     options.limits.solver.resourceLimit = resourceLimit;
     options.limits.maxProposerQueries = proposerQueries;
     options.limits.maxCegisRounds = cegisRounds;
-    options.limits.maxLeastRounds = leastRounds;
+    options.limits.farkasRanks = farkasRanks && leastRounds != 0;
     options.limits.maxInvariantCegisRounds = invariantCegisRounds;
     options.limits.maxInvariantCegisQueries = invariantCegisQueries;
     options.limits.maxCheckerQueries = checkerQueries;
