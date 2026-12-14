@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""multi_var_4/6/8 (../triples_ab/stress/multi_var.mlir, i8) with the invariant CEGIS off (A)
-and on (B, GG_TERM_INV_CEGIS=1); no GG_TERM_LINEAR_MAX_ARITY, so the general equalities are
+"""multi_var_4/6/8 (../triples_ab/stress/multi_var.mlir, i8) with the invariant CEGIS off (A,
+GG_TERM_INV_CEGIS=0, since it is on by default) and on (B,
+GG_TERM_INV_CEGIS=1); no GG_TERM_LINEAR_MAX_ARITY, so the general equalities are
 made. One run each. Keeps, under multi_var_inv_cegis/, the driver's stdout, stderr and --log
 trace of every run, and writes the summary read from them.
 
@@ -17,7 +18,7 @@ out = os.path.join(HERE, "multi_var_inv_cegis")
 os.makedirs(out, exist_ok=True)
 rows, lines = [], []
 for fn in ("multi_var_4", "multi_var_6", "multi_var_8"):
-    for label, extra in (("A", {}), ("B", {"GG_TERM_INV_CEGIS": "1"})):
+    for label, extra in (("A", {"GG_TERM_INV_CEGIS": "0"}), ("B", {"GG_TERM_INV_CEGIS": "1"})):
         base = os.path.join(out, f"{fn}.{label}")
         env = {k: v for k, v in os.environ.items() if not k.startswith("GG_TERM_")}
         env.update(extra)

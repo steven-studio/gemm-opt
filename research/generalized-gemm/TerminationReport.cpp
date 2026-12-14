@@ -56,6 +56,13 @@ static cl::opt<unsigned> cegisRounds(
     "max-cegis-rounds", cl::init(24),
     cl::desc("rounds of the affine rank search that takes its coefficients from the solver's "
              "models (0: that search proposes nothing)"));
+static cl::opt<unsigned> invariantCegisRounds(
+    "max-invariant-cegis-rounds", cl::init(100),
+    cl::desc("rounds, per stall and template, of the invariants whose coefficients the solver "
+             "chooses from counterexamples, run only where no rank was found (0: not run)"));
+static cl::opt<unsigned> invariantCegisQueries(
+    "max-invariant-cegis-queries", cl::init(200),
+    cl::desc("proposer queries that search may spend in all, within --max-proposer-queries"));
 static cl::opt<unsigned> leastRounds(
     "max-least-rounds", cl::init(24),
     cl::desc("rounds of the affine rank search by least coefficients (0: that search "
@@ -310,6 +317,8 @@ int main(int argc, char **argv) {
     options.limits.maxProposerQueries = proposerQueries;
     options.limits.maxCegisRounds = cegisRounds;
     options.limits.maxLeastRounds = leastRounds;
+    options.limits.maxInvariantCegisRounds = invariantCegisRounds;
+    options.limits.maxInvariantCegisQueries = invariantCegisQueries;
     options.limits.maxCheckerQueries = checkerQueries;
     options.limits.paths.maxPaths = maxPaths;
     options.limits.replayFuel = replayFuel;

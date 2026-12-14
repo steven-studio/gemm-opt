@@ -30,6 +30,7 @@ public:
   std::map<unsigned, Term> invariants();
   std::optional<std::vector<RankLevel>>
   levels(const std::map<unsigned, Term> &invariants);
+  std::optional<std::map<unsigned, Term>> strengthen(const std::map<unsigned, Term> &invariants);
 
 private:
   using Aux = std::vector<std::pair<std::string, Term>>;
@@ -53,10 +54,13 @@ private:
   Term guarded(Term fact);
   bool refine(const CutPath &path, std::map<unsigned, CandidateList> &active,
               bool &changed);
-  // EXPERIMENT (branch exp/houdini-cegis, GG_TERM_INV_CEGIS): see synthesizeInvariants.
+  // Invariants by CEGIS, after a rank search that found nothing: see synthesizeInvariants.
   void synthesizeInvariants(std::map<unsigned, CandidateList> &active);
   bool invariantCegis(const CutPath &stall, llvm::ArrayRef<Term> atoms, bool equality,
                       std::map<unsigned, CandidateList> &active);
+  bool cegisRoom(); // a query of the invariant CEGIS is within its own limit
+  unsigned cegisRounds = 0, cegisFirstQuery = 0, cegisClosed = 0;
+  bool cegisSpent = false;
 
   // Ranks.
   bool solve(llvm::ArrayRef<unsigned> current, std::vector<RankLevel> &out);
@@ -831,13 +835,6 @@ std::map<unsigned, Term> Proposer::invariants() {
     stats.failure = "invariant search ran out of queries";
     return result;
   }
-  if (std::getenv("GG_TERM_INV_CEGIS")) { // EXPERIMENT; unset, nothing below is asked
-    try {
-      synthesizeInvariants(active);
-    } catch (const BudgetExhausted &) {
-      // What Houdini kept, and what was added before the queries ran out, stands.
-    }
-  }
   for (unsigned cut : in.cuts) {
     stats.invariantsKept += active[cut].size();
     result[cut] = conjunction(active[cut]);
@@ -845,14 +842,16 @@ std::map<unsigned, Term> Proposer::invariants() {
   return result;
 }
 
-// EXPERIMENT (branch exp/houdini-cegis only; GG_TERM_INV_CEGIS set): linear invariants whose
-// coefficients are not chosen from a list but asked of the solver, after Houdini.
+// Linear invariants whose coefficients are not chosen from a list but asked of the solver.
+// On by default; run only where the rank search found no rank (strengthenInvariants, called
+// by analyzeTermination), so that a function with a rank without them is analyzed query for
+// query as before, and the ranks are searched once more after it.
 //
 // Where it looks: a path from a cut back to itself that changes no loop-carried variable and
 // writes no memory (a stall). While the invariants kept leave such a path enabled, no rank
 // exists. Its atoms are the loop-carried variables of the cut's block, the states that the
 // path from the entry gives a closed value that is no constant, and the parameters; all of
-// one bit-vector sort, six at most.
+// one bit-vector sort of 2 to 64 bits, six at most.
 //
 // What it does, per stall, first for an equality and then for a bound:
 //   1. Asks the solver whether the stall is enabled under the invariants of the cut. Unsat:
@@ -861,22 +860,43 @@ std::map<unsigned, Term> Proposer::invariants() {
 //      that the template  k + sum k_i * atom_i == 0 (mod 2^w)  or, of the sign-extended atoms,
 //      k + sum k_i * atom_i >= 0  is false of every excluded state, true of every state seen
 //      to be reached, and carried by every step seen. These are samples: they prove nothing.
+//      The congruence is written without mod: the sum at a sample is 2^w q + r with
+//      0 <= r < 2^w and q bounded (see `congruent`), and it holds where r = 0.
 //   3. Asks the solver whether that candidate is an invariant, with the obligation Houdini
 //      uses (invariantViolation) on every path into the cut, the candidate assumed at the
 //      source of the paths that start at the cut. Unsat on all: it joins the invariants of
 //      the cut, and 1 is asked again. Sat: the model is a new sample (a state reached, when
 //      the path starts elsewhere; a step, when it starts at the cut), and 2 is asked again.
-// Rounds of 2 and 3 are bounded per stall and template by a limit of their own, 100, or
-// GG_TERM_INV_CEGIS_ROUNDS: not by maxCegisRounds (24), which stays the limit of the ranks'
-// cegis alone. (At 24 the bound of half_budget_stall was not reached; it took 27 rounds.)
+// Any other answer (unknown, a timeout, the rlimit, a solver error) ends the synthesis for
+// the whole function, with what was kept before it: no further stall or template is tried.
+//
+// Limits: rounds of 2 and 3 per stall and template, TerminationLimits::maxInvariantCegisRounds
+// (100; at 24 the bound of half_budget_stall was not reached, it took 27 rounds); queries in
+// all, maxInvariantCegisQueries (200), within maxProposerQueries, so the rank search after it
+// keeps the rest. Each query has the solver limits of every other (rlimit and timeout).
+// GG_TERM_INV_CEGIS=0 switches it off and GG_TERM_INV_CEGIS_ROUNDS=<n> sets the rounds, over
+// the limits; they are for measurements. With GG_TERM_CANDIDATE_COUNTS set, each stall's
+// outcome is written to stderr ([inv-cegis] lines); otherwise nothing is.
+//
 // Whatever joins the invariants is checked again with everything else by the certificate's
-// checker.
-static unsigned invariantCegisRounds() {
-  return environmentNumber("GG_TERM_INV_CEGIS_ROUNDS", 100);
+// checker: a wrong candidate can cost a rank, never give a verdict.
+static unsigned invariantCegisRounds(const TerminationLimits &limits) {
+  if (const char *on = std::getenv("GG_TERM_INV_CEGIS"); on && llvm::StringRef(on) == "0")
+    return 0;
+  return environmentNumber("GG_TERM_INV_CEGIS_ROUNDS", limits.maxInvariantCegisRounds);
+}
+
+bool Proposer::cegisRoom() {
+  if (stats.queries - cegisFirstQuery < in.limits.maxInvariantCegisQueries)
+    return true;
+  cegisSpent = true;
+  return false;
 }
 
 void Proposer::synthesizeInvariants(std::map<unsigned, CandidateList> &active) {
   for (const CutPath &stall : in.set.paths) {
+    if (cegisSpent)
+      return;
     if (stall.fromEntry || stall.from != stall.to)
       continue;
     bool still = true;
@@ -889,9 +909,11 @@ void Proposer::synthesizeInvariants(std::map<unsigned, CandidateList> &active) {
       continue;
     const unsigned cut = stall.from;
     std::vector<Term> atoms;
+    // The samples are int64_t: atoms of 2 to 64 bits only.
     auto add = [&](Term t) {
-      if (t->sort.kind == Sort::BV && (atoms.empty() || atoms[0]->sort == t->sort) &&
-          !llvm::is_contained(atoms, t) && atoms.size() < 6)
+      if (t->sort.kind == Sort::BV && t->sort.width >= 2 && t->sort.width <= 64 &&
+          (atoms.empty() || atoms[0]->sort == t->sort) && !llvm::is_contained(atoms, t) &&
+          atoms.size() < 6)
         atoms.push_back(t);
     };
     for (const StateVar &s : program.state)
@@ -910,9 +932,46 @@ void Proposer::synthesizeInvariants(std::map<unsigned, CandidateList> &active) {
         }
     for (const Parameter &p : program.parameters)
       add(terms.param(p.id, p.sort));
-    if (!invariantCegis(stall, atoms, /*equality=*/true, active))
-      invariantCegis(stall, atoms, /*equality=*/false, active);
+    const size_t had = active[cut].size();
+    bool closed = invariantCegis(stall, atoms, /*equality=*/true, active) ||
+                  invariantCegis(stall, atoms, /*equality=*/false, active);
+    if (closed && active[cut].size() > had)
+      ++cegisClosed; // a stall that only what it kept excludes
   }
+}
+
+std::optional<std::map<unsigned, Term>>
+Proposer::strengthen(const std::map<unsigned, Term> &invariants) {
+  cegisRounds = invariantCegisRounds(in.limits);
+  if (!cegisRounds || in.cuts.empty())
+    return std::nullopt;
+  cegisFirstQuery = stats.queries;
+  std::map<unsigned, CandidateList> active;
+  for (unsigned cut : in.cuts) {
+    auto found = invariants.find(cut);
+    if (found != invariants.end())
+      active[cut].push_back(found->second);
+  }
+  std::map<unsigned, size_t> before;
+  for (const auto &[cut, list] : active)
+    before[cut] = list.size();
+  try {
+    synthesizeInvariants(active);
+  } catch (const BudgetExhausted &) {
+    // What was added before the queries ran out stands; it is checked like the rest.
+  }
+  size_t added = 0;
+  std::map<unsigned, Term> result;
+  for (unsigned cut : in.cuts) {
+    added += active[cut].size() - before[cut];
+    result[cut] = conjunction(active[cut]);
+  }
+  // Only a stall closed by what it kept makes a rank possible where there was none; the
+  // ranks are not searched again for anything less.
+  if (!added || !cegisClosed)
+    return std::nullopt;
+  stats.invariantsKept += added;
+  return result;
 }
 
 /// True when the stall is no longer enabled under the invariants of its cut.
@@ -921,11 +980,13 @@ bool Proposer::invariantCegis(const CutPath &stall, llvm::ArrayRef<Term> atoms, 
   const unsigned cut = stall.from, count = atoms.size(), width = atoms[0]->sort.width;
   const unsigned wide = width + 5; // 6 atoms * 4 * 2^(w-1) + 4 < 2^(w+4)
   const int bound = 4;
-  const unsigned rounds = invariantCegisRounds();
+  const unsigned rounds = cegisRounds;
   using Point = std::vector<int64_t>;
   std::vector<Point> reached, excluded;
   std::vector<std::pair<Point, Point>> steps;
   auto note = [&](const std::string &text) {
+    if (!std::getenv("GG_TERM_CANDIDATE_COUNTS"))
+      return;
     llvm::errs() << "[inv-cegis] cut L" << cut << " path " << stall.id << " "
                  << (equality ? "equality" : "bound") << ": " << text << "\n";
   };
@@ -942,15 +1003,37 @@ bool Proposer::invariantCegis(const CutPath &stall, llvm::ArrayRef<Term> atoms, 
     }
     return point;
   };
+  // An SMT-LIB integer: a numeral, negated where it is below 0 (INT64_MIN included).
   auto integer = [](int64_t v) {
-    return v < 0 ? "(- " + std::to_string(-v) + ")" : std::to_string(v);
+    return v < 0 ? "(- " + std::to_string(uint64_t(0) - uint64_t(v)) + ")" : std::to_string(v);
   };
-  auto holds = [&](const Point &point) {
+  // 2^w, for w up to 64.
+  llvm::SmallString<24> power;
+  APInt::getOneBitSet(width + 1, width).toStringUnsigned(power, 10);
+  const std::string modulus = power.str().str();
+  // At a sample the sum is at most 4 + count * 4 * 2^(w-1) = 4 + 2 count 2^w in magnitude,
+  // so with 0 <= r < 2^w the quotient q of sum = 2^w q + r is within 2 count + 3 of 0.
+  const std::string quotient = std::to_string(2 * count + 3);
+  unsigned fresh = 0;
+  std::string declarations;
+  auto sumAt = [&](const Point &point) {
     std::string sum = "k";
     for (unsigned k = 0; k < count; ++k)
       sum = "(+ " + sum + " (* k" + std::to_string(k) + " " + integer(point[k]) + "))";
-    return equality ? "(= (mod " + sum + " " + std::to_string(uint64_t(1) << width) + ") 0)"
-                    : "(>= " + sum + " 0)";
+    return sum;
+  };
+  // The template holds at a sample. For the congruence, a remainder of its own per sample.
+  auto holds = [&](const Point &point) {
+    if (!equality)
+      return "(>= " + sumAt(point) + " 0)";
+    std::string q = "q" + std::to_string(fresh), r = "r" + std::to_string(fresh);
+    ++fresh;
+    declarations += "(declare-const " + q + " Int)\n(declare-const " + r + " Int)\n";
+    declarations += "(assert (and (<= (- " + quotient + ") " + q + ") (<= " + q + " " +
+                    quotient + ") (<= 0 " + r + ") (< " + r + " " + modulus + ")))\n";
+    declarations += "(assert (= " + sumAt(point) + " (+ (* " + modulus + " " + q + ") " + r +
+                    ")))\n";
+    return "(= " + r + " 0)";
   };
 
   for (unsigned round = 0; round < rounds;) {
@@ -960,13 +1043,20 @@ bool Proposer::invariantCegis(const CutPath &stall, llvm::ArrayRef<Term> atoms, 
       before.push_back({"u" + std::to_string(k), atoms[k]});
     Term enabled = terms.logicalAnd(terms.logicalAnd(in.scope, conjunction(active[cut])),
                                     stall.condition);
+    if (!cegisRoom()) {
+      note("its queries are spent");
+      return false;
+    }
     SmtResponse open = ask(enabled, before, /*wantModel=*/true);
     if (open.answer == SmtAnswer::Unsat) {
       note("the stall is not enabled, after " + std::to_string(round) + " rounds");
       return true;
     }
-    if (open.answer != SmtAnswer::Sat)
+    if (open.answer != SmtAnswer::Sat) {
+      cegisSpent = true;
+      note("the solver does not say whether the stall is enabled: " + open.detail);
       return false;
+    }
     excluded.push_back(read(open, "u"));
 
     for (bool accepted = false; !accepted;) {
@@ -975,6 +1065,15 @@ bool Proposer::invariantCegis(const CutPath &stall, llvm::ArrayRef<Term> atoms, 
         return false;
       }
       // 2. Coefficients that fit the samples.
+      std::string body;
+      fresh = 0;
+      declarations.clear();
+      for (const Point &point : reached)
+        body += "(assert " + holds(point) + ")\n";
+      for (const Point &point : excluded)
+        body += "(assert (not " + holds(point) + "))\n";
+      for (const auto &[from, to] : steps)
+        body += "(assert (=> " + holds(from) + " " + holds(to) + "))\n";
       std::string script = std::string("; invariant synthesis, ") +
                            (equality ? "equality" : "bound") + "\n";
       for (unsigned k = 0; k <= count; ++k) {
@@ -982,19 +1081,20 @@ bool Proposer::invariantCegis(const CutPath &stall, llvm::ArrayRef<Term> atoms, 
         script += "(declare-const " + k_ + " Int)\n(assert (and (<= " + integer(-bound) +
                   " " + k_ + ") (<= " + k_ + " " + integer(bound) + ")))\n";
       }
-      for (const Point &point : reached)
-        script += "(assert " + holds(point) + ")\n";
-      for (const Point &point : excluded)
-        script += "(assert (not " + holds(point) + "))\n";
-      for (const auto &[from, to] : steps)
-        script += "(assert (=> " + holds(from) + " " + holds(to) + "))\n";
-      script += "(check-sat)\n";
+      script += declarations + body + "(check-sat)\n";
+      if (!cegisRoom()) {
+        note("its queries are spent");
+        return false;
+      }
       if (stats.queries >= in.limits.maxProposerQueries)
         throw BudgetExhausted{};
       ++stats.queries;
       SmtResponse solved = in.backend.check(script, in.limits.solver, /*wantModel=*/true);
       if (solved.answer != SmtAnswer::Sat) {
-        note("no coefficients fit the samples, after " + std::to_string(round) + " rounds");
+        cegisSpent = cegisSpent || solved.answer != SmtAnswer::Unsat;
+        note(solved.answer == SmtAnswer::Unsat
+                 ? "no coefficients fit the samples, after " + std::to_string(round) + " rounds"
+                 : "the solver does not say which coefficients fit: " + solved.detail);
         return false;
       }
       auto coefficient = [&](const std::string &k_) {
@@ -1030,13 +1130,21 @@ bool Proposer::invariantCegis(const CutPath &stall, llvm::ArrayRef<Term> atoms, 
         Aux aux = before;
         for (unsigned k = 0; k < count; ++k)
           aux.push_back({"v" + std::to_string(k), postTerm(program, path, atoms[k])});
+        if (!cegisRoom()) {
+          note("its queries are spent");
+          return false;
+        }
         SmtResponse checked = ask(
             invariantViolation(program, in.scope, path, source, candidate), aux,
             /*wantModel=*/true);
         if (checked.answer == SmtAnswer::Unsat)
           continue;
-        if (checked.answer != SmtAnswer::Sat)
+        if (checked.answer != SmtAnswer::Sat) {
+          cegisSpent = true;
+          note("the solver does not say whether " + text + " is an invariant: " +
+               checked.detail);
           return false;
+        }
         if (path.fromEntry || path.from != cut)
           reached.push_back(read(checked, "v"));
         else
@@ -1639,6 +1747,13 @@ proposeRankLevels(const ProposalInput &input,
                   const std::map<unsigned, Term> &invariants,
                   ProposalStatistics &statistics) {
   return Proposer(input, statistics).levels(invariants);
+}
+
+std::optional<std::map<unsigned, Term>>
+strengthenInvariants(const ProposalInput &input,
+                     const std::map<unsigned, Term> &invariants,
+                     ProposalStatistics &statistics) {
+  return Proposer(input, statistics).strengthen(invariants);
 }
 
 } // namespace mlir::generalized_gemm

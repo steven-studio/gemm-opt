@@ -115,6 +115,13 @@ struct TerminationLimits {
   // leastAffine): its rounds, one solver query each at least, and the candidates
   // it lists.
   unsigned maxLeastRounds = 24, maxLeastCandidates = 4096;
+  // The synthesis of linear invariants from counterexamples (TerminationProposers.cpp,
+  // strengthenInvariants), run only where the rank search found no rank: its rounds per
+  // stall and template (0: it is not run), and the proposer queries it may spend in all,
+  // out of maxProposerQueries, so that the rank search after it keeps the rest. 200 is twice
+  // what the most costly probe of test/lit/term_invariant_cegis.mlir needs (half_budget_stall:
+  // UNKNOWN at 90, proven at 100, measured on 9b0e622 plus this change).
+  unsigned maxInvariantCegisRounds = 100, maxInvariantCegisQueries = 200;
   uint64_t replayFuel = 1u << 18, replayCells = 1u << 16;
   unsigned maxReplayEntries = 96;
 };

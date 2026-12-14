@@ -264,6 +264,23 @@ TerminationResult analyzeTermination(const SemanticProgram &program,
                         options.limits, backend, hints};
     auto invariants = discoverInvariants(input, result.statistics);
     auto levels = proposeRankLevels(input, invariants, result.statistics);
+    if (!levels) {
+      // No rank: invariants by CEGIS, and the ranks once more under them (see
+      // strengthenInvariants). A function with a rank is not touched by it. The parameter
+      // values of the second search are not kept: the replay entries stay those of the
+      // first, so what replay finds is as without it.
+      if (auto stronger = strengthenInvariants(input, invariants, result.statistics)) {
+        auto models = result.statistics.parameterModels;
+        std::string failure = result.statistics.failure;
+        result.statistics.failure.clear(); // as before a first search
+        levels = proposeRankLevels(input, *stronger, result.statistics);
+        result.statistics.parameterModels = std::move(models);
+        if (levels)
+          invariants = std::move(*stronger);
+        else
+          result.statistics.failure = failure;
+      }
+    }
     if (levels) {
       for (const auto &[cut, term] : invariants)
         certificate.invariants.push_back({cut, term});

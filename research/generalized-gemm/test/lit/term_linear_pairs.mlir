@@ -37,9 +37,14 @@
 // RUN: %termreport %s --function=sum3_stall | FileCheck %s --check-prefix=THREE
 // THREE: "function": "sum3_stall"
 // THREE: "verdict": "PROVEN_TERMINATING"{{$}}
-// With the pairs alone (k = 2) it stays UNKNOWN.
-// RUN: env GG_TERM_LINEAR_MAX_ARITY=2 %termreport %s --function=sum3_stall | FileCheck %s --check-prefix=THREE-PAIRS
+// With the pairs alone (k = 2) and no invariant CEGIS, it stays UNKNOWN.
+// RUN: env GG_TERM_LINEAR_MAX_ARITY=2 GG_TERM_INV_CEGIS=0 %termreport %s --function=sum3_stall | FileCheck %s --check-prefix=THREE-PAIRS
 // THREE-PAIRS: "verdict": "UNKNOWN"
+// With the pairs alone and the invariant CEGIS (on by default; term_invariant_cegis.mlir), the
+// solver's equality closes the stall and the certificate is checked as any other.
+// RUN: env GG_TERM_LINEAR_MAX_ARITY=2 %termreport %s --function=sum3_stall | FileCheck %s --check-prefix=THREE-PAIRS-CEGIS
+// THREE-PAIRS-CEGIS: "failure": "",
+// THREE-PAIRS-CEGIS: "verdict": "PROVEN_TERMINATING"{{$}}
 //
 // The seventh relation: bounds on the sum and on the difference of the same pairs, x + y <= v,
 // x + y >= v, y - x <= v and x - y <= v, of the integers the variables stand for (both sides

@@ -10,6 +10,8 @@
 //   where those give no rank, T3 again by least coefficients: the same
 //   template with nothing of it taken from a solver's model.
 //   T4 lexicographic: SCC slicing over those three.
+//   Where none of that gives a rank: invariants by CEGIS (coefficients the
+//   solver chooses from counterexamples), then the ranks once more.
 //
 //===----------------------------------------------------------------------===//
 #ifndef GENERALIZEDGEMM_TERMINATIONPROPOSERS_H
@@ -55,6 +57,16 @@ std::optional<std::vector<RankLevel>>
 proposeRankLevels(const ProposalInput &input,
                   const std::map<unsigned, Term> &invariants,
                   ProposalStatistics &statistics);
+
+/// For a rank search that found nothing: linear invariants whose coefficients the solver
+/// chooses from counterexamples, conjoined to `invariants` at the cuts of the stalls they
+/// close. The invariants with them, or nullopt where no stall was closed by what it added
+/// (switched off, nothing to close, or nothing found within its limits). Like everything here, a suggestion: the
+/// certificate made of them is checked again by checkCertificate.
+std::optional<std::map<unsigned, Term>>
+strengthenInvariants(const ProposalInput &input,
+                     const std::map<unsigned, Term> &invariants,
+                     ProposalStatistics &statistics);
 
 } // namespace mlir::generalized_gemm
 #endif
