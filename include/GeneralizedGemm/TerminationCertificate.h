@@ -114,6 +114,10 @@ struct TerminationLimits {
   // The linear rank by Farkas' lemma (TerminationProposers.cpp, farkasRank), after the
   // other families: one query per signedness and strict set. false: not asked.
   bool farkasRanks = true;
+  // The modular distance by residue class (TerminationProposers.cpp, periodicDistances),
+  // after every other family. A proposer switch like the one above: the checker reads
+  // neither. false: not asked.
+  bool periodicRanks = true;
   // The synthesis of linear invariants from counterexamples (TerminationProposers.cpp,
   // strengthenInvariants), run only where the rank search found no rank: its rounds per
   // stall and template (0: it is not run), and the proposer queries it may spend in all,

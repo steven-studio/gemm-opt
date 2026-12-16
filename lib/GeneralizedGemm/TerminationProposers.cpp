@@ -74,6 +74,28 @@ private:
   std::vector<std::pair<Term, std::string>>
   modularDistances(llvm::ArrayRef<unsigned> component,
                    llvm::ArrayRef<unsigned> inside);
+  // T2p: the modular distance of a variable whose step depends on its residue class.
+  /// The step of one variable by its residue modulo 2^bits, sampled from models: one per
+  /// path and class. Nothing here is proved: a step that is not what the sample says gives
+  /// a rank that the checks reject.
+  struct ResidueTable {
+    Term variable = nullptr;
+    unsigned bits = 0;                      // The classes are x mod 2^bits.
+    std::vector<std::optional<APInt>> step; // By class. nullopt: no path is enabled there.
+  };
+  /// An odd c and an offset per class with y = x + offset[x mod 2^bits] stepping by c on
+  /// every sampled class: y' = y + c (mod 2^w).
+  struct PeriodicSolution {
+    APInt c;
+    std::vector<APInt> offset;
+  };
+  std::optional<ResidueTable> residueSteps(Term variable, unsigned bits,
+                                           llvm::ArrayRef<unsigned> inside);
+  static std::vector<PeriodicSolution> solvePeriodic(const ResidueTable &table);
+  Term normalized(const ResidueTable &table, const PeriodicSolution &solution, Term value);
+  std::vector<std::pair<Term, std::string>>
+  periodicDistances(llvm::ArrayRef<unsigned> component,
+                    llvm::ArrayRef<unsigned> inside);
   std::vector<std::pair<Term, std::string>>
   affineRanks(llvm::ArrayRef<unsigned> component,
               llvm::ArrayRef<unsigned> inside);
@@ -1267,6 +1289,224 @@ Proposer::modularDistances(llvm::ArrayRef<unsigned> component,
   return out;
 }
 
+/// T2p, the samples. For each class r of x modulo 2^bits and each path of the SCC: one
+/// model of "the path is enabled and x is in r", and x' - x in it. Two paths (or none) may
+/// be enabled in a class; two different steps in one class give no table at this modulus.
+std::optional<Proposer::ResidueTable>
+Proposer::residueSteps(Term variable, unsigned bits, llvm::ArrayRef<unsigned> inside) {
+  unsigned width = variable->sort.width;
+  ResidueTable table;
+  table.variable = variable;
+  table.bits = bits;
+  table.step.resize(size_t(1) << bits);
+  Term mask = terms.bv(APInt::getLowBitsSet(width, bits));
+  Term low = terms.binary(TermOp::And, variable, mask);
+  for (unsigned id : inside) {
+    const CutPath &path = in.set.paths[id];
+    Aux aux{{"d", terms.binary(TermOp::Sub, postTerm(program, path, variable), variable)}};
+    Term enabled = terms.logicalAnd(
+        terms.logicalAnd(in.scope, invariantAt(path.from)), path.condition);
+    for (unsigned r = 0; r < table.step.size(); ++r) {
+      Term inClass = terms.icmp(Predicate::Eq, low, terms.bv(APInt(width, r)));
+      SmtResponse response =
+          ask(terms.logicalAnd(enabled, inClass), aux, /*wantModel=*/true);
+      if (response.answer == SmtAnswer::Unsat)
+        continue;
+      if (response.answer != SmtAnswer::Sat)
+        return std::nullopt;
+      auto value = response.model.find("d");
+      APInt delta(width, 0);
+      if (value != response.model.end())
+        delta = APInt(width, value->second, 10);
+      if (table.step[r] && *table.step[r] != delta)
+        return std::nullopt; // The class does not decide the step.
+      table.step[r] = delta;
+    }
+  }
+  return table;
+}
+
+/// T2p, the arithmetic: no query. With a_r the step of class r and s(r) = (r + a_r) mod m
+/// the class after it (a function of r because m divides 2^w), y = x + offset[x mod m]
+/// steps by c on every class when
+///     offset[s(r)] - offset[r] + a_r = c   (mod 2^w)   for every sampled r.
+/// Around a cycle of s of length L and step sum S that is L*c = S (mod 2^w): with
+/// L = 2^l * q, q odd, c = (S >> l) * q^-1 modulo 2^(w-l), and c is odd exactly when the
+/// lowest set bit of S is bit l. The w-l low bits of c are then fixed and the l high ones
+/// free; every cycle must agree. Two values of c are returned at most: the free bits zero,
+/// and the top bit set. Off the cycles the offsets follow backwards from the equation; a
+/// class that no sample reached has offset 0 and constrains nothing.
+std::vector<Proposer::PeriodicSolution>
+Proposer::solvePeriodic(const ResidueTable &table) {
+  std::vector<PeriodicSolution> out;
+  const unsigned width = table.variable->sort.width;
+  const unsigned m = table.step.size();
+  if (table.bits >= width)
+    return out;
+  auto next = [&](unsigned r) {
+    return unsigned((APInt(width, r) + *table.step[r]).getLoBits(table.bits).getZExtValue());
+  };
+  // The cycles of s among the sampled classes.
+  std::vector<std::vector<unsigned>> cycles;
+  std::vector<int> mark(m, 0); // 0 unseen, 1 on the walk, 2 done
+  for (unsigned start = 0; start < m; ++start) {
+    std::vector<unsigned> walk;
+    unsigned r = start;
+    while (table.step[r] && mark[r] == 0) {
+      mark[r] = 1;
+      walk.push_back(r);
+      r = next(r);
+    }
+    if (table.step[r] && mark[r] == 1) {
+      auto at = std::find(walk.begin(), walk.end(), r);
+      cycles.emplace_back(at, walk.end());
+    }
+    for (unsigned seen : walk)
+      mark[seen] = 2;
+  }
+  if (cycles.empty())
+    return out;
+  unsigned known = 0; // Low bits of c that the cycles fix.
+  APInt c(width, 0);
+  for (const auto &cycle : cycles) {
+    APInt sum(width, 0);
+    for (unsigned r : cycle)
+      sum += *table.step[r];
+    unsigned length = cycle.size(), l = llvm::countr_zero(length);
+    if (sum.isZero() || sum.countr_zero() != l)
+      return out; // No odd c.
+    unsigned bits = width - l;
+    APInt odd(width, length >> l);
+    APInt value = (sum.lshr(l) * odd.multiplicativeInverse()).getLoBits(bits);
+    unsigned common = std::min(known, bits);
+    if (c.getLoBits(common) != value.getLoBits(common))
+      return out; // Two cycles want different steps.
+    if (bits > known) {
+      known = bits;
+      c = value;
+    }
+  }
+  std::vector<APInt> steps{c};
+  if (known < width) {
+    APInt high = c;
+    high.setBit(width - 1);
+    steps.push_back(high);
+  }
+  for (const APInt &step : steps) {
+    PeriodicSolution solution;
+    solution.c = step;
+    solution.offset.assign(m, APInt(width, 0));
+    std::vector<bool> set(m, false);
+    for (unsigned r = 0; r < m; ++r)
+      if (!table.step[r])
+        set[r] = true;
+    for (const auto &cycle : cycles) {
+      set[cycle[0]] = true;
+      for (unsigned k = 0; k + 1 < cycle.size(); ++k) {
+        solution.offset[cycle[k + 1]] =
+            solution.offset[cycle[k]] + step - *table.step[cycle[k]];
+        set[cycle[k + 1]] = true;
+      }
+    }
+    for (bool changed = true; changed;) {
+      changed = false;
+      for (unsigned r = 0; r < m; ++r)
+        if (!set[r] && set[next(r)]) {
+          solution.offset[r] = solution.offset[next(r)] + *table.step[r] - step;
+          set[r] = changed = true;
+        }
+    }
+    out.push_back(std::move(solution));
+  }
+  return out;
+}
+
+/// value + offset[value mod 2^bits], the offset as a chain of ite over the classes.
+Term Proposer::normalized(const ResidueTable &table, const PeriodicSolution &solution,
+                          Term value) {
+  unsigned width = value->sort.width;
+  Term low = terms.binary(TermOp::And, value,
+                          terms.bv(APInt::getLowBitsSet(width, table.bits)));
+  Term offset = terms.bv(solution.offset[0]);
+  for (unsigned r = 1; r < solution.offset.size(); ++r)
+    if (solution.offset[r] != solution.offset[0])
+      offset = terms.ite(terms.icmp(Predicate::Eq, low, terms.bv(APInt(width, r))),
+                         terms.bv(solution.offset[r]), offset);
+  return terms.binary(TermOp::Add, value, offset);
+}
+
+/// T2p: T2 for a variable whose step is not one constant but one constant per residue
+/// class modulo 2, 4 or 8 (x += 3 where x is even, x += 7 where it is odd). In the
+/// coordinate y of solvePeriodic every path steps by the same odd c, so
+///     c^-1 * (y(t) - y(x))   (mod 2^w)
+/// is the number of steps until x is t, and falls by exactly one where it is not zero:
+/// T2's argument, with no overflow argument either. Whether the samples were the steps,
+/// whether the guard keeps x from t, and whether t stays where it is: descent decides
+/// (attempt here, O5 and O6 in the checker).
+std::vector<std::pair<Term, std::string>>
+Proposer::periodicDistances(llvm::ArrayRef<unsigned> component,
+                            llvm::ArrayRef<unsigned> inside) {
+  std::vector<std::pair<Term, std::string>> out;
+  std::vector<Term> atoms = leavingComparisons(component);
+  std::vector<Term> variables;
+  for (Term atom : atoms)
+    for (Term side : atom->args)
+      if (side->op == TermOp::State && !llvm::is_contained(variables, side))
+        variables.push_back(side);
+  for (Term x : variables) {
+    unsigned width = x->sort.width;
+    for (unsigned bits = 1; bits <= 3 && bits < width; ++bits) {
+      std::optional<ResidueTable> table = residueSteps(x, bits, inside);
+      if (!table)
+        continue; // The classes are too coarse, or the solver did not say: a finer modulus.
+      // A table at this modulus is the table at every finer one. One step everywhere is
+      // T2's case, and T2 came before.
+      const std::optional<APInt> *first = nullptr;
+      bool uniform = true;
+      for (const auto &step : table->step)
+        if (step) {
+          if (first && **first != *step)
+            uniform = false;
+          if (!first)
+            first = &step;
+        }
+      if (!first || uniform)
+        break;
+      Term one = terms.bv(APInt(width, 1));
+      std::vector<Term> targets;
+      auto target = [&](Term t) {
+        if (t->sort == x->sort && !llvm::is_contained(targets, t))
+          targets.push_back(t);
+      };
+      for (Term atom : atoms) {
+        if (atom->args[0] != x && atom->args[1] != x)
+          continue;
+        Term other = atom->args[0] == x ? atom->args[1] : atom->args[0];
+        target(other);
+        Predicate p = (Predicate)atom->aux;
+        if (p == Predicate::Sle || p == Predicate::Ule || p == Predicate::Sge ||
+            p == Predicate::Uge) {
+          // x <= t leaves at t + 1, x >= t at t - 1.
+          target(terms.binary(TermOp::Add, other, one));
+          target(terms.binary(TermOp::Sub, other, one));
+        }
+      }
+      target(terms.bv(APInt(width, 0)));
+      for (const PeriodicSolution &solution : solvePeriodic(*table)) {
+        Term inverse = terms.bv(solution.c.multiplicativeInverse());
+        Term y = normalized(*table, solution, x);
+        for (Term t : targets)
+          out.push_back({terms.binary(TermOp::Mul, inverse,
+                                      terms.binary(TermOp::Sub,
+                                                   normalized(*table, solution, t), y)),
+                         "T2p periodic distance"});
+      }
+      break;
+    }
+  }
+  return out;
+}
+
 static std::string decimal(const APInt &value) {
   llvm::SmallString<32> text;
   value.toStringSigned(text, 10);
@@ -2041,7 +2281,10 @@ bool Proposer::solveComponent(llvm::ArrayRef<unsigned> component,
   return tryAll(hints) || tryAll(guardDistances(component)) ||
          (!spent() && tryAll(modularDistances(component, inside))) ||
          (!spent() && tryAll(affineRanks(component, inside))) ||
-         (!spent() && in.limits.farkasRanks && tryAll(farkasRanks(component, inside)));
+         (!spent() && in.limits.farkasRanks && tryAll(farkasRanks(component, inside))) ||
+         // T2p after everything: what had a rank before it keeps that rank and its queries.
+         (!spent() && in.limits.periodicRanks &&
+          tryAll(periodicDistances(component, inside)));
 }
 
 bool Proposer::solve(llvm::ArrayRef<unsigned> current, std::vector<RankLevel> &out) {

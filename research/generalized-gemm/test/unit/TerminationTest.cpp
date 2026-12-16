@@ -434,7 +434,9 @@ static void testCatalogue(const std::string &text) {
   const Expected table[] = {
       {"a_wrap", PT}, {"a_nsw", PT}, {"a_le_wrap", RN}, {"a_le_nsw", PD},
       {"b3_wrap", PT}, {"b3_nsw", PD}, {"b2_wrap", RN}, {"b2_nsw", PD},
-      {"c_wrap", UK}, {"c_nsw", PD}, {"d_dec", PT}, {"d_dec_ge", PT},
+      {"c_wrap", PT}, {"c_nsw", PD}, {"c4_wrap", PT}, {"c_le_wrap", RN},
+      {"c13_wrap", RN}, {"c17_wrap", RN}, {"c36_wrap", UK}, {"c5111_wrap", UK},
+      {"c_pos_odd", RN}, {"d_dec", PT}, {"d_dec_ge", PT},
       {"d_dec3", PT}, {"d_dec3_nsw", PT}, {"g_u3", PT}, {"g_u2", RN},
       {"g_ule", RN}, {"g_uge0", RN}, {"g_dec3", PT}, {"g_ne2", RN},
       {"g_ne1", PT}, {"g_nuw", PD}, {"h_even", RN}, {"h_true", RN},
@@ -513,9 +515,14 @@ static void testCatalogue(const std::string &text) {
     SemanticProgram q = m.import("c_wrap");
     options.scope = upTo(q, 121);
     CHECK(analyze(q, options).verdict.kind() == PT);
-    // One further and wrap is possible: the proof must not survive.
+    // One further and the guard distance can wrap (i = 121, which no run reaches, steps to
+    // -128): that rank must not survive, and without T2p there is no other. The loop
+    // terminates for every n all the same, and T2p's rank says so: testPeriodic.
     options.scope = upTo(q, 122);
+    CHECK(analyze(q, options).verdict.kind() == PT);
+    options.limits.periodicRanks = false;
     CHECK(analyze(q, options).verdict.kind() == UK);
+    options.limits.periodicRanks = true;
     // A scope that hides the failing entry changes a refutation into a proof,
     // and it is the scope, not the proof, that says so.
     SemanticProgram r = m.import("a_le_wrap");
@@ -614,6 +621,111 @@ static void testExhaustive(const std::string &text) {
 static bool isProven(const CheckOutcome &outcome) {
   return outcome.verdict.kind() == V::ProvenTerminating ||
          outcome.verdict.kind() == V::ProvenTerminatingIfDefined;
+}
+
+/// T2p, the modular distance by residue class, on c_wrap: i += 3 where i is even, 7 where
+/// it is odd, wrapping. The proposer's rank and ranks written here by hand go to the
+/// checker alike; what is expected of each is from docs/GENERALIZED_GEMM_G2B_P1.md.
+static void testPeriodic(const std::string &text) {
+  Module m(text);
+  SemanticProgram p = m.import("c_wrap");
+  TerminationResult result = analyze(p);
+  CHECK(result.verdict.kind() == V::ProvenTerminating);
+  CHECK(result.certificate.has_value());
+  if (!result.certificate)
+    return;
+  const TerminationCertificate good = *result.certificate;
+  CHECK(good.levels.size() == 1 && good.levels[0].rank.size() == 1);
+  if (good.levels.size() != 1 || good.levels[0].rank.size() != 1)
+    return;
+  CHECK(good.levels[0].origin == "T2p periodic distance");
+  CHECK(isProven(checkCertificate(p, good, CheckOptions{}, z3Backend)));
+
+  // Switched off, nothing else has a rank: at the full domain, and at the first scope where
+  // the guard distance fails.
+  {
+    auto options = fastOptions();
+    options.limits.periodicRanks = false;
+    CHECK(analyze(p, options).verdict.kind() == V::Unknown);
+    options.limits.periodicRanks = true;
+    for (int64_t upper : {121, 122, 127}) {
+      options.scope = upTo(p, upper);
+      CHECK(analyze(p, options).verdict.kind() == V::ProvenTerminating);
+    }
+  }
+
+  TermContext &terms = *p.terms;
+  // The loop variable: the one state the proposer's rank reads.
+  Term i = nullptr;
+  std::function<void(Term)> find = [&](Term t) {
+    if (t->op == TermOp::State) {
+      CHECK(!i || i == t);
+      i = t;
+    }
+    for (Term a : t->args)
+      find(a);
+  };
+  find(good.levels[0].rank[0].second);
+  CHECK(i != nullptr);
+  if (!i)
+    return;
+  Term n = terms.param(0, p.parameters[0].sort);
+  auto bv = [&](uint64_t value) { return terms.bv(APInt(8, value)); };
+  // y(v) = v + (v odd ? odd : 0).
+  auto y = [&](Term v, uint64_t odd) {
+    Term isOdd = terms.icmp(Predicate::Eq, terms.binary(TermOp::And, v, bv(1)), bv(1));
+    return terms.binary(TermOp::Add, v, terms.ite(isOdd, bv(odd), bv(0)));
+  };
+  auto rank = [&](uint64_t inverse, Term target, uint64_t odd) {
+    return terms.binary(TermOp::Mul, bv(inverse),
+                        terms.binary(TermOp::Sub, target, y(i, odd)));
+  };
+  auto proven = [&](Term r, const ParameterScope &scope = ParameterScope()) {
+    TerminationCertificate c = good;
+    c.levels[0].rank[0].second = r;
+    CheckOptions options;
+    options.scope = scope;
+    return isProven(checkCertificate(p, c, options, z3Backend));
+  };
+  // The two solutions: c = 5 (5 * 205 = 1 mod 256), offsets (0, 2); c = 133, (0, 130).
+  CHECK(proven(rank(205, y(n, 2), 2)));
+  CHECK(proven(rank(77, y(n, 130), 130)));
+  // The target not moved to the coordinate of y: where n is odd, i = n - 2 has rank 0 and
+  // stays in the loop when its step wraps. That is at n = 123, 125 and 127 only.
+  CHECK(!proven(rank(205, n, 2)));
+  CHECK(proven(rank(205, n, 2), upTo(p, 122)));
+  CHECK(!proven(rank(205, n, 2), upTo(p, 123)));
+  // A target the guard does not keep i from.
+  CHECK(!proven(rank(205, bv(0), 2)));
+  CHECK(!proven(rank(205, y(bv(0), 2), 2)));
+  // The inverse of another c, and an offset that solves nothing.
+  CHECK(!proven(rank(77, y(n, 2), 2)));
+  CHECK(!proven(rank(205, y(n, 4), 4)));
+  CHECK(!proven(rank(205, y(n, 0), 0)));
+  // The guard distance n - i, at w + 2: sound up to 121, and at 122 the state i = 121
+  // steps to -128. The checker says so of the same term.
+  Term distance = terms.binary(TermOp::Sub, terms.sext(n, 10), terms.sext(i, 10));
+  CHECK(proven(distance, upTo(p, 121)));
+  CHECK(!proven(distance, upTo(p, 122)));
+
+  // The other rows. Proven where the model (test/fuzz/termination_periodic_model.py) has
+  // an odd common step and no diverging n, by T2p; with a diverging n never proven.
+  {
+    SemanticProgram q = m.import("c4_wrap");
+    TerminationResult four = analyze(q);
+    CHECK(four.verdict.kind() == V::ProvenTerminating);
+    CHECK(four.certificate && four.certificate->levels.size() == 1 &&
+          four.certificate->levels[0].origin == "T2p periodic distance");
+    // x <= n leaves at n + 1, which wraps at n = 127: the run from there never leaves.
+    SemanticProgram le = m.import("c_le_wrap");
+    CHECK(analyze(le).verdict.kind() == V::RefutedNonterminating);
+    auto options = fastOptions();
+    options.scope = upTo(le, 126);
+    TerminationResult below = analyze(le, options);
+    CHECK(below.verdict.kind() == V::ProvenTerminating);
+    CHECK(below.certificate && below.certificate->levels.size() == 1 &&
+          below.certificate->levels[0].origin == "T2p periodic distance");
+  }
 }
 
 static void testCorruption(const std::string &text) {
@@ -1710,6 +1822,7 @@ int main(int argc, char **argv) {
   testMemoryAndStops();
   testReviewFindings();
   testCatalogue(wide);
+  testPeriodic(wide);
   testExhaustive(small);
 
   fprintf(stderr, "%d checks, %d failures\n", checks, failures);
