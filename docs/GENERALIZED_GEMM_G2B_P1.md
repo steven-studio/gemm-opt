@@ -136,7 +136,7 @@ All in `Proposer` (`TerminationProposers.cpp`).
 - `PeriodicSolution { c, offset[] }`. `solvePeriodic(table)` is the arithmetic above and
   asks nothing. It returns at most two values of `c`: the free high bits zero, and the top
   bit set.
-- `normalized(table, solution, v)` is `v + δ(v & mask)`, the offset a chain of `ite`.
+- `classOffset(v, bits, byClass)` is `byClass[v & mask]`, a chain of `ite`. (Until 2026-12-17 the rank was built with `normalized`, `v + δ(v & mask)`; see "64 bits".)
 - `periodicDistances(component, inside)`: the variables are the states compared by a
   leaving comparison, as in T2. For each, `bits` = 1, 2, 3 (below the width) until a table
   exists; a table with one step everywhere is T2's case and is skipped. Targets: the other
@@ -160,6 +160,12 @@ All in `Proposer` (`TerminationProposers.cpp`).
   distance and of the proposer as it was, not of the loop. It is now two checks: that term
   is refused by the checker at 122, and with `periodicRanks` off the analysis is `UNKNOWN`.
 - `termination_mutation.py` has a mutant "T2p removed", killed by the unit test (Validation).
+- Since 2026-12-17: the table expects `c36_wrap` and `c5111_wrap` PT. `testPeriodic` also
+  checks `c36_wrap` (the origin; `UNKNOWN` with the switch off; the even-step rank written
+  by hand accepted, and refused with a wrong inverse, with the depth not counted, and in the
+  odd-step form `y = i − 3`) and `c5111_wrap` (proven; the same certificate without its
+  invariants refused; `UNKNOWN` with the switch off). Three more mutants: "T2p even step
+  removed", "T2p depth not counted", "T2p residue invariants removed".
 
 ## Validation
 
@@ -201,11 +207,196 @@ is killed by the unit test. The other mutants were not run.
 
 Not run: the rest of the lit tests, and every suite other than those above.
 
+## The even common step, and the classes a variable is never in
+
+Added 2026-12-17 on the same branch. Evidence kinds as above; MODEL here is
+`research/generalized-gemm/test/fuzz/termination_periodic_even_model.py` (exhaustive at
+8, 6 and 5 bits; `--check` exits 1 unless the two loops below are as stated).
+
+### Why the three loops had no rank
+
+MEASURED (`test/fuzz/data/periodic_budget/per_function.txt`): at i8 `c36_wrap`,
+`c5111_wrap` and `j_step_wrap` were `UNKNOWN` with no solver query unanswered. The cause is
+the candidates, not the budget.
+
+- `c36_wrap` (`+3` where `i` is even, `+6` where it is odd). DERIVED: the class map sends
+  even to odd and odd to odd, the cycle is the odd class alone, and its step is 6: the
+  common step `c` is even, and `solvePeriodic` returned nothing for an even `c`.
+- `c5111_wrap` (`+5, +1, +1, +1` by `i mod 4`). DERIVED: one cycle of length 4 and sum 8,
+  so `c = 2` modulo `2^(w-2)`: even again. MODEL: and no rank exists over all states. From
+  `i = 4 (mod 8)` the run visits 4, 1, 2, 3 modulo 8 and never reaches 127, so at `n = 127`
+  it does not end. The run from 0 is only ever at 0, 5, 6, 7 modulo 8. The first search has
+  no invariant that says so.
+- `j_step_wrap` (`i += k; k += 1`). VERIFIED in `gen_loops.py`: the step is another state,
+  not a function of a residue of `i`. Not a loop of this template: see "Not done".
+
+### The rank for c = 2^e · o, e > 0
+
+DERIVED. With `y = x + toCycle[x mod m]` (for a class on a cycle its offset; for a class
+off the cycles the sum of the steps that lead to one, plus that class's offset) and
+`depth[x mod m]` the number of those steps,
+
+    R(x) = ((o⁻¹ · ((T − y(x) + 2^e − 1) >> e)) mod 2^(w−e)) + depth[x mod m]
+
+- On a cycle class `y' = y + c`, so `T − y` falls by `2^e·o`, its quotient by `2^e` falls by
+  `o` modulo `2^(w−e)` whatever its low `e` bits are, and `R' = R − 1` modulo `2^(w−e)`.
+- Off the cycles `y' = y` and the depth falls by one. The `w−e` bits leave room for the
+  depth above them; with an odd `c` there is no such room, and the offsets are solved
+  backwards as before.
+- `R` is 0 on a cycle class where `y(x)` is `T` or up to `2^e − 1` above it. `T` is the
+  first value at or above the target that is in a class modulo 8 the variable is ever in on
+  a cycle, in the coordinate `y`: where the run leaves. Which classes those are is read
+  from a `ResidueTable` at 3 bits under the invariants kept.
+
+MODEL: 0 violations for `c36_wrap` with no invariant; for `c5111_wrap` 0 with the classes
+0, 5, 6, 7 and 128 (at i8) with all classes. Other tables of the model (`+2/+2`,
+`1,1,3,3`, `+4/+4`) have violations at states near the top of the range and are refused.
+
+### The residue invariants
+
+`residueInvariants` (called by `strengthen`, so only after a rank search that found
+nothing): for each loop-carried variable of a cut, four at most, the candidates
+`(x & 7) ≠ r` for each `r` (`x & (2^(w−1) − 1)` below four bits), each excused where the
+variable is poison. Houdini over these alone, the invariants kept so far assumed and never
+dropped. Where any is kept the ranks are searched once more under them, as after the
+invariant CEGIS. `--periodic-ranks=false` switches this off too.
+
+MEASURED: for `c5111_wrap` the classes 1, 2, 3, 4 are excluded, and the rank found by the
+second search is T1's guard distance: under the invariant the run does not wrap. What T2p
+adds for this loop is the invariant, not a rank. `testPeriodic` checks that the same
+certificate without its invariants is refused.
+
+The cost: a function with no rank and a kept residue invariant is searched twice.
+MEASURED at i8: `b2_wrap` 83 to 134 queries, `c5111_wrap` 472 to 555, `c36_wrap` 432 to
+465, `j_step_wrap` 90 to 100. A function that had a rank is not touched.
+
+### Why the checker is still not touched
+
+VERIFIED by `git diff 5687db6 -- lib include`: the only source file changed is
+`TerminationProposers.cpp`. The new rank is a term given to `attempt` and then to
+`checkCertificate` like every other; the new invariants enter through
+`strengthenInvariants` and are checked by O3 and O4 like every other.
+
+## 64 bits: what the solver cannot do within the budget
+
+MEASURED (`test/fuzz/data/periodic_budget_p1b/offline/`, the strict descent query of the
+accepted rank of `c_wrap` at i64, no limit, Z3's own resource count; the budget is
+`rlimit` 20 000 000):
+
+| Rank written as | Answer | rlimit count |
+| --- | --- | --- |
+| `c⁻¹·(y(n) − y(x))`, as before (`c_wrap_i64_strict.smt2`) | unsat | 28.7 M |
+| `c⁻¹·(n − x) + k[n] − k[x]`, `k = c⁻¹·offset` (`v_half`) | unsat | 25.4 M |
+| every product distributed by hand (`v_dist`) | none in 30 s | |
+| the other `c` (`v_c2`) | unsat | 34.9 M |
+| `c⁻¹` as a chain of shifts and adds (`v_chain_shl`) | none in 30 s | |
+| `ite(R = 0, 0, R)` (`s1`); in `w+1` bits with the zero test apart (`s2`, `s3`) | 36.4 M; none in 40 s | |
+| as before, the loop's class test a mask in place of `remsi` (`s7`) | unsat | 12.7 M |
+| `v_half` with that class test (`s7_half`) | unsat | 7.6 M |
+| "`R' = R − 1`" alone (`e_q179_eq`) | unsat | 6 348 |
+| "`R ≠ 0`" alone (`e_q179_nz`) | unsat | 23 616 |
+
+- The queries that fail at i64 are the descent queries of the right candidate (in the
+  trace of `../periodic_budget`, `c_wrap` at i64: queries 180, 181 and 186 to 189, the two
+  solutions with the target `y(n)`), not queries of
+  candidates tried before it. T2p is the last family, and there is no budget shared between
+  queries other than their number. Ordering the candidates differently cannot change this
+  verdict. HYPOTHESIS, not tested: a different order could change the wall time.
+- Each half of the descent is settled by Z3's preprocessing (the last two rows: the
+  equalities are solved as polynomials). The unsigned comparison of the two is not, and is
+  left to the bit level: `zp.cpp` shows the goal as `bvule` over two 64-bit constant
+  products.
+- The second row is what the proposer now builds for an odd `c`: the same value, the
+  offsets multiplied by `c⁻¹` in the proposer and outside the product.
+
+MEASURED end to end (`periodic_budget_p1b`): that rewriting did not bring any of the four
+back at i64. `c_wrap`, `c4_wrap`, `k2_wrap` and `k4_wrap` are `UNKNOWN` at i64 as before;
+`c36_wrap` is too. The i64 limit of T2p stands. UNKNOWN: whether any rank of this shape
+has a descent query within the default budget at 64 bits; `k8_wrap` is proven there, in
+both runs.
+
+## Widths, before and after
+
+MEASURED: `test/fuzz/data/periodic_budget` (before, commit `048c8a8`) and
+`periodic_budget_p1b` (after), default budget (10 s, `rlimit` 2e7), T2p on. Single samples.
+
+| Function | i8 | i16 | i32 | i64 |
+| --- | --- | --- | --- | --- |
+| `c36_wrap` | UK → PT | UK → PT | UK → PT | UK → UK |
+| `c5111_wrap` | UK → PT | UK → PT | UK → PT | UK → PT |
+| `j_step_wrap` | UK → UK | UK → UK | UK → UK | UK → UK |
+| `c_wrap`, `c4_wrap`, `k2_wrap`, `k4_wrap` | PT → PT | PT → PT | PT → PT | UK → UK |
+| `k8_wrap` | PT → PT | PT → PT | PT → PT | PT → PT |
+
+No verdict of the other functions changed, with the switch on or off, and the functions
+that were proven before spend the same number of queries. Seconds of `c36_wrap` after:
+5, 208, 66, 199; of `c5111_wrap`: 6, 97, 101, 62. The 15 functions together with T2p on,
+before → after: i8 36 → 42 s, i16 647 → 837 s, i32 358 → 517 s, i64 618 → 874 s; the
+machine's load was not the same in the two runs (the runs with the switch off, whose
+queries are identical, took 643 → 713 s at i16 and 414 → 485 s at i64).
+
+## Validation, 2026-12-17
+
+Worktree `gemm-opt-p1`, build tree `build-p1`, at most four processes at a time.
+
+| What | Command | Result |
+| --- | --- | --- |
+| Build | `ninja -C build-p1 -j4` | no error, no warning printed |
+| Unit test | `./generalized-gemm-termination-test loops4.mlir loops8.mlir` | 152863 checks, 0 failures; exhaustive at i4: 37 proofs, 3009 entries, 12606 path segments; 9 min 3 s beside three other processes |
+| lit, all 48 files | `llvm-lit -j1 build-p1/lit` | 47 passed, `term_verdicts.mlir` failed; 1004 s |
+| lit, `term_verdicts.mlir` after its change | `llvm-lit -j1 build-p1/lit --filter term_verdicts` | passed |
+| Mutants | `termination_mutation.py --only "T2p removed,T2p even step removed,T2p depth not counted,T2p residue invariants removed" --workers 1` | baseline passes; 4 of 4 killed, each by the unit test |
+| Model | `termination_periodic_even_model.py --check` | ok |
+| Widths | see `test/fuzz/data/periodic_budget_p1b/README.md` | "Widths, before and after" |
+
+- The first run of the unit test had one failure, in a check written that day: it expected
+  the rank of `c5111_wrap` to be T2p's. It is T1's (see "The residue invariants"); the
+  expectation was wrong and was changed.
+- `term_verdicts.mlir` expected `UNKNOWN` for its `piecewise` function, the loop of
+  `c_wrap`. That has been `PROVEN_TERMINATING` since T2p (`048c8a8`); the lit suite was not
+  run then. The file now expects the proof, and `UNKNOWN` with `--periodic-ranks=false`.
+- The other mutants of `termination_mutation.py` were not run. The exhaustive oracle ran as
+  part of the mutation baseline only (120 programs); `ctest` was not run, nor the replay
+  test, nor any suite other than those in the table.
+
+## Relation to the literature
+
+VERIFIED from the texts in `docs/papers/` (not part of the repository's history), read on
+2026-12-17. Only what is cited here was read closely.
+
+- Cook, Kroening, Rümmer, Wintersteiger, "Ranking Function Synthesis for Bit-Vector
+  Relations", FMSD 43 (2013), manuscript version. Its methods are linear ranking functions
+  by a reduction to Presburger arithmetic and integer linear programming (Sect. 3), and
+  templates `p(c, x) = Σ cᵢ·cast_w(xᵢ)` whose coefficients are found by QBF or by
+  enumerating likely values with SAT (Sect. 5), inside the Terminator loop of disjunctive
+  ranking relations (Sect. 2.3). Sect. 2.4 notes for one driver loop that "integer
+  underflows do not change the remainder modulo" four. The text has no rank by residue
+  class, no multiplicative inverse and no piecewise rank (the words do not occur): T2p is
+  not a method of that paper.
+- What T2p shares with it is the shape of Sect. 5: a fixed family of candidates, each
+  decided by an exact bit-vector query. Its evaluation (Sect. 6.3: 61 loops, 3600 s, 2 GB)
+  reports that SAT enumeration with coefficients in {−1, 0, 1} proves 34 of the 51
+  terminating loops and times out on none, while the unrestricted QBF template proves 5
+  and times out on all the others. Here too the restricted family answers or says
+  `UNKNOWN`, and what does not scale is the solver's work per query (64 bits, above).
+  Different tools, loops and solvers: the numbers are not comparable.
+- Hensel, Giesl, Frohn, Ströder, "Termination and Complexity Analysis for Programs with
+  Bitvector Arithmetic by Symbolic Execution" (AProVE). Read: the abstract and the
+  introduction's list of contributions. It represents bit-vector relations over the
+  integers "by case analysis or by using 'modulo' relations", case analysis for addition
+  and modulo for multiplication. Here nothing is translated to the integers for the
+  check; only the Farkas proposer relaxes to them.
+- Falke, Kapur, Sinz (VSTTE 2012): not read; UNKNOWN.
+
 ## Not done
 
-- An even common step (`+3/+6`, `5,1,1,1`): the rank would be `(y(t) − y(x)) >> e` scaled
-  by an odd inverse, with a congruence invariant keeping `y(t) − y(x)` in the coset.
-- `j_step_wrap` (`i += k; k += 1`): the step is not periodic in a residue of `i`.
+- `j_step_wrap` (`i += k; k += 1`): the step is not periodic in a residue of `i`. MODEL: it
+  ends for every `n` at i8, after at most 165 steps (the triangular numbers modulo `2^w`
+  reach every value). No template here has a rank for it.
+- 64 bits: see above.
 - The moduli stop at 8, and the classes are of the variable itself, not of another state.
+- The even-step rank at widths above 8 is tested by the report tool on `c36_wrap` only
+  (MEASURED, the table above); the model is exhaustive up to 8 bits.
 - Whether T2p changes a verdict of the suites that do not use the loop catalogue
-  (coordinates, synthesis, computation, domain) is UNKNOWN: they were not run.
+  (coordinates, synthesis, computation, domain) is UNKNOWN beyond the lit suite: see
+  "Validation, 2026-12-17".

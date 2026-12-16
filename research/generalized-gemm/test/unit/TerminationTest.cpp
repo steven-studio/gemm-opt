@@ -435,7 +435,7 @@ static void testCatalogue(const std::string &text) {
       {"a_wrap", PT}, {"a_nsw", PT}, {"a_le_wrap", RN}, {"a_le_nsw", PD},
       {"b3_wrap", PT}, {"b3_nsw", PD}, {"b2_wrap", RN}, {"b2_nsw", PD},
       {"c_wrap", PT}, {"c_nsw", PD}, {"c4_wrap", PT}, {"c_le_wrap", RN},
-      {"c13_wrap", RN}, {"c17_wrap", RN}, {"c36_wrap", UK}, {"c5111_wrap", UK},
+      {"c13_wrap", RN}, {"c17_wrap", RN}, {"c36_wrap", PT}, {"c5111_wrap", PT},
       {"c_pos_odd", RN}, {"d_dec", PT}, {"d_dec_ge", PT},
       {"d_dec3", PT}, {"d_dec3_nsw", PT}, {"g_u3", PT}, {"g_u2", RN},
       {"g_ule", RN}, {"g_uge0", RN}, {"g_dec3", PT}, {"g_ne2", RN},
@@ -725,6 +725,87 @@ static void testPeriodic(const std::string &text) {
     CHECK(below.verdict.kind() == V::ProvenTerminating);
     CHECK(below.certificate && below.certificate->levels.size() == 1 &&
           below.certificate->levels[0].origin == "T2p periodic distance");
+  }
+
+  // An even common step (test/fuzz/termination_periodic_even_model.py). c36_wrap: i += 3
+  // where i is even, 6 where it is odd; from 0 it is odd after one step, and then steps by
+  // 6 = 2 * 3. The rank counts steps of 6 among the odd values, modulo 2^7, and the one
+  // step from an even value apart.
+  {
+    SemanticProgram q = m.import("c36_wrap");
+    TerminationResult even = analyze(q);
+    CHECK(even.verdict.kind() == V::ProvenTerminating);
+    CHECK(even.certificate && even.certificate->levels.size() == 1 &&
+          even.certificate->levels[0].rank.size() == 1 &&
+          even.certificate->levels[0].origin == "T2p periodic distance");
+    auto options = fastOptions();
+    options.limits.periodicRanks = false;
+    CHECK(analyze(q, options).verdict.kind() == V::Unknown);
+    if (even.certificate && even.certificate->levels.size() == 1 &&
+        even.certificate->levels[0].rank.size() == 1) {
+      const TerminationCertificate base = *even.certificate;
+      TermContext &qt = *q.terms;
+      Term v = nullptr;
+      std::function<void(Term)> state = [&](Term t) {
+        if (t->op == TermOp::State)
+          v = t;
+        for (Term a : t->args)
+          state(a);
+      };
+      state(base.levels[0].rank[0].second);
+      CHECK(v != nullptr);
+      if (v) {
+        Term bound = qt.param(0, q.parameters[0].sort);
+        auto c = [&](uint64_t value) { return qt.bv(APInt(8, value)); };
+        auto isEven = [&](Term t) {
+          return qt.icmp(Predicate::Eq, qt.binary(TermOp::And, t, c(1)), c(0));
+        };
+        // ((inverse * ((T - y + 1) >> 1)) & 127) + depth; T the first odd value at or
+        // above n, y = i + toCycle where i is even, depth 1 there.
+        auto rank = [&](uint64_t inverse, uint64_t toCycle, uint64_t depth) {
+          Term target = qt.binary(TermOp::Add, bound, qt.ite(isEven(bound), c(1), c(0)));
+          Term y = qt.binary(TermOp::Add, v, qt.ite(isEven(v), c(toCycle), c(0)));
+          Term quotient = qt.binary(
+              TermOp::LShr,
+              qt.binary(TermOp::Add, qt.binary(TermOp::Sub, target, y), c(1)), c(1));
+          Term steps = qt.binary(TermOp::And, qt.binary(TermOp::Mul, c(inverse), quotient),
+                                 c(127));
+          return qt.binary(TermOp::Add, steps, qt.ite(isEven(v), c(depth), c(0)));
+        };
+        auto accepted = [&](Term r) {
+          TerminationCertificate changed = base;
+          changed.levels[0].rank[0].second = r;
+          return isProven(checkCertificate(q, changed, CheckOptions{}, z3Backend));
+        };
+        CHECK(accepted(rank(171, 3, 1))); // 3 * 171 = 1 mod 256
+        CHECK(!accepted(rank(57, 3, 1)));  // not the inverse of 3
+        CHECK(!accepted(rank(171, 3, 0))); // the step from an even value not counted
+        // The even value as the odd value one step before it (y = i - 3), with no depth:
+        // at i = -128 that is 125, at or above n = 124 and 125, and the run goes on.
+        CHECK(!accepted(rank(171, 253, 0)));
+      }
+    }
+  }
+  // c5111_wrap: i += 5, 1, 1, 1 by i mod 4. From 0 it is at 0, 5, 6, 7 modulo 8 only, and
+  // from 4 modulo 8 it never leaves at n = 127: no rank without that invariant, which the
+  // first search does not have. The certificate carries it; without its invariants the same
+  // levels are refused. Under it the run never wraps, and the rank that is found first is
+  // the guard distance: what T2p adds here is the invariant, not the rank.
+  {
+    SemanticProgram q = m.import("c5111_wrap");
+    TerminationResult result = analyze(q);
+    CHECK(result.verdict.kind() == V::ProvenTerminating);
+    CHECK(result.certificate && result.certificate->levels.size() == 1 &&
+          result.certificate->levels[0].origin == "T1 guard distance");
+    if (result.certificate) {
+      TerminationCertificate bare = *result.certificate;
+      CHECK(isProven(checkCertificate(q, bare, CheckOptions{}, z3Backend)));
+      bare.invariants.clear();
+      CHECK(!isProven(checkCertificate(q, bare, CheckOptions{}, z3Backend)));
+    }
+    auto options = fastOptions();
+    options.limits.periodicRanks = false;
+    CHECK(analyze(q, options).verdict.kind() == V::Unknown);
   }
 }
 

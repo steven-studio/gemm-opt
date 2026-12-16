@@ -117,6 +117,16 @@ MUTANTS = [
      "false"),
     # T2p: c_wrap and c4_wrap have no other rank (the unit test's table and testPeriodic).
     ("T2p removed", R, "tryAll(periodicDistances(component, inside))", "false"),
+    # The even common step: c36_wrap has no other rank, and c5111_wrap none without the
+    # residue invariants (the unit test's table and testPeriodic).
+    ("T2p even step removed", R,
+     "if (Term rank = evenStepDistance(*table, fine ? &*fine : nullptr, solution, t))",
+     "if (Term rank = nullptr)"),
+    ("T2p depth not counted", R,
+     "return terms.binary(TermOp::Add, steps, classOffset(x, table.bits, depth));",
+     "return steps;"),
+    ("T2p residue invariants removed", R,
+     "residues = in.limits.periodicRanks && residueInvariants(active);", "residues = false;"),
     ("T4 removed", R, "  if (!solve(rest, children))\n    return false;", "  if (!rest.empty())\n    return false;"),
     ("Houdini removed", R, "      for (const CutPath &path : in.set.paths)\n        if (path.to != program.exitLocation())\n          refine(path, active, changed);", "      active.clear();"),
     # The equality of a state with its one definition (term_definitions.mlir). Neither can make

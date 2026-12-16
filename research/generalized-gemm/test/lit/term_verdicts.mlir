@@ -1,5 +1,6 @@
 // The four verdicts and their exact semantic distinctions, at i8.
 // RUN: %termreport %s | FileCheck %s
+// RUN: %termreport %s --function=piecewise --periodic-ranks=false | FileCheck %s --check-prefix=OFF
 
 // The JSON keys are sorted: function, reason, stops, verdict, witness.
 // CHECK: "function": "wrap"
@@ -51,9 +52,12 @@ func.func @spin() {
   return
 }
 
-// A failed rank search is no statement about the program: this loop terminates.
+// This loop terminates. T2p has its rank (docs/GENERALIZED_GEMM_G2B_P1.md); without T2p the
+// rank search fails, and a failed rank search is no statement about the program.
 // CHECK: "function": "piecewise"
-// CHECK: "verdict": "UNKNOWN"
+// CHECK: "verdict": "PROVEN_TERMINATING"{{$}}
+// OFF: "function": "piecewise"
+// OFF: "verdict": "UNKNOWN"
 func.func @piecewise(%n: i8) {
   %c0 = arith.constant 0 : i8
   %c2 = arith.constant 2 : i8
