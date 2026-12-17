@@ -1,0 +1,62 @@
+name	label	basis
+S5933DK1	terminating	in the AProVE archive of terminating examples
+TpiParam	terminating	in the AProVE archive of terminating examples
+allocsup	terminating	in the AProVE archive of terminating examples
+allocsup.1	terminating	in the AProVE archive of terminating examples
+buspdo	terminating	in the AProVE archive of terminating examples
+cachesup	terminating	in the AProVE archive of terminating examples
+cddata	terminating	in the AProVE archive of terminating examples
+comm	terminating	in the AProVE archive of terminating examples
+common.cpp	terminating	in the AProVE archive of terminating examples
+cseries	terminating	in the AProVE archive of terminating examples
+csynth.cpp	terminating	in the AProVE archive of terminating examples
+csynth2.cpp	terminating	in the AProVE archive of terminating examples
+cvsndrcv	terminating	in the AProVE archive of terminating examples
+detect	terminating	in the AProVE archive of terminating examples
+dump	nonterminating	in T2 test/tacas10-bitvectors, absent from the AProVE archive (which left out the non-terminating examples)
+easup	terminating	in the AProVE archive of terminating examples
+ecdisp	nonterminating	in T2 test/tacas10-bitvectors, absent from the AProVE archive (which left out the non-terminating examples)
+eeprom	terminating	in the AProVE archive of terminating examples
+eeprom2	terminating	in the AProVE archive of terminating examples
+filter.cpp	nonterminating	in T2 test/tacas10-bitvectors, absent from the AProVE archive (which left out the non-terminating examples)
+firefly.cpp	terminating	in the AProVE archive of terminating examples
+gart	terminating	in the AProVE archive of terminating examples
+gsm610	terminating	in the AProVE archive of terminating examples
+gsm6102	terminating	in the AProVE archive of terminating examples
+gsm6103	terminating	in the AProVE archive of terminating examples
+hw_ccmp	terminating	in the AProVE archive of terminating examples
+hwsim.cpp	terminating	in the AProVE archive of terminating examples
+imaadpcm	terminating	in the AProVE archive of terminating examples
+image.cpp	terminating	in the AProVE archive of terminating examples
+init	terminating	in the AProVE archive of terminating examples
+intrface	terminating	in the AProVE archive of terminating examples
+io	terminating	in the AProVE archive of terminating examples
+ioctl	terminating	in the AProVE archive of terminating examples
+isochapi	terminating	in the AProVE archive of terminating examples
+midatlas	nonterminating	in T2 test/tacas10-bitvectors, absent from the AProVE archive (which left out the non-terminating examples)
+miniport.cpp	terminating	in the AProVE archive of terminating examples
+miniport2.cpp	terminating	in the AProVE archive of terminating examples
+moudep	terminating	in the AProVE archive of terminating examples
+mp_dbg	terminating	in the AProVE archive of terminating examples
+mp_util	terminating	in the AProVE archive of terminating examples
+mpu.cpp	terminating	in the AProVE archive of terminating examples
+namelookup	terminating	in the AProVE archive of terminating examples
+namesup	terminating	in the AProVE archive of terminating examples
+namesup2	terminating	in the AProVE archive of terminating examples
+nic_init	terminating	in the AProVE archive of terminating examples
+notify	terminating	in the AProVE archive of terminating examples
+notify.1	nonterminating	in T2 test/tacas10-bitvectors, absent from the AProVE archive (which left out the non-terminating examples)
+physet	terminating	in the AProVE archive of terminating examples
+queue	terminating	in the AProVE archive of terminating examples
+rtstream.cpp	terminating	in the AProVE archive of terminating examples
+settings	nonterminating	in T2 test/tacas10-bitvectors, absent from the AProVE archive (which left out the non-terminating examples)
+smbxchng	terminating	in the AProVE archive of terminating examples
+st_aplst	terminating	in the AProVE archive of terminating examples
+st_misc	terminating	in the AProVE archive of terminating examples
+swap.cpp	terminating	in the AProVE archive of terminating examples
+testapp	terminating	in the AProVE archive of terminating examples
+voice.cpp	nonterminating	in T2 test/tacas10-bitvectors, absent from the AProVE archive (which left out the non-terminating examples)
+wavepcistream.cpp	nonterminating	in T2 test/tacas10-bitvectors, absent from the AProVE archive (which left out the non-terminating examples)
+wavepcistream2.cpp	nonterminating	in T2 test/tacas10-bitvectors, absent from the AProVE archive (which left out the non-terminating examples)
+wavepcistream3.cpp	nonterminating	in T2 test/tacas10-bitvectors, absent from the AProVE archive (which left out the non-terminating examples)
+write	terminating	in the AProVE archive of terminating examples

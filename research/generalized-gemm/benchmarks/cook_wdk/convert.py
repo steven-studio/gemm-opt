@@ -1,0 +1,569 @@
+#!/usr/bin/env python3
+"""C (the WDK termination benchmarks) -> LLVM IR -> MLIR (func, arith, cf, memref).
+
+    convert.py --clang-dir DIR --out DIR [--nondet call|oracle] file.c ...
+
+One MLIR function @wdk_<name> per C file, from its main(). What the conversion decides:
+
+  * Target i386-pc-windows-msvc (long and pointers are 32 bits, as in the drivers the
+    programs were cut from; S5933DK1.c itself declares size_t as unsigned int), -std=gnu89
+    (the programs call nondet() without declaring it), -fwrapv (signed overflow wraps: the
+    semantics Falke, Kapur and Sinz state in their footnote 1), -O0 and then mem2reg only.
+  * A local that is read before it is written ("// nondet" in the sources) is one function
+    parameter: every scalar local gets a parameter stored into it at entry, and mem2reg
+    leaves the parameter where no assignment came first.
+  * assume(c) is `if (!c) return 0;` (prelude.h): a run on which c is false ends at once.
+  * A call to a function that has no body (nondet(), READ_PORT_UCHAR()) returns any value:
+      - at a place the program passes once at most (no cycle): one more parameter, exactly;
+      - in a cycle, --nondet=call: a call to an external MLIR function, as written;
+      - in a cycle, --nondet=oracle: memref.load of an unknown array of 2^32 elements at a
+        32-bit counter that the call increments: never out of bounds, and the values come
+        round again after 2^32 calls (an approximation: see README.md).
+  * Arrays, address-taken locals, struct fields and globals are memrefs; a pointer is a
+    (memref, index) pair followed through getelementptr. Anything else is refused, by name.
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+
+
+class Refused(Exception):
+    pass
+
+
+INT = re.compile(r"^i(\d+)$")
+BINARY = {"add": "addi", "sub": "subi", "mul": "muli", "and": "andi", "or": "ori",
+          "xor": "xori", "shl": "shli", "lshr": "shrui", "ashr": "shrsi", "udiv": "divui",
+          "sdiv": "divsi", "urem": "remui", "srem": "remsi"}
+CASTS = {"zext": "extui", "sext": "extsi", "trunc": "trunci"}
+ORACLE = 1 << 32
+FLAGS = {"nsw", "nuw", "exact", "inbounds", "disjoint", "nneg", "volatile", "noundef",
+         "zeroext", "signext", "dso_local", "samesign"}
+
+
+def run(cmd):
+    done = subprocess.run(cmd, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Refused("command failed: " + " ".join(cmd) + "\n" + done.stderr[:400])
+    return done.stdout
+
+
+def main_body(text):
+    """(lines before, header, body lines, lines after) of @main."""
+    lines = text.split("\n")
+    start = next((i for i, l in enumerate(lines) if re.match(r"define .*@main\(", l)), None)
+    if start is None:
+        raise Refused("no main()")
+    end = next(i for i in range(start, len(lines)) if lines[i] == "}")
+    return lines[:start], lines[start], lines[start + 1:end], lines[end:]
+
+
+def blocks_of(body):
+    """[(label, [instruction lines])], the entry block first under the name 'entry'."""
+    out, label, cur = [], "entry", []
+    for line in body:
+        m = re.match(r"^([-\w.$]+):", line)
+        if m:
+            if cur or out or m.group(1) != "entry":
+                out.append((label, cur))
+            label, cur = m.group(1), []
+            continue
+        s = line.split(";")[0].strip()
+        if s:
+            cur.append(s)
+    out.append((label, cur))
+    if out and out[0][0] == "entry" and not out[0][1] and len(out) > 1 and out[1][0] == "entry":
+        out.pop(0)
+    return out
+
+
+def successors(instructions):
+    last = instructions[-1]
+    if last.startswith("switch"):
+        joined = " ".join(instructions[instructions.index(last):])
+        return re.findall(r"label %([-\w.$]+)", joined)
+    return re.findall(r"label %([-\w.$]+)", last)
+
+
+def merge_switch(instructions):
+    """A switch is printed over several lines: one instruction."""
+    out, i = [], 0
+    while i < len(instructions):
+        if instructions[i].startswith("switch") and not instructions[i].rstrip().endswith("]"):
+            j = i
+            while not instructions[j].rstrip().endswith("]"):
+                j += 1
+            out.append(" ".join(instructions[i:j + 1]))
+            i = j + 1
+        else:
+            out.append(instructions[i])
+            i += 1
+    return out
+
+
+def in_cycle(blocks):
+    succ = {label: successors(ins) for label, ins in blocks}
+    cyclic = set()
+    for label in succ:
+        seen, stack = set(), list(succ[label])
+        while stack:
+            b = stack.pop()
+            if b == label:
+                cyclic.add(label)
+                break
+            if b not in seen:
+                seen.add(b)
+                stack.extend(succ.get(b, []))
+    return cyclic
+
+
+def prepare(text, nondet):
+    """The -O0 module with main()'s nondeterminism made explicit (see the module comment)."""
+    declared = set(re.findall(r"^declare [^@]*@([-\w.$]+)\(", text, re.M))
+    before, header, body, after = main_body(text)
+    blocks = [(l, merge_switch(i)) for l, i in blocks_of(body)]
+    cyclic = in_cycle(blocks)
+    params, entry_allocas, entry_stores, notes = [], [], [], []
+    uses_oracle = False
+    out_blocks = []
+    serial = 0
+    for label, instructions in blocks:
+        new = []
+        for ins in instructions:
+            m = re.match(r"^(%[-\w.$]+) = alloca (i\d+), align (\d+)$", ins)
+            if m and label == "entry":
+                new.append(ins)
+                if m.group(1) != "%retval":
+                    name = "%nd." + m.group(1)[1:]
+                    params.append((m.group(2), name))
+                    entry_stores.append(f"store {m.group(2)} {name}, ptr {m.group(1)}, align {m.group(3)}")
+                continue
+            m = re.match(r"^(?:(%[-\w.$]+) = )?call (.*?)@([-\w.$]+)\((.*)\)$", ins)
+            if m and m.group(3) in declared:
+                result, ret, callee = m.group(1), m.group(2), m.group(3)
+                ret = " ".join(w for w in ret.replace("(...)", "").split() if w not in FLAGS)
+                if ret == "void" or result is None:
+                    notes.append(f"call to {callee} with no result dropped")
+                    continue
+                if not INT.match(ret):
+                    raise Refused(f"call to {callee} returns {ret}")
+                serial += 1
+                if label not in cyclic:
+                    cell, name = f"%nd.cell{serial}", f"%nd.{callee}{serial}"
+                    entry_allocas.append(f"{cell} = alloca {ret}, align 4")
+                    entry_stores.append(f"store {ret} {name}, ptr {cell}, align 4")
+                    params.append((ret, name))
+                    new.append(f"{result} = load {ret}, ptr {cell}, align 4")
+                    notes.append(f"{callee}() outside every cycle: parameter {name}")
+                elif nondet == "oracle":
+                    uses_oracle = True
+                    new.append(f"%nd.k{serial} = load i32, ptr %nd.counter, align 4")
+                    new.append(f"%nd.kn{serial} = add i32 %nd.k{serial}, 1")
+                    new.append(f"store i32 %nd.kn{serial}, ptr %nd.counter, align 4")
+                    new.append(f"{result} = call {ret} @__oracle(i32 %nd.k{serial})")
+                    notes.append(f"{callee}() in a cycle: oracle read")
+                else:
+                    new.append(f"{result} = call {ret} @__external_{callee}()")
+                    notes.append(f"{callee}() in a cycle: external call")
+                continue
+            new.append(ins)
+        out_blocks.append((label, new))
+    if uses_oracle:
+        entry_allocas.append("%nd.counter = alloca i32, align 4")
+        entry_stores.append("store i32 0, ptr %nd.counter, align 4")
+    label, entry = out_blocks[0]
+    k = 0
+    while k < len(entry) and " = alloca " in entry[k]:
+        k += 1
+    out_blocks[0] = (label, entry_allocas + entry[:k] + entry_stores + entry[k:])
+    header = re.sub(r"@main\(\)", "@main(" + ", ".join(f"{t} {n}" for t, n in params) + ")", header)
+    lines = []
+    for i, (label, instructions) in enumerate(out_blocks):
+        lines.append(f"{label}:")
+        lines += ["  " + ins for ins in instructions]
+    helper = ["declare i32 @__oracle(i32)"]
+    text = "\n".join(before + [header] + lines + after + helper) + "\n"
+    # The helpers are called at more than one type; opaque declarations do not matter to
+    # mem2reg, so the calls are hidden from the verifier as inline asm would be: instead
+    # each (name, type) gets its own declaration.
+    decls = set()
+
+    def retype(m):
+        name = f"{m.group(2)}.{m.group(1)}"
+        decls.add((m.group(1), name, bool(m.group(3))))
+        return f"call {m.group(1)} @{name}({m.group(3)})"
+
+    text = re.sub(r"call (i\d+) @(__oracle|__external_[-\w.$]+)\(([^)]*)\)", retype, text)
+    text = text.replace("declare i32 @__oracle(i32)\n", "")
+    for ret, name, args in sorted(decls):
+        text += f"declare {ret} @{name}({'i32' if args else ''})\n"
+    return text, notes
+
+
+class Emitter:
+    def __init__(self, name, text, notes):
+        self.name, self.notes = name, notes
+        self.globals = {}
+        for m in re.finditer(r"^@([-\w.$]+) = .*?global (i\d+) (\S+),", text, re.M):
+            self.globals["@" + m.group(1)] = (m.group(2), m.group(3))
+        self.structs = dict(re.findall(r"^(%[-\w.$]+) = type \{(.*)\}", text, re.M))
+        _, header, body, _ = main_body(text)
+        self.params = re.findall(r"(i\d+) (?:noundef )?(%[-\w.$]+)", header[header.index("@main("):])
+        self.blocks = [(l, merge_switch(i)) for l, i in blocks_of(body)]
+        self.constants = {}   # (type, value) -> name
+        self.roots = {}       # key -> (name, extent, element type)
+        self.pointers = {}    # ssa pointer -> (root key, index operand or None)
+        self.types = {}       # ssa name -> type
+        self.entry_lines = []
+        self.externals = set()
+        self.extra_params = []
+        self.used = set()
+        self.fresh = 0
+
+    def v(self, name):
+        text = "%" + re.sub(r"[^\w]", "_", name[1:])
+        if re.match(r"^%\d", text):
+            text = "%v" + text[1:]
+        self.used.add(text)
+        return text
+
+    def block(self, label):
+        return "^b_" + re.sub(r"[^\w]", "_", label)
+
+    def constant(self, type_, value):
+        key = (type_, value)
+        if key not in self.constants:
+            tag = re.sub(r"[^\w]", "m", str(value))
+            self.constants[key] = f"%c_{type_}_{tag}"
+        return self.constants[key]
+
+    def operand(self, type_, token):
+        token = token.strip()
+        if token.startswith("%"):
+            return self.v(token)
+        if type_ == "index":
+            return self.constant("index", int(token))
+        if token in ("true", "false"):
+            return self.constant("i1", token)
+        if token in ("undef", "poison"):
+            self.fresh += 1
+            name = f"%undef{self.fresh}"
+            self.extra_params.append((type_, name))
+            self.notes.append(f"undef of type {type_}: parameter {name}")
+            self.used.add(name)
+            return name
+        if re.match(r"^-?\d+$", token):
+            if type_ == "i1":
+                return self.constant("i1", "true" if int(token) & 1 else "false")
+            return self.constant(type_, int(token))
+        raise Refused(f"operand {token!r} of type {type_}")
+
+    def root(self, key, extent, element):
+        if key not in self.roots:
+            name = "%m_" + re.sub(r"[^\w]", "_", key)
+            self.roots[key] = (name, extent, element)
+            self.entry_lines.append(f"  {name} = memref.alloca() : memref<{extent}x{element}>")
+        elif self.roots[key][2] != element:
+            raise Refused(f"memory {key} read at {element} and at {self.roots[key][2]}")
+        return self.roots[key]
+
+    def index(self, out, operand_type, token):
+        """An `index` value for an integer operand of a getelementptr."""
+        token = token.strip()
+        if not token.startswith("%"):
+            return self.constant("index", int(token))
+        self.fresh += 1
+        name = f"%ix{self.fresh}"
+        out.append(f"  {name} = arith.index_cast {self.v(token)} : {operand_type} to index")
+        return name
+
+    def address(self, out, pointer, element):
+        """(memref name, memref type, index value) for a load or a store through `pointer`."""
+        if pointer in self.globals:
+            type_, init = self.globals[pointer]
+            fresh = ("g" + pointer) not in self.roots
+            name, extent, _ = self.root("g" + pointer, 1, type_)
+            if fresh:
+                zero = self.constant("index", 0)
+                value = self.constant(type_, 0 if init == "zeroinitializer" else int(init))
+                self.entry_lines.append(f"  memref.store {value}, {name}[{zero}] : memref<1x{type_}>")
+            return name, f"memref<1x{type_}>", self.constant("index", 0)
+        if pointer not in self.pointers:
+            raise Refused(f"pointer {pointer} is not followed")
+        key, extent, index = self.pointers[pointer]
+        if extent is None:
+            extent = 1
+        name, extent, element = self.root(key, extent, element)
+        if index is None:
+            index = self.constant("index", 0)
+        elif isinstance(index, tuple):
+            index = self.index(out, *index)
+        return name, f"memref<{extent}x{element}>", index
+
+    def gep(self, out, result, rest):
+        rest = " ".join(w for w in rest.split() if w not in FLAGS)
+        m = re.match(r"^(.*?), ptr ([^,]+)((?:, i\d+ [^,]+)+)$", rest)
+        if not m:
+            raise Refused("getelementptr " + rest)
+        source, base, tail = m.group(1), m.group(2).strip(), m.group(3)
+        indices = re.findall(r", (i\d+) ([^,]+)", tail)
+        if base in ("undef", "null", "poison"):
+            self.pointers[result] = None
+            return
+        array = re.match(r"^\[(\d+) x (i\d+)\]$", source)
+        if array and base in self.pointers and len(indices) == 2 and indices[0][1].strip() == "0":
+            key, _, at = self.pointers[base]
+            if at is not None:
+                raise Refused("array inside an offset pointer")
+            token = indices[1][1].strip()
+            self.pointers[result] = (key, int(array.group(1)),
+                                     None if token == "0" else (indices[1][0], token))
+            return
+        if source in self.structs and base in self.pointers and \
+                all(re.match(r"^\d+$", t.strip()) for _, t in indices):
+            key, _, at = self.pointers[base]
+            path = "_".join(t.strip() for _, t in indices)
+            self.pointers[result] = (f"{key}_f{path}", None, None)
+            return
+        if INT.match(source) and base in self.pointers and len(indices) == 1:
+            if self.pointers[base] is None:
+                self.pointers[result] = None
+                return
+            key, extent, at = self.pointers[base]
+            token = indices[0][1].strip()
+            if at is None:
+                self.pointers[result] = (key, extent, None if token == "0" else (indices[0][0], token))
+                return
+            if token == "0":
+                self.pointers[result] = (key, extent, at)
+                return
+            raise Refused("an offset from an offset pointer")
+        raise Refused("getelementptr " + rest)
+
+    def instruction(self, out, ins, label, phi_of):
+        ins = " ".join(w for w in ins.split() if w not in FLAGS)
+        m = re.match(r"^(%[-\w.$]+) = (.*)$", ins)
+        result, rhs = (m.group(1), m.group(2)) if m else (None, ins)
+        op, _, rest = rhs.partition(" ")
+        if op == "phi":
+            return
+        if op in BINARY:
+            type_, _, operands = rest.partition(" ")
+            a, b = operands.split(",")
+            self.types[result] = type_
+            out.append(f"  {self.v(result)} = arith.{BINARY[op]} {self.operand(type_, a)}, "
+                       f"{self.operand(type_, b)} : {type_}")
+            return
+        if op == "icmp":
+            predicate, type_, operands = rest.split(" ", 2)
+            a, b = operands.split(",")
+            if type_ == "ptr":
+                raise Refused("pointer comparison")
+            self.types[result] = "i1"
+            out.append(f"  {self.v(result)} = arith.cmpi {predicate}, {self.operand(type_, a)}, "
+                       f"{self.operand(type_, b)} : {type_}")
+            return
+        if op in CASTS:
+            m = re.match(r"^(i\d+) (.+) to (i\d+)$", rest)
+            self.types[result] = m.group(3)
+            out.append(f"  {self.v(result)} = arith.{CASTS[op]} {self.operand(m.group(1), m.group(2))} "
+                       f": {m.group(1)} to {m.group(3)}")
+            return
+        if op == "select":
+            m = re.match(r"^i1 ([^,]+), (i\d+) ([^,]+), i\d+ (.+)$", rest)
+            type_ = m.group(2)
+            self.types[result] = type_
+            out.append(f"  {self.v(result)} = arith.select {self.operand('i1', m.group(1))}, "
+                       f"{self.operand(type_, m.group(3))}, {self.operand(type_, m.group(4))} : {type_}")
+            return
+        if op == "ptrtoint":
+            m = re.match(r"^ptr (\S+) to (i\d+)$", rest)
+            if m.group(1) not in ("undef", "poison"):
+                raise Refused("ptrtoint of a pointer that is followed")
+            self.fresh += 1
+            name = f"%ptr{self.fresh}"
+            self.extra_params.append((m.group(2), name))
+            self.notes.append(f"an uninitialised pointer read as an integer: parameter {name}")
+            self.used.add(name)
+            # A parameter is not an operation: the result is renamed to it.
+            self.rename[self.v(result)] = name
+            return
+        if op == "alloca":
+            type_ = rest.split(",")[0].strip()
+            array = re.match(r"^\[(\d+) x (i\d+)\]$", type_)
+            if array:
+                self.pointers[result] = (result[1:], int(array.group(1)), None)
+                self.root(result[1:], int(array.group(1)), array.group(2))
+            elif INT.match(type_):
+                self.pointers[result] = (result[1:], 1, None)
+                self.root(result[1:], 1, type_)
+            elif type_ in self.structs:
+                self.pointers[result] = (result[1:], None, None)
+            else:
+                raise Refused("alloca " + type_)
+            return
+        if op == "getelementptr":
+            self.gep(out, result, rest)
+            return
+        if op == "load":
+            m = re.match(r"^(i\d+), ptr ([^,]+)", rest)
+            if not m:
+                raise Refused("load " + rest)
+            name, type_, index = self.address(out, m.group(2).strip(), m.group(1))
+            self.types[result] = m.group(1)
+            out.append(f"  {self.v(result)} = memref.load {name}[{index}] : {type_}")
+            return
+        if op == "store":
+            m = re.match(r"^(i\d+) ([^,]+), ptr ([^,]+)", rest)
+            if not m:
+                raise Refused("store " + rest)
+            name, type_, index = self.address(out, m.group(3).strip(), m.group(1))
+            out.append(f"  memref.store {self.operand(m.group(1), m.group(2))}, {name}[{index}] : {type_}")
+            return
+        if op == "call":
+            m = re.match(r"^(i\d+) @(__oracle|__external_[-\w.$]+)\.i\d+\((?:i32 (\S+))?\)$", rest)
+            if not m:
+                raise Refused("call " + rest)
+            type_ = m.group(1)
+            self.types[result] = type_
+            if m.group(2) == "__oracle":
+                self.fresh += 1
+                at = f"%ix{self.fresh}"
+                self.oracles.add(type_)
+                out.append(f"  {at} = arith.index_castui {self.operand('i32', m.group(3))} : i32 to index")
+                out.append(f"  {self.v(result)} = memref.load %oracle_{type_}[{at}] : memref<{ORACLE}x{type_}>")
+            else:
+                callee = re.sub(r"[^\w]", "_", m.group(2)[2:]) + "_" + type_
+                self.externals.add((callee, type_))
+                out.append(f"  {self.v(result)} = call @{callee}() : () -> {type_}")
+            return
+        if op == "br":
+            m = re.match(r"^label %([-\w.$]+)$", rest)
+            if m:
+                out.append(f"  cf.br {self.edge(label, m.group(1), phi_of)}")
+                return
+            m = re.match(r"^i1 ([^,]+), label %([-\w.$]+), label %([-\w.$]+)$", rest)
+            out.append(f"  cf.cond_br {self.operand('i1', m.group(1))}, "
+                       f"{self.edge(label, m.group(2), phi_of)}, {self.edge(label, m.group(3), phi_of)}")
+            return
+        if op == "switch":
+            m = re.match(r"^(i\d+) ([^,]+), label %([-\w.$]+) \[(.*)\]$", rest)
+            type_ = m.group(1)
+            cases = re.findall(r"i\d+ (-?\d+), label %([-\w.$]+)", m.group(4))
+            lines = [f"    default: {self.edge(label, m.group(3), phi_of)}"]
+            lines += [f"    {value}: {self.edge(label, target, phi_of)}" for value, target in cases]
+            out.append(f"  cf.switch {self.operand(type_, m.group(2))} : {type_}, [\n"
+                       + ",\n".join(lines) + "\n  ]")
+            return
+        if op == "ret":
+            out.append("  return")
+            return
+        if op == "unreachable":
+            raise Refused("unreachable")
+        raise Refused("instruction " + ins)
+
+    def edge(self, source, target, phi_of):
+        phis = phi_of[target]
+        if not phis:
+            return self.block(target)
+        values, types = [], []
+        for _, type_, incoming in phis:
+            if source not in incoming:
+                raise Refused(f"phi in {target} has no value from {source}")
+            values.append(self.operand(type_, incoming[source]))
+            types.append(type_)
+        return f"{self.block(target)}({', '.join(values)} : {', '.join(types)})"
+
+    def emit(self):
+        self.rename, self.oracles = {}, set()
+        phi_of = {}
+        for label, instructions in self.blocks:
+            phis = []
+            for ins in instructions:
+                m = re.match(r"^(%[-\w.$]+) = phi (\S+) (.*)$", ins)
+                if not m:
+                    continue
+                if not INT.match(m.group(2)):
+                    raise Refused("phi of type " + m.group(2))
+                incoming = {b: v.strip() for v, b in
+                            re.findall(r"\[\s*([^,\]]+),\s*%([-\w.$]+)\s*\]", m.group(3))}
+                phis.append((m.group(1), m.group(2), incoming))
+            phi_of[label] = phis
+        body = []
+        for i, (label, instructions) in enumerate(self.blocks):
+            out = []
+            if i:
+                args = ", ".join(f"{self.v(n)}: {t}" for n, t, _ in phi_of[label])
+                out.append(f"{self.block(label)}({args}):" if args else f"{self.block(label)}:")
+            elif phi_of[label]:
+                raise Refused("phi in the entry block")
+            for ins in instructions:
+                self.instruction(out, ins, label, phi_of)
+            body.append(out)
+        text = "\n".join("\n".join(b) for b in body)
+        for old, new in self.rename.items():
+            text = re.sub(re.escape(old) + r"(?![\w])", new, text)
+        params = [(t, self.v(n)) for t, n in self.params] + self.extra_params
+        params = [(t, n) for t, n in params if re.search(re.escape(n) + r"(?![\w])", text)]
+        args = [f"{n}: {t}" for t, n in params]
+        args += [f"%oracle_{t}: memref<{ORACLE}x{t}>" for t in sorted(self.oracles)]
+        constants = []
+        for (type_, value), name in sorted(self.constants.items(), key=lambda kv: kv[1]):
+            constants.append(f"  {name} = arith.constant {value}" + ("" if type_ == "i1" else f" : {type_}"))
+        head = [f"func.func private @{c}() -> {t}" for c, t in sorted(self.externals)]
+        head.append(f"func.func @{self.name}({', '.join(args)}) {{")
+        return "\n".join(head + constants + self.entry_lines + [text, "}"]) + "\n", len(params)
+
+
+def convert(path, clang_dir, nondet, keep=None):
+    base = os.path.splitext(os.path.basename(path))[0]
+    name = "wdk_" + re.sub(r"[^\w]", "_", base)
+    o0 = run([os.path.join(clang_dir, "clang"), "--target=i386-pc-windows-msvc", "-std=gnu89",
+              "-fwrapv", "-O0", "-Xclang", "-disable-O0-optnone", "-fno-discard-value-names",
+              "-w", "-include", os.path.join(os.path.dirname(os.path.abspath(__file__)), "prelude.h"),
+              "-S", "-emit-llvm", "-o", "-", path])
+    prepared, notes = prepare(o0, nondet)
+    done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
+                          input=prepared, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Refused("opt: " + done.stderr[:400])
+    if keep:
+        with open(os.path.join(keep, base + ".ll"), "w") as f:
+            f.write(done.stdout)
+    emitter = Emitter(name, done.stdout, notes)
+    text, params = emitter.emit()
+    return name, text, notes, params
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--clang-dir", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--nondet", choices=["call", "oracle"], default="call")
+    ap.add_argument("--keep-ll")
+    ap.add_argument("files", nargs="+")
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    if a.keep_ll:
+        os.makedirs(a.keep_ll, exist_ok=True)
+    failed = 0
+    with open(os.path.join(a.out, "conversion.tsv"), "w") as log:
+        log.write("file\tfunction\tstatus\tparameters\tnotes\n")
+        for path in sorted(a.files):
+            base = os.path.splitext(os.path.basename(path))[0]
+            try:
+                name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll)
+                with open(os.path.join(a.out, base + ".mlir"), "w") as f:
+                    f.write(f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}\n" + text)
+                log.write(f"{base}\t{name}\tconverted\t{params}\t{'; '.join(notes)}\n")
+            except Refused as e:
+                failed += 1
+                log.write(f"{base}\t\trefused\t\t{str(e).splitlines()[0]}\n")
+                print(f"refused {base}: {e}", file=sys.stderr)
+    print(f"{len(a.files) - failed} converted, {failed} refused")
+
+
+if __name__ == "__main__":
+    main()
