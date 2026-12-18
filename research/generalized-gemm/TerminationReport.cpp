@@ -66,6 +66,9 @@ static cl::opt<unsigned> invariantCegisQueries(
 static cl::opt<bool> farkasRanks(
     "farkas-ranks", cl::init(true),
     cl::desc("search a linear rank by Farkas' lemma when the other families give none"));
+static cl::opt<bool> periodicRanks(
+    "periodic-ranks", cl::init(true),
+    cl::desc("search a modular distance by residue class (T2p) when the other families give none"));
 static cl::opt<unsigned> leastRounds(
     "max-least-rounds", cl::init(24),
     cl::desc("kept so that earlier command lines run: the search by least coefficients is "
@@ -321,6 +324,7 @@ int main(int argc, char **argv) {
     options.limits.maxProposerQueries = proposerQueries;
     options.limits.maxCegisRounds = cegisRounds;
     options.limits.farkasRanks = farkasRanks && leastRounds != 0;
+    options.limits.periodicRanks = periodicRanks;
     options.limits.maxInvariantCegisRounds = invariantCegisRounds;
     options.limits.maxInvariantCegisQueries = invariantCegisQueries;
     options.limits.maxCheckerQueries = checkerQueries;

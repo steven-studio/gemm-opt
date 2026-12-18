@@ -122,6 +122,7 @@ all earlier blocks did not stop, and `Inv` holds even at a state stuck on arriva
 | --- | --- |
 | T1 guard distance | `ext(b) − ext(a) + c`, `c` in {0, 1}, at width `w+2`, keeping the comparison's signedness; both signs for `eq`/`ne` |
 | T2 modular distance | `c⁻¹·(t − x) mod 2^w`, for odd `c` with `x' = x + c` on every path of the SCC |
+| T2p periodic distance | `c⁻¹·(y(t) − y(x)) mod 2^w`, `y(v) = v + δ(v mod m)`, for a step that is one constant per class modulo `m` = 2, 4 or 8 and an odd common step `c` in `y`; for an even `c = 2^e·o`, `o⁻¹·ceil((T − y(x))/2^e) mod 2^(w−e)` plus the steps to a cycle. Tried last. After a search with no rank, the classes modulo 8 a variable is never in are proposed as invariants. `docs/GENERALIZED_GEMM_G2B_P1.md` |
 | T3 affine, CEGIS | `Σ aₖ·ext(xₖ) + a₀`, integers with no bound (the rank's width follows them), up to 6 atoms, by CEGIS on bit-level counterexamples with QF_LIA |
 | T3 linear, Farkas | the same form over every parameter and state the SCC's paths compare, change or read, tried where T1 to T3 give no rank: the paths relaxed to linear constraints over the integers (no wrapping; disjunctions and non-linear terms over-approximated), the universal descent and bound conditions turned by Farkas' lemma into linear constraints on the coefficients and non-negative multipliers, solved exactly over the rationals (QF_LRA), brought to integers (lcm of the denominators, the coefficients over their gcd, the constant rounded up). It replaced "T3 by least coefficients" (the section below describes that earlier search) |
 | T4 lexicographic | SCC slicing over T1 to T3, one rank per node |
@@ -162,8 +163,9 @@ These give `UNKNOWN`, with a reason:
 - Any solver timeout, resource limit, error or refused script.
 - A path, term, query or candidate limit. A limit can only lose a verdict.
 
-Known misses, with exact truth at i8 in the test table: piecewise `+3/+7` under
-wrap with the full domain, `i+=k; k+=1` under wrap. Both terminate.
+Known misses, with exact truth at i8 in the test table: `i+=k; k+=1` under wrap, which
+terminates. Piecewise `+3/+7` under wrap with the full domain was one until T2p
+(`docs/GENERALIZED_GEMM_G2B_P1.md`).
 
 ## Trusted base
 
@@ -200,8 +202,9 @@ the same code.
 
 G2b is deferred. These limits stay as they are until it is designed:
 
-- `c_wrap` and `j_step_wrap` are `UNKNOWN` although they terminate. Multiphase and
-  disjunctive ranks, and richer invariants, are the likely route.
+- `j_step_wrap` is `UNKNOWN` although it terminates. Multiphase and disjunctive ranks,
+  and richer invariants, are the likely route. `c_wrap` was the other such row; it is
+  proven since G2b P1 (`docs/GENERALIZED_GEMM_G2B_P1.md`).
 - Polynomial and memory-reading ranks are not proposed.
 - Houdini can keep an invariant no rank needs. If its consecution reads memory, the
   proof gains the separation premise. A lone `s += a*b` over three roots shows this.

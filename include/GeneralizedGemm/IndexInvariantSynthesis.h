@@ -80,8 +80,12 @@ struct IndexInvariantLevel {
 };
 
 struct IndexInvariantSearch {
-  // INDUCTIVE      the certificate holds an atom beyond the termination certificate's
-  //                own invariants, and IDX-init and IDX-step are unsat on every path.
+  // INDUCTIVE      the certificate holds an atom of the search's own beside the
+  //                termination certificate's invariants, and IDX-init and IDX-step are
+  //                unsat on every path. Such an atom is new, or an equality over two or
+  //                more state variables that the termination certificate states too
+  //                (IndexInvariantSynthesis.cpp, offer): "beyond the termination
+  //                certificate's" in the reports counts both.
   // NOTHING_FOUND  a search ended with no such atom.
   // NOT_INDUCTIVE  a given certificate has a model (a search drops what has one).
   // UNKNOWN        the solver did not decide, a limit, or no termination certificate.
@@ -122,8 +126,8 @@ std::vector<IndexRelation> proposeIndexRelations(const SemanticProgram &program,
                                                  const CoordinateFamily &family);
 
 /// Untrusted, for a proposer that wants "v = term" (the domain proposer's views): per
-/// proved equality of the search beyond the termination certificate's own, the
-/// variable with the largest id that the equality determines, and its solution.
+/// proved equality among the search's own atoms, the variable with the largest id that
+/// the equality determines, and its solution.
 struct IndexIdentity {
   unsigned state = 0, cut = 0;
   Term term = nullptr;

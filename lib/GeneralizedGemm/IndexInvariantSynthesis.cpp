@@ -280,8 +280,22 @@ void IndexSearch::sample() {
 
 /// The candidates of one level from the current sample: at each cut, the null-space
 /// equalities over the variables no kept equality already determines, and the
-/// not-poison atoms; minus what was falsified before and what the certificate's own
-/// invariant already states.
+/// not-poison atoms; minus what was falsified before and, of what the certificate's own
+/// invariant already states, the atoms that say nothing of one state variable through
+/// another.
+///
+/// An equality that names two or more state variables is offered though the termination
+/// certificate states it. The identities and the relations a view is made from are solved
+/// from the search's own atoms (indexIdentities reads nothing else), and a search that
+/// left such an equality out because the termination proposer had found it first ended
+/// with NOTHING_FOUND and no view (x = x0 - k, where the certificate holds x + k == x0).
+/// Kept, it is one more conjunct of an invariant that already implies it: IDX-init and
+/// IDX-step are asked of it like of any atom, and so is the certificate checker of the
+/// strengthened copy. What is still left out: an atom over one state variable or none
+/// (v == c, a bound, not-poison), which every checker reads from the certificate and no
+/// closed form over the loop levels is solved from; and, as before, an atom the list or
+/// the earlier levels already hold. The null space gives a basis, so no two of the
+/// equalities offered at a cut say the same.
 IndexSearch::Candidates IndexSearch::offer(unsigned degree, const Candidates &kept,
                                            IndexInvariantLevel &level) {
   Candidates fresh;
@@ -357,11 +371,14 @@ IndexSearch::Candidates IndexSearch::offer(unsigned degree, const Candidates &ke
       auto parts = inheritedParts.find(cut.cut);
       if (parts == inheritedParts.end())
         return false;
-      if (parts->second.count(atom))
-        return true;
-      // The same equality written the other way round.
-      return atom->op == TermOp::ICmp && (Predicate)atom->aux == Predicate::Eq &&
-             parts->second.count(terms.icmp(Predicate::Eq, atom->args[1], atom->args[0]));
+      bool equality = atom->op == TermOp::ICmp && (Predicate)atom->aux == Predicate::Eq;
+      // Stated by the certificate: as it is, or the same equality written the other way round.
+      bool stated = parts->second.count(atom) ||
+                    (equality && parts->second.count(terms.icmp(Predicate::Eq, atom->args[1], atom->args[0])));
+      if (!stated)
+        return false;
+      // One state variable through another: the search keeps its own copy (see above).
+      return !(equality && stateSupport(atom).size() >= 2);
     };
     // Loop starts (CutPaths.h, guardBounds): start <= s, unsigned, where the cut holds s
     // and every state the start reads, for a start that is no constant. Offered only in

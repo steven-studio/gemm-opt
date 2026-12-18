@@ -10,6 +10,8 @@
 //   from samples, no bound on them), then, where those give no rank, T3 linear
 //   by Farkas' lemma: the coefficients solved for over a linear relaxation of
 //   the paths, exactly, over the rationals.
+//   T2p periodic distance, last: T2 for a step that is one constant per residue class
+//   modulo 2, 4 or 8, in a coordinate where every class steps alike.
 //   T4 lexicographic: SCC slicing over those three.
 //   Where none of that gives a rank: invariants by CEGIS (coefficients the
 //   solver chooses from counterexamples), then the ranks once more.

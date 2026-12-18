@@ -66,6 +66,31 @@ def piecewise(a, b, flag):
 """
 
 
+def by_class(name, steps, guard="slt"):
+    """i = 0; while (i guard n) i += steps[i mod len(steps)], wrapping: len(steps) a power of two.
+    The class is i & (len - 1), tested value by value."""
+    m = len(steps)
+    lines = [f"func.func @{name}(%n: {T}) {{", f"  %c0 = arith.constant 0 : {T}",
+             f"  %mask = arith.constant {m - 1} : {T}"]
+    for r in range(m):
+        lines += [f"  %r{r} = arith.constant {r} : {T}", f"  %s{r} = arith.constant {steps[r]} : {T}"]
+    lines += [f"  cf.br ^h(%c0 : {T})", f"^h(%i: {T}):", f"  %g = arith.cmpi {guard}, %i, %n : {T}",
+              "  cf.cond_br %g, ^t0, ^x"]
+    for r in range(m):
+        last = r == m - 1
+        lines.append(f"^t{r}:")
+        if r == 0:
+            lines.append(f"  %low = arith.andi %i, %mask : {T}")
+        if last:
+            lines.append(f"  cf.br ^b{r}")
+        else:
+            lines += [f"  %e{r} = arith.cmpi eq, %low, %r{r} : {T}", f"  cf.cond_br %e{r}, ^b{r}, ^t{r + 1}"]
+    for r in range(m):
+        lines += [f"^b{r}:", f"  %u{r} = arith.addi %i, %s{r} : {T}", f"  cf.br ^h(%u{r} : {T})"]
+    lines += ["^x:", "  return", "}", ""]
+    return "\n".join(lines)
+
+
 out = []
 out.append(simple("a_wrap", ["n"], "%c0", "slt, %i, %n", add("%c1")))
 out.append(simple("a_nsw", ["n"], "%c0", "slt, %i, %n", add("%c1", "nsw")))
@@ -77,6 +102,17 @@ out.append(simple("b2_wrap", ["n"], "%c0", "slt, %i, %n", add("%c2")))
 out.append(simple("b2_nsw", ["n"], "%c0", "slt, %i, %n", add("%c2", "nsw")))
 out.append(piecewise(3, 7, "").replace("{name}", "c_wrap").replace("{{", "{").replace("}}", "}"))
 out.append(piecewise(3, 7, "nsw").replace("{name}", "c_nsw").replace("{{", "{").replace("}}", "}"))
+# A step by residue class, wrapping (T2p, docs/GENERALIZED_GEMM_G2B_P1.md). The truth at
+# i8 beside each is from test/fuzz/termination_periodic_model.py.
+out.append(by_class("c4_wrap", [3, 3, 7, 7]))            # terminates for every n
+out.append(by_class("c_le_wrap", [3, 7], "sle"))         # diverges at n = MAX only
+out.append(by_class("c13_wrap", [1, 3]))                 # diverges at n = 126, 127
+out.append(by_class("c17_wrap", [1, 7]))                 # diverges at n = 122 to 127
+out.append(by_class("c36_wrap", [3, 6]))                 # terminates; the common step is even
+out.append(by_class("c5111_wrap", [5, 1, 1, 1]))         # terminates; the common step is even
+# The class does not decide the step: 7 where i is odd and positive, else 3.
+out.append(piecewise(7, 3, "").replace("{name}", "c_pos_odd").replace("{{", "{").replace("}}", "}")
+           .replace("%e = arith.cmpi eq, %r, %c0", "%c1 = arith.constant 1 : " + T + "\n  %e = arith.cmpi eq, %r, %c1"))
 out.append(simple("d_dec", ["n"], "%n", "sgt, %i, %c0", sub("%c1")))
 out.append(simple("d_dec_ge", ["n"], "%n", "sge, %i, %c0", sub("%c1")))
 out.append(simple("d_dec3", ["n"], "%n", "sgt, %i, %c0", sub("%c3")))
