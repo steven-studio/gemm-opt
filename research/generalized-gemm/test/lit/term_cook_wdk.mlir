@@ -5,12 +5,25 @@
 // Four are what the analysis cannot do yet, one per cause; a verdict that changes here is a
 // capability gained or lost, and this file is then to be changed with it.
 // RUN: %termreport %s --index-bit-width=64 | FileCheck %s
+// RUN: %mlir_opt --mem2reg %s | %termreport - --index-bit-width=64 | FileCheck %s --check-prefix=M2R
 
 // As in testapp.c: a counter stepped by one until it is a multiple of 4, kept in a memory
 // cell and not in a block argument. It ends; no rank is proposed over a value that is only
 // ever in memory.
 // CHECK: "function": "wdk_testapp"
 // CHECK: "verdict": "UNKNOWN"
+// After mlir-opt --mem2reg the cell is a block argument, and the loop is proven: what the
+// benchmark's converter does with --mlir-opt. The other four are as without it.
+// M2R: "function": "wdk_testapp"
+// M2R: "verdict": "PROVEN_TERMINATING"{{$}}
+// M2R: "function": "wdk_testapp_ssa"
+// M2R: "verdict": "PROVEN_TERMINATING"{{$}}
+// M2R: "function": "wdk_cvsndrcv_reduced"
+// M2R: "verdict": "UNKNOWN"
+// M2R: "function": "wdk_filter_cpp"
+// M2R: "verdict": "UNKNOWN"
+// M2R: "function": "wdk_voice_cpp"
+// M2R: "verdict": "UNKNOWN"
 func.func @wdk_testapp(%n: i32) {
   %c0 = arith.constant 0 : i32
   %c1 = arith.constant 1 : i32

@@ -38,6 +38,42 @@ The two modes differ in one thing: a call to a function with no body (`nondet()`
   calls, so a proof under it is not a proof for every sequence of values, and a
   non-terminating run that needs chosen values is never an exact repetition.
 
+## Loop variables left in memory (`--mlir-opt`)
+
+Two terminating programs were UNKNOWN in both modes because the variable their loop turns
+on is a memory cell in the converted program, and the analysis proposes no rank over a
+value that is only ever in memory:
+
+- testapp.c: the counter `G_ReadLen` is a global. LLVM's `mem2reg` promotes `alloca`s only,
+  and the converter writes the global as a `memref.alloca` of one element (the program is
+  one function).
+- mp_util.c: `FlagsObj` is a local, first read through `(volatile ULONG *)`. That read is a
+  `load volatile` in the IR, and `mem2reg` promotes no `alloca` with a volatile load or
+  store. The converter writes the read as a plain load: the object itself is not declared
+  volatile.
+
+`convert.py --mlir-opt <path of mlir-opt>` passes every converted file through
+`mlir-opt --mem2reg`, which makes a one-element `memref.alloca` that is only loaded and
+stored into block arguments. Nothing of the report tool changes. A file with a cell that
+is read before it is written is left as it was (st_misc.c: mem2reg would make the read
+`ub.poison`, which the tool refuses). Of the 61, testapp and mp_util are promoted; the
+other 58 have no such cell. `mlir-call-m2r/`, `mlir-oracle-m2r/`, `results-call-m2r/` and
+`results-oracle-m2r/` are the output and the runs (commit f5678c9, same limits). Against a
+run of the unpromoted files with the same binary, the only verdicts that differ are those
+two, UNKNOWN to PROVEN_TERMINATING, in both modes:
+
+| mode | 51 terminating, before | after | 10 non-terminating, before and after |
+|---|---|---|---|
+| `call` | 29 proven, 3 if-defined, 19 unknown | 31 proven, 3 if-defined, 17 unknown | 5 refuted, 5 unknown |
+| `oracle` | 44 proven, 4 if-defined, 2 unknown, 1 timeout | 46 proven, 4 if-defined, 1 timeout | 5 refuted, 5 unknown |
+
+This rests on the `--mem2reg` of the MLIR this was run with (llvm-project 40546308d471),
+which promotes a memref of one element; other versions were not looked at.
+
+`replay.py` gives every recorded proof obligation of a set of `.mlir` files to the Z3
+library outside the analyzer and compares the answers, as `test/fuzz/replay_obligations.py`
+does for its catalogue.
+
 To run again:
 
     python3 fetch.py
@@ -45,6 +81,7 @@ To run again:
     python3 run.py --driver <build>/generalized-gemm-termination-report --mlir mlir-call \
         --out results-call --wall 60 --jobs 1
 
-`test/lit/term_cook_wdk.mlir` holds five small loops, one per cause of failure. All five are
+`test/lit/term_cook_wdk.mlir` holds five small loops, one per cause of failure, and is run
+a second time after `mlir-opt --mem2reg`, where the loop with its counter in a cell is proven. All five are
 written by hand after testapp.c, cvsndrcv.c, filter.cpp.c and voice.cpp.c; none is the output
 of `convert.py` on a benchmark file.
