@@ -537,12 +537,32 @@ def convert(path, clang_dir, nondet, keep=None):
     return name, text, notes, params
 
 
+def promote(mlir_opt, text):
+    """mlir-opt --mem2reg: a memref.alloca of one element that is only loaded and stored
+    becomes block arguments. What LLVM's mem2reg leaves in memory and this converter then
+    writes as such a cell: a global (the program is one function, so the global is a local
+    of it), and a local read through a volatile lvalue (written here as a plain load).
+
+    A file with a cell that is read before it is written is returned as it was, with None:
+    mem2reg gives such a read the value ub.poison, which the termination tool refuses,
+    while a load of the unwritten cell is a read it models (st_misc.c: two struct fields
+    that nothing initialises)."""
+    done = subprocess.run([mlir_opt, "--mem2reg"], input=text, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Refused("mlir-opt: " + done.stderr[:400])
+    if "ub.poison" in done.stdout:
+        return None
+    return done.stdout
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--clang-dir", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--nondet", choices=["call", "oracle"], default="call")
     ap.add_argument("--keep-ll")
+    ap.add_argument("--mlir-opt", help="path of mlir-opt: every converted file is passed through "
+                                       "its --mem2reg (see promote)")
     ap.add_argument("files", nargs="+")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -555,8 +575,20 @@ def main():
             base = os.path.splitext(os.path.basename(path))[0]
             try:
                 name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll)
+                made = f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}"
+                if a.mlir_opt:
+                    cells = len(re.findall(r"= memref\.alloca\(", text))
+                    promoted = promote(a.mlir_opt, text)
+                    if promoted is None:
+                        notes = notes + ["mem2reg: not applied, a cell is read before it is written"]
+                    else:
+                        left = len(re.findall(r"= memref\.alloca\(", promoted))
+                        text = promoted
+                        made += ", then mlir-opt --mem2reg"
+                        if cells != left:
+                            notes = notes + [f"mem2reg: {cells - left} of {cells} memref.alloca promoted"]
                 with open(os.path.join(a.out, base + ".mlir"), "w") as f:
-                    f.write(f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}\n" + text)
+                    f.write(made + "\n" + text)
                 log.write(f"{base}\t{name}\tconverted\t{params}\t{'; '.join(notes)}\n")
             except Refused as e:
                 failed += 1
