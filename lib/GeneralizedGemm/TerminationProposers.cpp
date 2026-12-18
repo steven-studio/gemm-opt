@@ -25,7 +25,10 @@ class Proposer {
 public:
   Proposer(const ProposalInput &input, ProposalStatistics &statistics)
       : in(input), stats(statistics), program(input.program),
-        terms(*input.program.terms) {}
+        terms(*input.program.terms),
+        anyInput(llvm::any_of(input.program.parameters, [](const Parameter &p) {
+          return p.kind == Parameter::Input;
+        })) {}
 
   std::map<unsigned, Term> invariants();
   std::optional<std::vector<RankLevel>>
@@ -33,6 +36,23 @@ public:
   std::optional<std::map<unsigned, Term>> strengthen(const std::map<unsigned, Term> &invariants);
 
 private:
+  /// Whether `t` names the parameter of a pure input call (Parameter::Input). The checker
+  /// refuses an invariant or a rank that does, so none is proposed: the parameter is the
+  /// value of one call, and the next call returns another.
+  bool namesInput(Term t) {
+    if (!anyInput)
+      return false;
+    llvm::DenseSet<Term> seen;
+    std::function<bool(Term)> visit = [&](Term n) {
+      if (!seen.insert(n).second)
+        return false;
+      if (n->op == TermOp::Param && n->index < program.parameters.size() &&
+          program.parameters[n->index].kind == Parameter::Input)
+        return true;
+      return llvm::any_of(n->args, visit);
+    };
+    return visit(t);
+  }
   using Aux = std::vector<std::pair<std::string, Term>>;
 
   SmtResponse ask(Term formula, const Aux &aux, bool wantModel);
@@ -125,6 +145,7 @@ private:
   ProposalStatistics &stats;
   const SemanticProgram &program;
   TermContext &terms;
+  bool anyInput = false; // Whether the program has a pure input call.
   std::map<unsigned, Term> known;
   std::map<unsigned, std::set<unsigned>> live; // liveStates(), made once by invariants()
   std::vector<int> loop;                       // loopOf(), likewise
@@ -255,7 +276,7 @@ std::vector<Term> Proposer::cutOrderings(unsigned cut) {
       ordered.push_back(terms.state(s.id, s.sort));
   }
   for (const Parameter &p : program.parameters)
-    if (p.sort.kind == Sort::BV && ordered.size() < 10)
+    if (p.kind != Parameter::Input && p.sort.kind == Sort::BV && ordered.size() < 10)
       ordered.push_back(terms.param(p.id, p.sort));
   for (Term x : ordered)
     for (Term y : ordered) {
@@ -291,7 +312,7 @@ Proposer::CandidateList Proposer::invariantCandidates(unsigned cut) {
   CandidateList out;
   llvm::DenseSet<Term> unique;
   auto add = [&](Term t) {
-    if (t && unique.insert(t).second)
+    if (t && !namesInput(t) && unique.insert(t).second)
       out.push_back(t);
   };
   auto addFact = [&](Term fact) {
@@ -629,7 +650,7 @@ Proposer::CandidateList Proposer::invariantCandidates(unsigned cut) {
           rhs.push_back(v);
       };
       for (const Parameter &p : program.parameters)
-        if (p.sort.kind == Sort::BV && rhs.size() < 4)
+        if (p.kind != Parameter::Input && p.sort.kind == Sort::BV && rhs.size() < 4)
           side(terms.param(p.id, p.sort));
       side(terms.bv(APInt(sx.sort.width, 0)));
       for (unsigned id : {sx.id, sy.id})
@@ -961,7 +982,8 @@ void Proposer::synthesizeInvariants(std::map<unsigned, CandidateList> &active) {
             add(terms.state(s.id, s.sort));
         }
     for (const Parameter &p : program.parameters)
-      add(terms.param(p.id, p.sort));
+      if (p.kind != Parameter::Input)
+        add(terms.param(p.id, p.sort));
     const size_t had = active[cut].size();
     bool closed = invariantCegis(stall, atoms, /*equality=*/true, active) ||
                   invariantCegis(stall, atoms, /*equality=*/false, active);
@@ -2399,7 +2421,7 @@ void Proposer::rememberParameters(const SmtResponse &response) {
 bool Proposer::attempt(Term rank, const std::string &origin,
                        llvm::ArrayRef<unsigned> component,
                        llvm::ArrayRef<unsigned> inside, RankLevel &out) {
-  if (rankAttempts >= in.limits.maxRankCandidates)
+  if (rankAttempts >= in.limits.maxRankCandidates || namesInput(rank))
     return false;
   ++rankAttempts;
   ++stats.candidates;

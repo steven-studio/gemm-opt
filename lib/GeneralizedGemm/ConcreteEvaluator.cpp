@@ -307,6 +307,11 @@ initialConfiguration(const SemanticProgram &program, const EntryState &entry,
   config.location = program.entryLocation;
   config.state.resize(program.state.size());
   config.shadow.assign(program.state.size(), false);
+  // The one state that is read before it is assigned: the first value of a pure input
+  // call is the value of its parameter, as every later one is.
+  for (const StateVar &s : program.state)
+    if (s.kind == StateVar::PendingInput)
+      config.state[s.id] = entry.parameters[s.input];
   config.memory = entry.memory;
   return config;
 }

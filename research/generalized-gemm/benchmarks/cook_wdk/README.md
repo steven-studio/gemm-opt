@@ -31,8 +31,10 @@ What is here, and where it came from (all fetched 2026-12-17):
 The two modes differ in one thing: a call to a function with no body (`nondet()`, 
 `READ_PORT_UCHAR()`, `min()` in ecdisp.c) inside a loop.
 
-- `call`: an external call, as written. The analysis refuses external calls, so this is what
-  the tool answers on the benchmark as it is.
+- `call`: an external call, as written. Until 2026-12-18 the analysis refused every
+  external call, and `results-call/`, `results-call-m2r/` are what the tool answered then.
+  Since then the converter declares `nondet()` a pure input and the analysis models it:
+  see "Pure input calls" below.
 - `oracle`: a read of an unknown array of 2^32 elements at a 32-bit counter. It lets the rest
   of the analysis be measured, and it is an approximation: the values repeat after 2^32
   calls, so a proof under it is not a proof for every sequence of values, and a
@@ -74,14 +76,76 @@ which promotes a memref of one element; other versions were not looked at.
 library outside the analyzer and compares the answers, as `test/fuzz/replay_obligations.py`
 does for its catalogue.
 
+## Pure input calls (`call` mode, 2026-12-18)
+
+What the 61 programs call that has no body (clang 18, the -O0 IR of each `main`):
+
+| function | call sites | result | arguments | where | attributes of the LLVM declaration |
+|---|---|---|---|---|---|
+| `nondet` | 30 in 20 files | i32 (27), i64 (2), i16 (1) | none | 28 in a cycle, 2 outside | none |
+| `min` | 1 (ecdisp.c:21) | i32 | 2 integers | in a cycle | none |
+| `READ_PORT_UCHAR` | 1 (common.cpp.c:20) | i8 | 1 pointer | in a cycle | none |
+
+No declaration and no call site carries a memory attribute (`memory(none)`, `readnone`):
+the sources declare `int nondet();` or nothing. What a function is can therefore not be
+read from the IR, and is said by a list, in `convert.py`:
+
+- **A pure input**: the name is on the list (`nondet`; `--pure-input NAME` adds one) and
+  the call passes no argument. In a cycle and with `--nondet=call` the call is written
+  to a declaration with the attribute `gg.pure_input`, which the termination analysis
+  reads as: any value at each call, and nothing else done
+  (`docs/GENERALIZED_GEMM_G2A.md`, "Pure input calls"). This is the benchmark's reading
+  of `nondet()`.
+- **Anything else** is declared without the attribute and the analysis refuses the
+  function, as before: `min(a, b)` is a function of its arguments, and
+  `READ_PORT_UCHAR(port)` reads a device; nothing in the benchmark says what either
+  may do. `conversion.tsv` says which rule each call fell under and why.
+
+The rule is on the function's name and the shape of the call, the same for every file;
+no file or benchmark is named anywhere. `--nondet=oracle` is as it was (its output is
+byte for byte that of `mlir-oracle-m2r/`), and so is a call outside every cycle (a
+parameter). The files are passed through `mlir-opt --mem2reg` as above, which keeps the
+attribute; st_misc is again the one file left unpromoted.
+
+`mlir-call-pure/` and `results-call-pure/`: this conversion and its run (60 s per
+program, one at a time, default budgets). Before: `results-call-m2r/`; the binary of this
+change on those inputs gives the same 61 reports but for the path in the fingerprint.
+
+| | 51 terminating | 10 non-terminating |
+|---|---|---|
+| before | 31 proven, 3 if-defined, 17 unknown | 5 refuted, 5 unknown |
+| after | 45 proven, 4 if-defined, 1 unknown, 1 timeout | 7 refuted, 3 unknown |
+
+The 18 that changed, all from UNKNOWN (`ExternalCall`):
+
+- to PROVEN_TERMINATING (14): allocsup, comm, csynth2.cpp, easup, eeprom, gart,
+  hwsim.cpp, isochapi, miniport2.cpp, moudep, mpu.cpp, namelookup, queue, rtstream.cpp;
+- to PROVEN_TERMINATING_IF_DEFINED (1): st_misc (two struct fields nothing initialises);
+- to REFUTED_NONTERMINATING (2): voice.cpp and wavepcistream3.cpp, both labelled
+  non-terminating; the replayed run has `nondet()` return one value at every call;
+- to TIMEOUT (1): cvsndrcv, which is labelled terminating and is not proven (the
+  `oracle` mode times out on it as well).
+
+Still UNKNOWN: common.cpp (`READ_PORT_UCHAR`) and ecdisp (`min`), not pure inputs;
+filter.cpp and settings, no rank and no replayed cycle, as before. No verdict is against
+a label. The verdicts are those of the `oracle` mode on the same programs but for
+three: voice.cpp and wavepcistream3.cpp, which the oracle leaves UNKNOWN, and common.cpp,
+which the oracle proves because it replaces `READ_PORT_UCHAR` too.
+
+Replay (`replay.py --wall 120` over `mlir-call-pure/*.mlir`, the proofs given again to
+the Z3 library outside the checker): 49 proofs, 920 obligations replayed, 0 mismatches;
+cvsndrcv gives no report within 120 s and is not replayed.
+
 To run again:
 
     python3 fetch.py
-    python3 convert.py --clang-dir /usr/lib/llvm-18/bin --out mlir-call --nondet call src/*.c
-    python3 run.py --driver <build>/generalized-gemm-termination-report --mlir mlir-call \
-        --out results-call --wall 60 --jobs 1
+    python3 convert.py --clang-dir /usr/lib/llvm-18/bin --out mlir-call-pure --nondet call \
+        --mlir-opt <llvm build>/bin/mlir-opt src/*.c
+    python3 run.py --driver <build>/generalized-gemm-termination-report --mlir mlir-call-pure \
+        --out results-call-pure --wall 60 --jobs 1
 
-`test/lit/term_cook_wdk.mlir` holds five small loops, one per cause of failure, and is run
-a second time after `mlir-opt --mem2reg`, where the loop with its counter in a cell is proven. All five are
+`test/lit/term_cook_wdk.mlir` holds six small loops, one per cause of failure and one with
+the external function declared a pure input, and is run a second time after
+`mlir-opt --mem2reg`, where the loop with its counter in a cell is proven. All six are
 written by hand after testapp.c, cvsndrcv.c, filter.cpp.c and voice.cpp.c; none is the output
 of `convert.py` on a benchmark file.

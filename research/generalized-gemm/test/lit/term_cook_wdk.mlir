@@ -1,9 +1,11 @@
-// Five loops written by hand after the causes of failure found on the 61 Windows-driver
+// Six loops written by hand after the causes of failure found on the 61 Windows-driver
 // termination benchmarks of Cook, Kroening, Rümmer and Wintersteiger (benchmarks/cook_wdk),
 // as the analysis answers them today. None is a conversion of a benchmark file: each keeps
 // only the one property that decides the verdict, and names the benchmark that showed it.
 // Four are what the analysis cannot do yet, one per cause; a verdict that changes here is a
-// capability gained or lost, and this file is then to be changed with it.
+// capability gained or lost, and this file is then to be changed with it. The last is the
+// fourth with its external function declared a pure input, as the benchmark's converter
+// declares nondet() (test/lit/term_pure_input.mlir has the rule).
 // RUN: %termreport %s --index-bit-width=64 | FileCheck %s
 // RUN: %mlir_opt --mem2reg %s | %termreport - --index-bit-width=64 | FileCheck %s --check-prefix=M2R
 
@@ -24,6 +26,8 @@
 // M2R: "verdict": "UNKNOWN"
 // M2R: "function": "wdk_voice_cpp"
 // M2R: "verdict": "UNKNOWN"
+// M2R: "function": "wdk_voice_cpp_input"
+// M2R: "verdict": "REFUTED_NONTERMINATING"
 func.func @wdk_testapp(%n: i32) {
   %c0 = arith.constant 0 : i32
   %c1 = arith.constant 1 : i32
@@ -113,7 +117,7 @@ func.func @wdk_filter_cpp(%count: i32) {
 
 // As in voice.cpp.c: a length reduced on every pass by a value returned from a function
 // with no body, until that value is at least the length. It does not end where the value
-// is 0 for ever. A call to a function with no body is not modelled.
+// is 0 for ever. A call to a function with no body that is declared nothing is not modelled.
 // CHECK: "function": "wdk_voice_cpp"
 // CHECK: "reason": "unsupported: ExternalCall: external_nondet_i32"
 // CHECK: "verdict": "UNKNOWN"
@@ -122,6 +126,24 @@ func.func @wdk_voice_cpp(%len0: i32) {
   cf.br ^h(%len0 : i32)
 ^h(%len: i32):
   %s = call @external_nondet_i32() : () -> i32
+  %d = arith.cmpi uge, %s, %len : i32
+  cf.cond_br %d, ^x, ^b
+^b:
+  %m = arith.subi %len, %s : i32
+  cf.br ^h(%m : i32)
+^x:
+  return
+}
+
+// The same loop, the function declared a pure input: any value at each call and nothing
+// else. The run on which it returns 0 at every call is replayed and repeats.
+// CHECK: "function": "wdk_voice_cpp_input"
+// CHECK: "verdict": "REFUTED_NONTERMINATING"
+func.func private @input_nondet_i32() -> i32 attributes {gg.pure_input}
+func.func @wdk_voice_cpp_input(%len0: i32) {
+  cf.br ^h(%len0 : i32)
+^h(%len: i32):
+  %s = call @input_nondet_i32() : () -> i32
   %d = arith.cmpi uge, %s, %len : i32
   cf.cond_br %d, ^x, ^b
 ^b:

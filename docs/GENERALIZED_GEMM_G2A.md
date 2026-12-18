@@ -157,7 +157,8 @@ unsigned guards, and non-affine updates as far as Z3 can finish.
 These give `UNKNOWN`, with a reason:
 
 - Every G1 refusal: external, indirect or recursive calls, callees with cycles,
-  and the rest of the list in the G1 record.
+  and the rest of the list in the G1 record. One kind of external call is modelled
+  since 2026-12-18: see "Pure input calls" below.
 - A proof needing a polynomial, multiphase, disjunctive or memory-reading rank,
   coefficients beyond the cap, or an invariant outside the candidates.
 - Any solver timeout, resource limit, error or refused script.
@@ -474,4 +475,71 @@ one experiment: the 494.0 s on main was measured by the repository's author in a
 run (with `generalized-gemm-synthesis-programs` at 178.2 s), the 639.5 s here, at another
 time, once each. Whether this change makes that test slower is therefore not known. What is
 known is that its limit leaves no margin under load, at main as here.
+
+## Pure input calls (2026-12-18, base 176954c)
+
+Until this, every call to a function without a body refused the function. With
+`ImportOptions::pureInputCalls` (the termination report sets it, `--pure-input-calls=false`
+clears it; no other tool or analysis sets it) one kind of such call is modelled.
+
+**The rule.** The callee's declaration carries the unit attribute `gg.pure_input` and
+nothing else beyond its name, type and visibility; it takes no argument and returns one
+signless integer of at most 64 bits. The attribute is the declaration's claim that each
+call returns any value and does nothing else: no memory read or written, no effect on
+the caller. The importer cannot check the claim and does not try. The rule reads the
+attribute and the type only, never a function or file name. The attribute on a
+declaration of any other shape refuses the function (`ExternalCall`, with the reason),
+and so does every external call without it, as before.
+
+**The model.** Per call (after inlining, so per copy): a state `h` of kind
+`PendingInput`, "the value this call returns the next time it runs", and a parameter `q`
+of kind `Input`. The call's result is `h` as its block is entered, never poison. Every
+transition out of the block sets `h := q`. Nothing else changes: no new term operator, and
+O1 to O7 are built as before, formula for formula.
+
+**Why a proof covers every sequence of values.** A path between cuts passes a block once
+at most (the cut set breaks every cycle), so it runs each call once at most, and `q` is
+free in every obligation of the path: the obligation holds for every value the call may
+return next. Take a run with any values. At each cut, give `h` the value its call returns
+next; a path then matches the model with `q` set to the value the call returns the time
+after. O3 and O4 give the invariants on that run and O5 and O6 the descent, if no
+invariant and no rank names `q`: it is one symbol, and along the run it stands for a
+different value at each step. So:
+
+- O0 refuses an invariant or a rank that names an `Input` parameter (`adoptProofTerm`:
+  "a proof term may not name a pure input"). Without this the rule is unsound:
+  `TerminationTest.cpp` (`testPureInputs`) has a loop that leaves when two successive
+  inputs are equal, which inputs that alternate never leave, and a rank over `q` whose
+  every descent formula is unsat.
+- A scope that bounds an `Input` parameter, or holds it distinct, is malformed.
+- `h` is a state like any other and a certificate may read it. What it may say about it
+  is only what holds for every `q`.
+
+Why not the call's result as a parameter directly: `Cont_S,b(post)` of O5 and O6 would
+then name the same symbol as `cond(π)`, the value of this step and of the next held
+equal. A loop that stays while the input equals a counter it steps has `cond` and `Cont`
+contradict each other, and every rank passes.
+
+**Refutation.** The evaluator reads `q` from the entry at every step and starts `h` at
+`q`: a replayed run is the run on which each call returns one value every time. It is a
+run of the program, so a repeated configuration on it refutes. A program that runs for
+ever only on values that change is not refuted this way (`UNKNOWN`).
+
+**Outside the termination analysis.** Every other analysis imports without the option:
+the call refuses the function as before. A model with an `Input` parameter must not be
+given to them: they hold a parameter fixed over a run. The fingerprint carries the option
+only where a declaration in the module carries the attribute, so every other fingerprint
+is unchanged.
+
+**Trusted, added by this:** the attribute itself (a premise of every verdict on such a
+function, written by whoever wrote the declaration); in the importer the recognition of
+the declaration and the three places that make `h` and `q`; the start value in
+`initialConfiguration`; the two refusals above.
+
+**Tests.** `SemanticModelTest.cpp` (`testPureInput`): the shape of the model, and each
+declaration that is not the rule. `TerminationTest.cpp` (`testPureInputs`): seven loops
+at i3, each run by G1's evaluator over every choice of every value at every step, which
+uses no part of the proof rule; a proof only where no choice runs for ever, a refutation
+only where one does; certificates and scopes that name an input. `test/lit/term_pure_input.mlir`.
+The 61 benchmarks: `research/generalized-gemm/benchmarks/cook_wdk/README.md`.
 

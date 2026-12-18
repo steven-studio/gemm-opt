@@ -48,6 +48,11 @@ static cl::opt<std::string> scopeText(
     cl::desc("parameter:lower:upper,... as signed decimals"));
 static cl::opt<bool> polynomialHints("polynomial-hints", cl::init(true),
                                      cl::desc("try P2b candidates as ranks"));
+static cl::opt<bool> pureInputCalls(
+    "pure-input-calls", cl::init(true),
+    cl::desc("model a call to a function declared with the attribute gg.pure_input (no "
+             "argument, one integer result) as returning any value and doing nothing else; "
+             "false: every external call refuses the function"));
 static cl::opt<bool> printScripts("print-scripts", cl::init(false));
 static cl::opt<unsigned> timeoutMs("timeout-ms", cl::init(10000));
 static cl::opt<unsigned> resourceLimit("rlimit", cl::init(20000000));
@@ -295,6 +300,7 @@ int main(int argc, char **argv) {
   ImportOptions importOptions;
   importOptions.indexBitWidth = indexWidth;
   importOptions.lowerStructured = lowerStructured;
+  importOptions.pureInputCalls = pureInputCalls;
   Z3Backend solver;
   TracingBackend backend(solver, trace);
   trace.line("event=run input=" + quoted(input) + " solver=" + quoted(solver.version()) +
