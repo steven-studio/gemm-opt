@@ -2987,14 +2987,16 @@ static void testSegments() {
     r.segments = {segmentOf(f.program, {0}, {plain(f.program, l[0], zero, n)}),
                   segmentOf(f.program, {1}, {plain(f.program, l[2], zero, n)})};
     expectVerified("sib_counter, loop variables", f, r);
-    // By the counter itself: p in [0, n), then p2 in [n, 2n).
+    // By the counter itself: p in [0, n), then p2 in [n, 2n). Verified at both tiers: the
+    // termination certificate relates the counter to the loop variables (D2 was UNKNOWN
+    // before the termination proposer made linear equalities).
     DomainRequest counted;
     counted.segments = {segmentOf(f.program, {0}, {plain(f.program, l[1], zero, n)}),
                         segmentOf(f.program, {1}, {plain(f.program, l[3], n, terms.binary(TermOp::Add, n, n))})};
     {
       auto [fin, sym] = both(f, counted);
       bool ok = fin.status() == S::Verified && fin.tier() == T::ScopeEnumerated && fin.exactOrder() &&
-                sym.status() == S::Unknown && sym.reason().find("D2") != std::string::npos;
+                sym.status() == S::Verified;
       if (!ok)
         describe("sib_counter, counter", fin, sym);
       CHECK(ok);
@@ -6701,16 +6703,18 @@ static void testIndexWiring() {
         CHECK(a.symbolic[view] != FactStatus::Proven && a.finite[view] != FactStatus::Proven);
       }
     }
-    // 3. The identity channel alone: the certificate as it was, the right identity. The
-    // views are proposed, and nothing proves them over the scope: the invariant that
-    // makes x a function of k is not in the certificate the checkers are handed.
+    // 3. The identity with the certificate as it was. The views are proposed and proved
+    // over the scope: the invariant that makes x a function of k is in the termination
+    // certificate itself (the linear equalities of the termination proposer), so the
+    // certificate as it was is no weaker here than the strengthened one. Before the
+    // proposer found that invariant, nothing proved the views in this case.
     {
       Answer a = run(&*certificate, withIdentity(right[0].term));
       CHECK(a.ran && a.identities == 1);
-      CHECK(a.coordinate != EvidenceTier::SymbolicExact && a.coordinate != EvidenceTier::SymbolicValid);
+      CHECK(a.coordinate == EvidenceTier::SymbolicExact);
       for (unsigned view : {1u, 2u}) {
         CHECK(a.proposed[view]);
-        CHECK(a.symbolic[view] != FactStatus::Proven);
+        CHECK(a.symbolic[view] == FactStatus::Proven);
       }
     }
     // 4. A wrong identity (x = x0 + k + 3) with the strengthened certificate: proved at
