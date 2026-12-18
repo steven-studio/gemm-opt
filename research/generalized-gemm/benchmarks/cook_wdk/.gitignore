@@ -3,3 +3,4 @@ mlir-call/*.mlir
 mlir-oracle/*.mlir
 mlir-call-m2r/*.mlir
 mlir-oracle-m2r/*.mlir
+mlir-call-pure/*.mlir

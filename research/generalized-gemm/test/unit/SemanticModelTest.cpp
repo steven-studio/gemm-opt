@@ -1501,6 +1501,154 @@ func.func @f(%m: memref<2xi32>, %a: i32) -> i32 {
   CHECK(runConcrete(dyn, badDim).status == RunStatus::InvalidEntry);
 }
 
+// A call to a function without a body. Refused, unless the import option is set and the
+// declaration is exactly a pure input: then the call returns a state that every exit of
+// its block sets to a parameter, and nothing else of the model changes.
+static void testPureInput() {
+  using K = UnsupportedKind;
+  auto import = [](const std::string &text, bool option) {
+    mlir::MLIRContext context;
+    configure(context);
+    auto module = parse(context, text, /*verify=*/false);
+    CHECK((bool)module);
+    ImportOptions options;
+    options.indexBitWidth = 64;
+    options.pureInputCalls = option;
+    return importFunction(module->lookupSymbol<mlir::func::FuncOp>("f"), options);
+  };
+  auto loop = [](const std::string &declaration, const std::string &call) {
+    return declaration + R"(
+func.func @f(%n: i8) -> i8 {
+  %c1 = arith.constant 1 : i8
+  cf.br ^h(%n : i8)
+^h(%x: i8):
+  )" + call + R"(
+  %x1 = arith.subi %x, %c1 : i8
+  %go = arith.cmpi ne, %v, %x : i8
+  cf.cond_br %go, ^h(%x1 : i8), ^e
+^e:
+  return %v : i8
+})";
+  };
+  const std::string plain = "  %v = call @in() : () -> i8";
+  const std::string good =
+      loop("func.func private @in() -> i8 attributes {gg.pure_input}", plain);
+
+  // Without the option the attribute is not read: refused as every external call is.
+  SemanticProgram off = import(good, false);
+  CHECK(!off.isSupported() && off.unsupported->kind == K::ExternalCall &&
+        off.unsupported->detail == "in");
+
+  SemanticProgram p = import(good, true);
+  CHECK(p.isSupported());
+  if (p.isSupported()) {
+    // %n, and the input of the one call.
+    CHECK(p.parameters.size() == 2 && p.parameters[0].kind == Parameter::Scalar &&
+          p.parameters[1].kind == Parameter::Input && p.parameters[1].sort == Sort::bv(8));
+    const StateVar *pending = nullptr;
+    unsigned count = 0;
+    for (const StateVar &s : p.state)
+      if (s.kind == StateVar::PendingInput) {
+        pending = &s;
+        ++count;
+      }
+    CHECK(count == 1 && pending);
+    if (pending) {
+      CHECK(pending->input == 1 && p.parameters[1].argument == pending->id &&
+            pending->sort == Sort::bv(8) && pending->location == 1 && !pending->loopCarried);
+      TermContext &terms = *p.terms;
+      Term input = terms.param(1, Sort::bv(8)), held = terms.state(pending->id, Sort::bv(8));
+      unsigned leaving = 0;
+      for (const Transition &t : p.transitions) {
+        bool sets = false, clears = false;
+        for (const auto &[id, term] : t.assignments)
+          if (id == pending->id) {
+            CHECK(term == input);
+            sets = true;
+          }
+        for (const auto &[id, term] : t.shadowAssignments)
+          if (id == pending->id) {
+            CHECK(term == terms.boolean(false));
+            clears = true;
+          }
+        // Every exit of the call's block, and no other transition.
+        CHECK(sets == (t.from == pending->location) && clears == sets);
+        if (t.from != pending->location)
+          continue;
+        ++leaving;
+        // The call's value is the state as the block is entered, not the parameter.
+        CHECK(llvm::is_contained(stateSupport(t.guard), pending->id));
+        CHECK(!containsOp(t.guard, TermOp::Param));
+        if (t.to == p.exitLocation())
+          CHECK(t.returns.size() == 1 && t.returns[0] == held &&
+                t.returnPoison[0] == terms.boolean(false));
+        // No memory is read or written; the one stop is the branch on %x being poison.
+        CHECK(t.memoryUpdates.empty() && t.effects.empty());
+        for (const SideCondition &side : t.sideConditions)
+          CHECK(!containsOp(side.violated, TermOp::Param) &&
+                !llvm::is_contained(stateSupport(side.violated), pending->id));
+      }
+      CHECK(leaving == 2);
+      // The evaluator: every call returns the value of the parameter, the first too.
+      // n = 5, input 3: x runs 5, 4, 3 and the call equals it there. Five blocks run:
+      // the entry, ^h three times, ^e.
+      RunResult r = runConcrete(p, EntryState{{bits(8, 5), bits(8, 3)}, {}});
+      CHECK(r.status == RunStatus::Returned && r.returns.size() == 1 &&
+            r.returns[0] == bits(8, 3) && r.steps == 5);
+    }
+    // The option is part of what the model is of, where a declaration carries the
+    // attribute, and only there.
+    CHECK(p.fingerprint != off.fingerprint);
+    const std::string none = loop("func.func private @in() -> i8", plain);
+    CHECK(import(none, true).fingerprint == import(none, false).fingerprint);
+  }
+
+  // The attribute on anything else, and a call without it: refused with the option too.
+  auto refused = [&](const std::string &text) {
+    SemanticProgram q = import(text, true);
+    CHECK(!q.isSupported() && q.unsupported && q.unsupported->kind == K::ExternalCall);
+    CHECK(q.parameters.empty() && q.state.empty() && q.transitions.empty());
+  };
+  refused(loop("func.func private @in() -> i8", plain));
+  refused(loop("func.func private @in() -> i8 attributes {gg.pure_input = true}", plain));
+  refused(loop("func.func private @in() -> i8 attributes {gg.pure_input, other}", plain));
+  refused(loop("func.func private @in(i8) -> i8 attributes {gg.pure_input}",
+               "  %v = call @in(%x) : (i8) -> i8"));
+  refused(loop("func.func private @in() -> (i8, i8) attributes {gg.pure_input}",
+               "  %v, %w = call @in() : () -> (i8, i8)"));
+  refused(loop("func.func private @in() -> f32 attributes {gg.pure_input}",
+               "  %f = call @in() : () -> f32\n  %v = arith.constant 0 : i8"));
+  refused(loop("func.func private @in() -> si8 attributes {gg.pure_input}",
+               "  %s = call @in() : () -> si8\n  %v = arith.constant 0 : i8"));
+  refused(loop("func.func private @in() attributes {gg.pure_input}",
+               "  call @in() : () -> ()\n  %v = arith.constant 0 : i8"));
+  // A pure input beside a call that is none.
+  refused(loop("func.func private @in() -> i8 attributes {gg.pure_input}\n"
+               "func.func private @out() -> i8",
+               plain + "\n  %w = call @out() : () -> i8"));
+
+  // A callee with a body is inlined as before, and each copy of its call is its own input.
+  SemanticProgram twice = import(R"(
+func.func private @in() -> i8 attributes {gg.pure_input}
+func.func @g() -> i8 {
+  %v = call @in() : () -> i8
+  return %v : i8
+}
+func.func @f() -> i8 {
+  %a = call @g() : () -> i8
+  %b = call @g() : () -> i8
+  %r = arith.subi %a, %b : i8
+  return %r : i8
+})", true);
+  CHECK(twice.isSupported());
+  if (twice.isSupported()) {
+    CHECK(twice.parameters.size() == 2 && twice.parameters[0].kind == Parameter::Input &&
+          twice.parameters[1].kind == Parameter::Input);
+    RunResult r = runConcrete(twice, EntryState{{bits(8, 9), bits(8, 2)}, {}});
+    CHECK(r.status == RunStatus::Returned && r.returns.size() == 1 && r.returns[0] == bits(8, 7));
+  }
+}
+
 int main() {
   struct Section {
     const char *name;
@@ -1520,6 +1668,7 @@ int main() {
       {"I9 assumptions", testI9},
       {"MAC sites and events", testMacSites},
       {"execution", testExecution},
+      {"pure input calls", testPureInput},
   };
   for (const Section &section : sections) {
     int before = failures;

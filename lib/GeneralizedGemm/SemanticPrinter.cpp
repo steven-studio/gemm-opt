@@ -53,7 +53,8 @@ void printProgram(OStream &j, const SemanticProgram &p) {
     for (const Parameter &x : p.parameters)
       j.object([&] {
         j.attribute("id", (int64_t)x.id);
-        j.attribute("kind", x.kind == Parameter::Scalar ? "scalar" : "dimension");
+        j.attribute("kind", x.kind == Parameter::Scalar ? "scalar"
+                            : x.kind == Parameter::Input ? "input" : "dimension");
         j.attribute("sort", x.sort.str());
         j.attribute("argument", (int64_t)x.argument);
       });

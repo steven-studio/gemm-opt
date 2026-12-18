@@ -92,6 +92,22 @@ Term scopeFormula(const SemanticProgram &program, const ParameterScope &scope,
       all = terms.logicalAnd(
           all, terms.icmp(Predicate::Sge, terms.param(p.id, p.sort),
                           terms.bv(APInt::getZero(p.sort.width))));
+  // A pure input is any value at every call: a scope cannot speak of it.
+  auto isInput = [&](unsigned id) {
+    return id < program.parameters.size() &&
+           program.parameters[id].kind == Parameter::Input;
+  };
+  for (const std::vector<unsigned> &group : scope.distinct)
+    for (unsigned id : group)
+      if (isInput(id)) {
+        why = "a distinct group names a pure input";
+        return nullptr;
+      }
+  for (const ParameterRange &range : scope.ranges)
+    if (isInput(range.parameter)) {
+      why = "a range names a pure input";
+      return nullptr;
+    }
   if (scope.allParameters) {
     if (!scope.ranges.empty() || !scope.distinct.empty()) {
       why = "a scope over all parameters lists ranges";
@@ -245,6 +261,12 @@ Term adoptProofTerm(const SemanticProgram &program, Term term, std::string &why)
       if (n->index >= program.parameters.size() ||
           program.parameters[n->index].sort != n->sort) {
         why = "a parameter leaf does not exist";
+        return nullptr;
+      }
+      // One symbol for the values of many calls (SemanticProgram.h, Parameter::Input):
+      // an invariant or a rank that names it would hold them all equal.
+      if (program.parameters[n->index].kind == Parameter::Input) {
+        why = "a proof term may not name a pure input";
         return nullptr;
       }
       result = terms.param(n->index, n->sort);

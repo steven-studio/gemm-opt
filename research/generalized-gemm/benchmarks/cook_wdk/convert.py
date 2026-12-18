@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """C (the WDK termination benchmarks) -> LLVM IR -> MLIR (func, arith, cf, memref).
 
-    convert.py --clang-dir DIR --out DIR [--nondet call|oracle] file.c ...
+    convert.py --clang-dir DIR --out DIR [--nondet call|oracle] [--pure-input NAME]... file.c ...
 
 One MLIR function @wdk_<name> per C file, from its main(). What the conversion decides:
 
@@ -15,7 +15,16 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
   * assume(c) is `if (!c) return 0;` (prelude.h): a run on which c is false ends at once.
   * A call to a function that has no body (nondet(), READ_PORT_UCHAR()) returns any value:
       - at a place the program passes once at most (no cycle): one more parameter, exactly;
-      - in a cycle, --nondet=call: a call to an external MLIR function, as written;
+      - in a cycle, --nondet=call: a call to an external MLIR function, as written. The
+        declaration says what the function is, by one rule on its name and its call
+        (pure_input below), the same for every file:
+          * `gg.pure_input` where the name is on the list of pure inputs (nondet, and
+            every --pure-input NAME) and the call passes no argument: the benchmark's own
+            reading of nondet(), any value at each call and nothing else done;
+          * no attribute otherwise: min(a, b) is a function of its arguments and
+            READ_PORT_UCHAR(port) reads a device, and nothing here says what either may
+            do. The arguments are not passed on: such a call is refused by the analysis
+            either way;
       - in a cycle, --nondet=oracle: memref.load of an unknown array of 2^32 elements at a
         32-bit counter that the call increments: never out of bounds, and the values come
         round again after 2^32 calls (an approximation: see README.md).
@@ -39,6 +48,9 @@ BINARY = {"add": "addi", "sub": "subi", "mul": "muli", "and": "andi", "or": "ori
           "sdiv": "divsi", "urem": "remui", "srem": "remsi"}
 CASTS = {"zext": "extui", "sext": "extsi", "trunc": "trunci"}
 ORACLE = 1 << 32
+# Functions without a body that return any value and do nothing else, by name. nondet is the
+# benchmark's (Cook et al. write nondet() for an unknown value); --pure-input adds to it.
+PURE_INPUTS = ("nondet",)
 FLAGS = {"nsw", "nuw", "exact", "inbounds", "disjoint", "nneg", "volatile", "noundef",
          "zeroext", "signext", "dso_local", "samesign"}
 
@@ -119,7 +131,16 @@ def in_cycle(blocks):
     return cyclic
 
 
-def prepare(text, nondet):
+def pure_input(callee, arguments, listed):
+    """Whether a call is a pure input, and why not when it is not."""
+    if callee not in listed:
+        return False, "not on the list of pure inputs"
+    if arguments.strip():
+        return False, "on the list of pure inputs, but called with arguments"
+    return True, ""
+
+
+def prepare(text, nondet, listed=PURE_INPUTS):
     """The -O0 module with main()'s nondeterminism made explicit (see the module comment)."""
     declared = set(re.findall(r"^declare [^@]*@([-\w.$]+)\(", text, re.M))
     before, header, body, after = main_body(text)
@@ -165,8 +186,13 @@ def prepare(text, nondet):
                     new.append(f"{result} = call {ret} @__oracle(i32 %nd.k{serial})")
                     notes.append(f"{callee}() in a cycle: oracle read")
                 else:
-                    new.append(f"{result} = call {ret} @__external_{callee}()")
-                    notes.append(f"{callee}() in a cycle: external call")
+                    pure, why = pure_input(callee, m.group(4), listed)
+                    if pure:
+                        new.append(f"{result} = call {ret} @__input_{callee}()")
+                        notes.append(f"{callee}() in a cycle: pure input call")
+                    else:
+                        new.append(f"{result} = call {ret} @__external_{callee}()")
+                        notes.append(f"{callee}() in a cycle: external call ({why})")
                 continue
             new.append(ins)
         out_blocks.append((label, new))
@@ -195,7 +221,7 @@ def prepare(text, nondet):
         decls.add((m.group(1), name, bool(m.group(3))))
         return f"call {m.group(1)} @{name}({m.group(3)})"
 
-    text = re.sub(r"call (i\d+) @(__oracle|__external_[-\w.$]+)\(([^)]*)\)", retype, text)
+    text = re.sub(r"call (i\d+) @(__oracle|__external_[-\w.$]+|__input_[-\w.$]+)\(([^)]*)\)", retype, text)
     text = text.replace("declare i32 @__oracle(i32)\n", "")
     for ret, name, args in sorted(decls):
         text += f"declare {ret} @{name}({'i32' if args else ''})\n"
@@ -423,7 +449,7 @@ class Emitter:
             out.append(f"  memref.store {self.operand(m.group(1), m.group(2))}, {name}[{index}] : {type_}")
             return
         if op == "call":
-            m = re.match(r"^(i\d+) @(__oracle|__external_[-\w.$]+)\.i\d+\((?:i32 (\S+))?\)$", rest)
+            m = re.match(r"^(i\d+) @(__oracle|__external_[-\w.$]+|__input_[-\w.$]+)\.i\d+\((?:i32 (\S+))?\)$", rest)
             if not m:
                 raise Refused("call " + rest)
             type_ = m.group(1)
@@ -436,7 +462,7 @@ class Emitter:
                 out.append(f"  {self.v(result)} = memref.load %oracle_{type_}[{at}] : memref<{ORACLE}x{type_}>")
             else:
                 callee = re.sub(r"[^\w]", "_", m.group(2)[2:]) + "_" + type_
-                self.externals.add((callee, type_))
+                self.externals.add((callee, type_, m.group(2).startswith("__input_")))
                 out.append(f"  {self.v(result)} = call @{callee}() : () -> {type_}")
             return
         if op == "br":
@@ -512,19 +538,20 @@ class Emitter:
         constants = []
         for (type_, value), name in sorted(self.constants.items(), key=lambda kv: kv[1]):
             constants.append(f"  {name} = arith.constant {value}" + ("" if type_ == "i1" else f" : {type_}"))
-        head = [f"func.func private @{c}() -> {t}" for c, t in sorted(self.externals)]
+        head = [f"func.func private @{c}() -> {t}" + (" attributes {gg.pure_input}" if pure else "")
+                for c, t, pure in sorted(self.externals)]
         head.append(f"func.func @{self.name}({', '.join(args)}) {{")
         return "\n".join(head + constants + self.entry_lines + [text, "}"]) + "\n", len(params)
 
 
-def convert(path, clang_dir, nondet, keep=None):
+def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
     o0 = run([os.path.join(clang_dir, "clang"), "--target=i386-pc-windows-msvc", "-std=gnu89",
               "-fwrapv", "-O0", "-Xclang", "-disable-O0-optnone", "-fno-discard-value-names",
               "-w", "-include", os.path.join(os.path.dirname(os.path.abspath(__file__)), "prelude.h"),
               "-S", "-emit-llvm", "-o", "-", path])
-    prepared, notes = prepare(o0, nondet)
+    prepared, notes = prepare(o0, nondet, listed)
     done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
                           input=prepared, capture_output=True, text=True)
     if done.returncode != 0:
@@ -560,6 +587,10 @@ def main():
     ap.add_argument("--clang-dir", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--nondet", choices=["call", "oracle"], default="call")
+    ap.add_argument("--pure-input", action="append", default=[], metavar="NAME",
+                    help="one more function without a body that returns any value and does "
+                         "nothing else, beside nondet; only its calls without arguments, and "
+                         "only with --nondet=call")
     ap.add_argument("--keep-ll")
     ap.add_argument("--mlir-opt", help="path of mlir-opt: every converted file is passed through "
                                        "its --mem2reg (see promote)")
@@ -569,12 +600,13 @@ def main():
     if a.keep_ll:
         os.makedirs(a.keep_ll, exist_ok=True)
     failed = 0
+    listed = tuple(PURE_INPUTS) + tuple(a.pure_input)
     with open(os.path.join(a.out, "conversion.tsv"), "w") as log:
         log.write("file\tfunction\tstatus\tparameters\tnotes\n")
         for path in sorted(a.files):
             base = os.path.splitext(os.path.basename(path))[0]
             try:
-                name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll)
+                name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll, listed)
                 made = f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}"
                 if a.mlir_opt:
                     cells = len(re.findall(r"= memref\.alloca\(", text))

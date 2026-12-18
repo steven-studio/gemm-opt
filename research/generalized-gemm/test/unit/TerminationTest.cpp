@@ -1882,6 +1882,434 @@ func.func @f(%n: i8) {
   CHECK(!adoptProofTerm(p, terms.state(0, Sort::bv(p.state[0].sort.width + 1)), why));
 }
 
+// Calls to a pure input function (ImportOptions::pureInputCalls). `Runs` is what the
+// programs do, found without the proof rule: every program is run by G1's evaluator with
+// the value of each call chosen anew at every step, over every choice.
+static const char *inputPrograms = R"(
+func.func private @in() -> i3 attributes {gg.pure_input}
+func.func private @out() -> i3
+
+// Counts up to n; the input only chooses when to leave early.
+func.func @count(%n: i3) {
+  %c0 = arith.constant 0 : i3
+  %c1 = arith.constant 1 : i3
+  cf.br ^h(%c0 : i3)
+^h(%x: i3):
+  %go = arith.cmpi ult, %x, %n : i3
+  cf.cond_br %go, ^b, ^e
+^b:
+  %v = call @in() : () -> i3
+  %z = arith.cmpi eq, %v, %c0 : i3
+  %x1 = arith.addi %x, %c1 : i3
+  cf.cond_br %z, ^h(%x1 : i3), ^e
+^e:
+  return
+}
+
+// The input is where an inner countdown starts; the outer loop counts.
+func.func @inner_bound(%n: i3) {
+  %c0 = arith.constant 0 : i3
+  %c1 = arith.constant 1 : i3
+  cf.br ^o(%c0 : i3)
+^o(%i: i3):
+  %go = arith.cmpi ult, %i, %n : i3
+  cf.cond_br %go, ^ob, ^e
+^ob:
+  %v = call @in() : () -> i3
+  cf.br ^in(%v : i3)
+^in(%k: i3):
+  %pos = arith.cmpi ugt, %k, %c0 : i3
+  %k1 = arith.subi %k, %c1 : i3
+  cf.cond_br %pos, ^in(%k1 : i3), ^oe
+^oe:
+  %i1 = arith.addi %i, %c1 : i3
+  cf.br ^o(%i1 : i3)
+^e:
+  return
+}
+
+// Stays while the input equals the counter: inputs that follow the counter never leave,
+// and no single value does that.
+func.func @follow() {
+  %c0 = arith.constant 0 : i3
+  %c1 = arith.constant 1 : i3
+  cf.br ^h(%c0 : i3)
+^h(%x: i3):
+  %v = call @in() : () -> i3
+  %same = arith.cmpi eq, %v, %x : i3
+  %x1 = arith.addi %x, %c1 : i3
+  cf.cond_br %same, ^h(%x1 : i3), ^e
+^e:
+  return
+}
+
+// Stays while two successive inputs are equal: one value for ever never leaves.
+func.func @until_change(%a: i3) {
+  cf.br ^h(%a : i3)
+^h(%last: i3):
+  %v = call @in() : () -> i3
+  %same = arith.cmpi eq, %v, %last : i3
+  cf.cond_br %same, ^h(%v : i3), ^e
+^e:
+  return
+}
+
+// Leaves when two successive inputs are equal: inputs that alternate never leave, and
+// one value for ever leaves at the second call.
+func.func @until_same(%a: i3) {
+  cf.br ^b(%a : i3)
+^b(%last: i3):
+  %v = call @in() : () -> i3
+  %same = arith.cmpi eq, %v, %last : i3
+  cf.cond_br %same, ^e, ^h(%v : i3)
+^h(%x: i3):
+  cf.br ^b(%x : i3)
+^e:
+  return
+}
+
+// Two calls in one block are two inputs: stays while they differ.
+func.func @two_calls() {
+  cf.br ^h
+^h:
+  %v = call @in() : () -> i3
+  %w = call @in() : () -> i3
+  %differ = arith.cmpi ne, %v, %w : i3
+  cf.cond_br %differ, ^h, ^e
+^e:
+  return
+}
+
+// The input is read in a later block.
+func.func @later(%n: i3) {
+  %c1 = arith.constant 1 : i3
+  cf.br ^h(%n : i3)
+^h(%x: i3):
+  %v = call @in() : () -> i3
+  cf.br ^t
+^t:
+  %c0 = arith.constant 0 : i3
+  %x1 = arith.subi %x, %c1 : i3
+  %bit = arith.andi %v, %c1 : i3
+  %odd = arith.cmpi ne, %bit, %c0 : i3
+  %stop = arith.cmpi eq, %x, %c0 : i3
+  %leave = arith.ori %stop, %odd : i1
+  cf.cond_br %leave, ^e, ^h(%x1 : i3)
+^e:
+  return
+}
+
+// Not declared a pure input.
+func.func @black_box(%n: i3) {
+  %c0 = arith.constant 0 : i3
+  %c1 = arith.constant 1 : i3
+  cf.br ^h(%c0 : i3)
+^h(%x: i3):
+  %v = call @out() : () -> i3
+  %x1 = arith.addi %x, %c1 : i3
+  %go = arith.cmpi ult, %x1, %n : i3
+  cf.cond_br %go, ^h(%x1 : i3), ^e
+^e:
+  return
+}
+)";
+
+struct Runs {
+  bool infinite = false, stops = false;
+};
+
+static Runs everyRun(const SemanticProgram &p) {
+  Runs runs;
+  std::vector<unsigned> inputs, scalars;
+  for (const Parameter &x : p.parameters)
+    (x.kind == Parameter::Input ? inputs : scalars).push_back(x.id);
+  auto key = [&](const Configuration &c) {
+    std::string text = std::to_string(c.location);
+    for (unsigned id = 0; id < c.state.size(); ++id)
+      text += "," + (c.state[id] ? std::to_string(c.state[id]->getZExtValue()) : "-") +
+              (c.shadow[id] ? "p" : "");
+    return text;
+  };
+  // Every value of every parameter in `ids`, the others as they are in `point`.
+  std::function<void(const std::vector<unsigned> &, unsigned, std::vector<APInt> &,
+                     const std::function<void()> &)>
+      each = [&](const std::vector<unsigned> &ids, unsigned k, std::vector<APInt> &point,
+                 const std::function<void()> &visit) {
+        if (k == ids.size())
+          return visit();
+        unsigned w = p.parameters[ids[k]].sort.width;
+        for (uint64_t v = 0; v < (uint64_t(1) << w); ++v) {
+          point[ids[k]] = APInt(w, v);
+          each(ids, k + 1, point, visit);
+        }
+      };
+  std::vector<APInt> point(p.parameters.size());
+  each(scalars, 0, point, [&] {
+    // 1: on the path of the search. 2: done, no infinite run from it.
+    std::map<std::string, int> color;
+    std::function<void(const Configuration &)> search = [&](const Configuration &c) {
+      if (runs.infinite || c.location == p.exitLocation())
+        return;
+      int &mark = color[key(c)];
+      if (mark == 1)
+        runs.infinite = true;
+      if (mark)
+        return;
+      mark = 1;
+      std::vector<APInt> choice = point;
+      each(inputs, 0, choice, [&] {
+        Configuration next = c;
+        StepOutcome step = stepConfiguration(p, EntryState{choice, {}}, next);
+        if (step.stopped)
+          runs.stops = true;
+        else
+          search(next);
+      });
+      color[key(c)] = 2;
+    };
+    // The first value of each call is any value too.
+    std::vector<APInt> first = point;
+    each(inputs, 0, first, [&] {
+      std::string error;
+      auto start = initialConfiguration(p, EntryState{first, {}}, RunLimits{}, error);
+      CHECK(start.has_value());
+      if (start)
+        search(*start);
+    });
+  });
+  return runs;
+}
+
+static void testPureInputs() {
+  Module m(inputPrograms);
+  ImportOptions on;
+  on.pureInputCalls = true;
+
+  // Without the option, and without the attribute: no model, so no verdict.
+  for (const char *name : {"count", "follow", "black_box"}) {
+    SemanticProgram p = m.import(name);
+    CHECK(!p.isSupported() && p.unsupported->kind == UnsupportedKind::ExternalCall);
+    CHECK(analyze(p).verdict.kind() == V::Unknown);
+  }
+  SemanticProgram box = m.import("black_box", on);
+  CHECK(!box.isSupported() && box.unsupported->kind == UnsupportedKind::ExternalCall &&
+        box.unsupported->detail == "out");
+  CHECK(analyze(box).verdict.kind() == V::Unknown);
+
+  struct Case {
+    const char *name;
+    bool infinite; // Some choice of inputs never returns (written here, checked by everyRun).
+    V verdict;
+  } cases[] = {
+      {"count", false, V::ProvenTerminating},
+      {"inner_bound", false, V::ProvenTerminating},
+      {"later", false, V::ProvenTerminating},
+      {"follow", true, V::Unknown},
+      {"until_change", true, V::RefutedNonterminating},
+      {"until_same", true, V::Unknown},
+      {"two_calls", true, V::RefutedNonterminating},
+  };
+  for (const Case &c : cases) {
+    SemanticProgram p = m.import(c.name, on);
+    CHECK(p.isSupported());
+    if (!p.isSupported())
+      continue;
+    Runs runs = everyRun(p);
+    CHECK(runs.infinite == c.infinite);
+    TerminationResult result = analyze(p);
+    if (result.verdict.kind() != c.verdict)
+      fprintf(stderr, "%s: %s (%s)\n", c.name,
+              stringifyTerminationVerdict(result.verdict.kind()), result.verdict.reason().c_str());
+    CHECK(result.verdict.kind() == c.verdict);
+    // Whatever the proposers find: a proof only where no choice of inputs runs for ever,
+    // and a refutation only where one does.
+    if (result.verdict.kind() == V::ProvenTerminating ||
+        result.verdict.kind() == V::ProvenTerminatingIfDefined)
+      CHECK(!runs.infinite);
+    if (result.verdict.kind() == V::ProvenTerminating)
+      CHECK(!runs.stops);
+    if (result.verdict.kind() == V::RefutedNonterminating)
+      CHECK(runs.infinite);
+    CHECK(result.conflict.empty());
+    if (result.certificate) {
+      // The certificate as the checker alone reads it, and no part of it names an input.
+      CHECK(isProven(checkCertificate(p, *result.certificate, CheckOptions{}, z3Backend)));
+      auto inputFree = [&](Term t) {
+        std::function<bool(Term)> visit = [&](Term n) {
+          if (n->op == TermOp::Param && p.parameters[n->index].kind == Parameter::Input)
+            return false;
+          return llvm::all_of(n->args, visit);
+        };
+        return visit(t);
+      };
+      for (const auto &[cut, invariant] : result.certificate->invariants)
+        CHECK(inputFree(invariant));
+      forEachLevel(result.certificate->levels, [&](const RankLevel &level) {
+        for (const auto &[cut, rank] : level.rank)
+          CHECK(inputFree(rank));
+      });
+    }
+    if (result.witness)
+      CHECK(verifyNonterminationWitness(p, ParameterScope{}, *result.witness, 64).kind() ==
+            V::RefutedNonterminating);
+  }
+
+  // A proven certificate with an input written into it is refused, whatever it says.
+  {
+    SemanticProgram p = m.import("count", on);
+    TerminationResult result = analyze(p);
+    CHECK(result.certificate.has_value());
+    if (result.certificate) {
+      TermContext &terms = *p.terms;
+      const StateVar *pending = nullptr;
+      for (const StateVar &s : p.state)
+        if (s.kind == StateVar::PendingInput)
+          pending = &s;
+      Term input = terms.param(pending->input, pending->sort);
+      auto refusedFor = [&](auto mutate) {
+        TerminationCertificate bad = *result.certificate;
+        mutate(bad);
+        CheckOutcome outcome = checkCertificate(p, bad, CheckOptions{}, z3Backend);
+        bool named = false;
+        for (const ObligationRecord &record : outcome.records)
+          named = named || (record.id == "O0" && !record.discharged &&
+                            record.evidence == "a proof term may not name a pure input");
+        return outcome.verdict.kind() == V::Unknown && named;
+      };
+      // True of every state, and it names the input.
+      CHECK(refusedFor([&](auto &c) {
+        Term same = terms.icmp(Predicate::Eq, input, input);
+        if (c.invariants.empty())
+          c.invariants.push_back({c.cuts[0], same});
+        else
+          c.invariants[0].second = terms.logicalAnd(c.invariants[0].second, same);
+      }));
+      CHECK(refusedFor([&](auto &c) {
+        if (c.invariants.empty())
+          c.invariants.push_back({c.cuts[0], terms.boolean(true)});
+        c.invariants[0].second =
+            terms.icmp(Predicate::Eq, terms.state(pending->id, pending->sort), input);
+      }));
+      // The rank, with the input added and taken away again.
+      CHECK(refusedFor([&](auto &c) {
+        Term &rank = c.levels[0].rank[0].second;
+        Term zero = terms.binary(TermOp::Sub, input, input);
+        unsigned w = rank->sort.width;
+        rank = terms.binary(TermOp::Add, rank,
+                            w == 3 ? zero : w > 3 ? terms.zext(zero, w) : terms.trunc(zero, w));
+      }));
+      // The state that holds the input is no input: a certificate may read it.
+      TerminationCertificate reads = *result.certificate;
+      Term held = terms.state(pending->id, pending->sort);
+      if (reads.invariants.empty())
+        reads.invariants.push_back({reads.cuts[0], terms.boolean(true)});
+      reads.invariants[0].second = terms.logicalAnd(reads.invariants[0].second,
+                                                    terms.icmp(Predicate::Eq, held, held));
+      CHECK(isProven(checkCertificate(p, reads, CheckOptions{}, z3Backend)));
+    }
+    // A scope cannot bound an input either.
+    ParameterScope narrow;
+    narrow.allParameters = false;
+    for (const Parameter &x : p.parameters)
+      if (x.kind == Parameter::Input)
+        narrow.ranges.push_back({x.id, APInt(3, 0), APInt(3, 0)});
+    std::string why;
+    CHECK(scopeFormula(p, narrow, why) == nullptr && why == "a range names a pure input");
+    ParameterScope apart;
+    apart.allParameters = false;
+    apart.distinct.push_back({0, 1});
+    CHECK(scopeFormula(p, apart, why) == nullptr &&
+          why == "a distinct group names a pure input");
+    TerminationOptions options = fastOptions();
+    options.scope = narrow;
+    CHECK(analyze(p, options).verdict.kind() == V::Unknown);
+    if (result.certificate) {
+      CheckOptions check;
+      check.scope = narrow;
+      CHECK(checkCertificate(p, *result.certificate, check, z3Backend).verdict.kind() ==
+            V::Unknown);
+    }
+    // The scalar parameter is bounded as before.
+    ParameterScope scalar;
+    scalar.allParameters = false;
+    scalar.ranges.push_back({0, APInt(3, 0), APInt(3, 2)});
+    CHECK(scopeFormula(p, scalar, why) != nullptr);
+  }
+
+  // Why the refusal is needed, on until_same. With the input q of the call, the state h
+  // that holds its next value and the last value x, the rank at ^h
+  //     0 where x = q and h = q,  1 where h = q otherwise,  2 elsewhere
+  // goes down on every turn: a turn needs h != x, sets x to h and h to q. Every descent
+  // formula is unsat. It is no proof: q is one symbol and the calls return many values,
+  // and inputs that alternate run for ever (everyRun above). The checker refuses it for
+  // naming q, before any formula is asked.
+  {
+    SemanticProgram p = m.import("until_same", on);
+    CHECK(everyRun(p).infinite);
+    TermContext &terms = *p.terms;
+    const StateVar *pending = nullptr, *last = nullptr;
+    for (const StateVar &s : p.state) {
+      if (s.kind == StateVar::PendingInput)
+        pending = &s;
+      if (s.kind == StateVar::BlockArgument && s.location == 2)
+        last = &s;
+    }
+    CHECK(pending && last && p.locationCount == 4);
+    if (pending && last) {
+      Term q = terms.param(pending->input, pending->sort);
+      Term h = terms.state(pending->id, pending->sort), x = terms.state(last->id, last->sort);
+      auto number = [&](unsigned v) { return terms.bv(APInt(3, v)); };
+      Term hq = terms.icmp(Predicate::Eq, h, q), xq = terms.icmp(Predicate::Eq, x, q);
+      Term rank = terms.ite(terms.logicalAnd(xq, hq), number(0),
+                            terms.ite(hq, number(1), number(2)));
+      llvm::SmallVector<unsigned> cuts{2};
+      std::string why;
+      CHECK(cutSetBreaksCycles(p, cuts, why));
+      PathSet set = enumerateCutPaths(p, cuts);
+      CHECK(set.complete);
+      std::vector<unsigned> inside;
+      for (const CutPath &path : set.paths)
+        if (!path.fromEntry && path.to == 2)
+          inside.push_back(path.id);
+      CHECK(inside.size() == 1);
+      TerminationCertificate forged;
+      forged.fingerprint = p.fingerprint;
+      forged.cuts = cuts;
+      RankLevel level;
+      level.cuts = cuts;
+      level.rank.push_back({2, rank});
+      Term scope = scopeFormula(p, ParameterScope{}, why);
+      for (unsigned id : inside) {
+        const CutPath &path = set.paths[id];
+        level.paths.push_back(path.transitions);
+        level.strict.push_back(path.transitions);
+        Term formula = descentViolation(p, set, scope, path, terms.boolean(true), inside,
+                                        rank, rank, /*strict=*/true);
+        CHECK(z3Backend.check(obligationScript("forged", formula), {}, false).answer ==
+              SmtAnswer::Unsat);
+      }
+      forged.levels.push_back(level);
+      CheckOutcome outcome = checkCertificate(p, forged, CheckOptions{}, z3Backend);
+      CHECK(outcome.verdict.kind() == V::Unknown);
+      bool named = false, asked = false;
+      for (const ObligationRecord &record : outcome.records) {
+        named = named || (record.id == "O0" && !record.discharged &&
+                          record.evidence == "a proof term may not name a pure input");
+        asked = asked || record.id == "O5" || record.id == "O6";
+      }
+      CHECK(named && !asked);
+      // The same node with a rank that names no input is read, and fails on its formula.
+      TerminationCertificate plain = forged;
+      plain.levels[0].rank[0].second = terms.ite(terms.icmp(Predicate::Eq, x, h), number(0), number(1));
+      CheckOutcome read = checkCertificate(p, plain, CheckOptions{}, z3Backend);
+      bool descent = false;
+      for (const ObligationRecord &record : read.records)
+        descent = descent || (record.id == "O5" && !record.discharged && record.result == "sat");
+      CHECK(read.verdict.kind() == V::Unknown && descent);
+    }
+  }
+}
+
 int main(int argc, char **argv) {
   if (argc != 3) {
     fprintf(stderr, "usage: %s loops4.mlir loops8.mlir\n", argv[0]);
@@ -1902,6 +2330,7 @@ int main(int argc, char **argv) {
   testSolverFailures(wide);
   testMemoryAndStops();
   testReviewFindings();
+  testPureInputs();
   testCatalogue(wide);
   testPeriodic(wide);
   testExhaustive(small);

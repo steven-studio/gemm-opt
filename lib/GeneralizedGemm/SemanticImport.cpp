@@ -83,6 +83,14 @@ std::string fingerprintOf(func::FuncOp function, const ImportOptions &options) {
   stream << "|function=" << function.getSymName()
          << "|index=" << options.indexBitWidth
          << "|structured=" << options.lowerStructured;
+  // The option changes the model only where a declaration carries the attribute, and is
+  // written only there: every other fingerprint is what it was without the option.
+  if (options.pureInputCalls) {
+    bool declared = false;
+    top->walk([&](func::FuncOp f) { declared = declared || f->hasAttr("gg.pure_input"); });
+    if (declared)
+      stream << "|pure-input=1";
+  }
   stream.flush();
   llvm::SHA256 hash;
   hash.update(text);
@@ -149,6 +157,35 @@ void inlineOneCall(func::CallOp call, func::FuncOp callee) {
   }
 }
 
+/// Whether `call` is a call to a pure input function (ImportOptions::pureInputCalls):
+/// such a call stays in the body and the importer models it. The attribute on anything
+/// but a declaration of exactly that shape refuses the function: a claim that cannot be
+/// read as written is not read at all.
+bool isPureInputCall(func::CallOp call, ModuleOp module, const ImportOptions &options) {
+  auto callee = module.lookupSymbol<func::FuncOp>(call.getCallee());
+  if (!options.pureInputCalls || !callee || !callee.isExternal() ||
+      !callee->hasAttr("gg.pure_input"))
+    return false;
+  std::string name = call.getCallee().str();
+  for (NamedAttribute attr : callee->getAttrs()) {
+    llvm::StringRef key = attr.getName().strref();
+    if (key == "sym_name" || key == "function_type" || key == "sym_visibility")
+      continue;
+    if (key == "gg.pure_input" && isa<UnitAttr>(attr.getValue()))
+      continue;
+    refuse(UnsupportedKind::ExternalCall,
+           name + ": a pure input declaration carries " + key.str());
+  }
+  FunctionType type = callee.getFunctionType();
+  auto integer = type.getNumResults() == 1 ? dyn_cast<IntegerType>(type.getResult(0))
+                                           : IntegerType();
+  if (type.getNumInputs() != 0 || !integer || !integer.isSignless() ||
+      integer.getWidth() > 64 || call.getNumOperands() != 0 || call.getNumResults() != 1)
+    refuse(UnsupportedKind::ExternalCall,
+           name + ": a pure input takes no argument and returns one integer");
+  return true;
+}
+
 void checkCallGraph(func::FuncOp function, ModuleOp module) {
   llvm::DenseSet<Operation *> done, active;
   std::function<void(func::FuncOp)> visit = [&](func::FuncOp f) {
@@ -168,7 +205,8 @@ void checkCallGraph(func::FuncOp function, ModuleOp module) {
 }
 
 void inlineCalls(func::FuncOp function, ModuleOp module,
-                 const ImportLimits &limits) {
+                 const ImportOptions &options) {
+  const ImportLimits &limits = options.limits;
   checkCallGraph(function, module);
   function->getContext()->getOrLoadDialect<cf::ControlFlowDialect>();
   for (unsigned count = 0;; ++count) {
@@ -176,6 +214,10 @@ void inlineCalls(func::FuncOp function, ModuleOp module,
     for (Block *block : reachableBlocks(function.getBody())) {
       for (Operation &op : *block)
         if (auto call = dyn_cast<func::CallOp>(op)) {
+          if (isPureInputCall(call, module, options)) {
+            checkAttributes(call, {"callee"});
+            continue;
+          }
           next = call;
           break;
         }
@@ -260,6 +302,9 @@ private:
   llvm::DenseMap<Value, unsigned> stateOf;
   llvm::DenseMap<Value, unsigned> parameterOf;
   llvm::DenseMap<Value, unsigned> roots;
+  // The PendingInput state of each call left in the body: all are pure input calls,
+  // inlineCalls refused or inlined every other one.
+  llvm::DenseMap<Operation *, unsigned> pendingOf;
   unsigned opCounter = 0;
 
   // Per block.
@@ -423,7 +468,24 @@ void Importer::layoutState() {
         stateOf[argument] = var.id;
         program.state.push_back(var);
       }
-    for (Operation &op : *block)
+    for (Operation &op : *block) {
+      if (isa<func::CallOp>(op)) {
+        Parameter input;
+        input.kind = Parameter::Input;
+        input.id = program.parameters.size();
+        input.sort = sortOf(op.getResult(0).getType());
+        StateVar pending;
+        pending.kind = StateVar::PendingInput;
+        pending.id = program.state.size();
+        pending.sort = input.sort;
+        pending.location = location;
+        pending.position = opIndex[&op];
+        pending.input = input.id;
+        input.argument = pending.id;
+        pendingOf[&op] = pending.id;
+        program.parameters.push_back(input);
+        program.state.push_back(pending);
+      }
       for (Value result : op.getResults()) {
         if (isa<BaseMemRefType>(result.getType()))
           continue;
@@ -444,6 +506,7 @@ void Importer::layoutState() {
         stateOf[result] = var.id;
         program.state.push_back(var);
       }
+    }
   }
   if (program.state.size() > options.limits.maxStates)
     refuse(UnsupportedKind::ResourceLimit, "state variables");
@@ -919,6 +982,11 @@ void Importer::importOperation(Operation &op) {
           refuse(UnsupportedKind::DynamicDimensionIndex, "memref.dim range");
         bind(o.getResult(), {extent(root, *constant), terms.boolean(false)});
       })
+      .Case([&](func::CallOp o) {
+        // A pure input call: the value its PendingInput state holds, never poison.
+        const StateVar &pending = program.state[pendingOf.lookup(&op)];
+        bind(o.getResult(0), {terms.state(pending.id, pending.sort), terms.boolean(false)});
+      })
       .Case<cf::BranchOp, cf::CondBranchOp, cf::SwitchOp, func::ReturnOp>(
           [&](Operation *) {})
       .Default([&](Operation *) {
@@ -1002,6 +1070,15 @@ void Importer::finishTerminator(Operation *terminator) {
       if (state != stateOf.end())
         crossing.push_back({state->second, environment.lookup(result)});
     }
+
+  // Every pure input call of this block has run: its next value is any value.
+  for (Operation &op : *terminator->getBlock()) {
+    auto pending = pendingOf.find(&op);
+    if (pending == pendingOf.end())
+      continue;
+    const StateVar &var = program.state[pending->second];
+    crossing.push_back({var.id, {terms.param(var.input, var.sort), terms.boolean(false)}});
+  }
 
   llvm::SmallVector<std::pair<unsigned, Term>> memoryUpdates;
   for (unsigned r = 0; r < program.roots.size(); ++r)
@@ -1289,7 +1366,7 @@ SemanticProgram importFunction(func::FuncOp function,
       if (failed(manager.run(*copy)))
         refuse(UnsupportedKind::LoweringFailed, "structured lowering failed");
     }
-    inlineCalls(target, *copy, options.limits);
+    inlineCalls(target, *copy, options);
     if (failed(mlir::verify(*copy)))
       refuse(UnsupportedKind::LoweringFailed, "the rewritten copy does not verify");
     Importer(target, options, program).run();
