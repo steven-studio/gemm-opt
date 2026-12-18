@@ -144,8 +144,46 @@ To run again:
     python3 run.py --driver <build>/generalized-gemm-termination-report --mlir mlir-call-pure \
         --out results-call-pure --wall 60 --jobs 1
 
-`test/lit/term_cook_wdk.mlir` holds six small loops, one per cause of failure and one with
-the external function declared a pure input, and is run a second time after
-`mlir-opt --mem2reg`, where the loop with its counter in a cell is proven. All six are
-written by hand after testapp.c, cvsndrcv.c, filter.cpp.c and voice.cpp.c; none is the output
-of `convert.py` on a benchmark file.
+## A rank per cut (2026-12-18, base 553ac2a)
+
+`results-call-p2/` and `results-oracle-p2/`: the same inputs (`mlir-call-pure/`,
+`mlir-oracle-m2r/`), the same command and limits (60 s per program, one at a time, default
+budgets), with the search for a rank of its own at each cut of an SCC and the relations
+between the cuts' variables (`docs/GENERALIZED_GEMM_G2A.md`, "A rank per cut"). Before:
+`results-call-pure/` and `results-oracle-m2r/`.
+
+| mode | | proven | if-defined | refuted | unknown | timeout | wall |
+|---|---|---|---|---|---|---|---|
+| `call` | before | 45 | 4 | 7 | 4 | 1 | 173 s |
+| `call` | after | 46 | 4 | 7 | 4 | 0 | 112 s |
+| `oracle` | before | 46 | 4 | 5 | 5 | 1 | 207 s |
+| `oracle` | after | 47 | 4 | 5 | 5 | 0 | 162 s |
+
+One verdict changes, in both modes: cvsndrcv, TIMEOUT to PROVEN_TERMINATING, with the
+origin `T5 linear per cut, Farkas`. No verdict is against a label. cvsndrcv, `call` mode,
+with no limit on the wall time:
+
+| | time | proposer queries | of them undecided | verdict |
+|---|---|---|---|---|
+| before | 119.5 s | 1696 | 17, in 58.4 s | UNKNOWN (no rank for the SCC at L1) |
+| after | 3.2 s | 200 | 0 | PROVEN_TERMINATING |
+
+In the `oracle` mode it is proven in 10.4 s (174 proposer queries, 2 undecided in 8.2 s).
+
+The other rows that are not as before, verdicts unchanged:
+
+- dump (REFUTED_NONTERMINATING, both modes): 173 to 194 queries, 28 to 29 invariants,
+  13.8 s to 8.6 s; the replayed cycle is another one (period 208, before 769).
+- ecdisp (`oracle` mode, UNKNOWN, no rank for the SCC at L3): 654 to 678 queries,
+  25.6 s to 36.6 s. The new search is tried on its two-cut SCC and finds nothing; this is
+  its cost where it does not help.
+
+Replay (`replay.py --wall 120`): `call` 50 proofs, 959 obligations replayed, 0 mismatches;
+`oracle` 51 proofs, 1052 obligations replayed, 0 mismatches; no program without a report.
+
+`test/lit/term_cook_wdk.mlir` holds six small loops, one per cause of failure found on the
+benchmark and one with the external function declared a pure input, and is run a second
+time after `mlir-opt --mem2reg`, where the loop with its counter in a cell is proven. The
+loop after cvsndrcv.c is proven since the rank per cut; `test/lit/term_per_cut_rank.mlir`
+holds its variants. All are written by hand after testapp.c, cvsndrcv.c, filter.cpp.c and
+voice.cpp.c; none is the output of `convert.py` on a benchmark file.

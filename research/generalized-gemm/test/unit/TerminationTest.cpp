@@ -2310,6 +2310,208 @@ static void testPureInputs() {
   }
 }
 
+// A rank of its own at each cut of an SCC (T5), and the relations between the cuts'
+// variables that it needs. The programs are cvsndrcv.c of benchmarks/cook_wdk in five bits:
+// the inner loop runs at least once on every pass of the outer one, which is why the outer
+// one ends, and no one rank at both loop heads says so.
+static const char *perCutPrograms = R"(
+func.func private @in() -> i1 attributes {gg.pure_input}
+
+func.func @nest_once(%len0: i5) {
+  %c0 = arith.constant 0 : i5
+  %c1 = arith.constant 1 : i5
+  %c2 = arith.constant 2 : i5
+  %c8 = arith.constant 8 : i5
+  cf.br ^outer(%len0 : i5)
+^outer(%len: i5):
+  %g = arith.cmpi slt, %len, %c8 : i5
+  cf.cond_br %g, ^inner(%len, %c0 : i5, i5), ^x
+^inner(%l: i5, %fl: i5):
+  %a = arith.cmpi slt, %fl, %c2 : i5
+  cf.cond_br %a, ^and, ^outer(%l : i5)
+^and:
+  %s = arith.addi %l, %fl : i5
+  %b = arith.cmpi slt, %s, %c8 : i5
+  cf.cond_br %b, ^body, ^outer(%l : i5)
+^body:
+  %l1 = arith.addi %l, %c1 : i5
+  %f1 = arith.addi %fl, %c1 : i5
+  cf.br ^inner(%l1, %f1 : i5, i5)
+^x:
+  return
+}
+
+// With the two early exits of cvsndrcv.c, each on a pure input.
+func.func @nest_once_input(%len0: i5) {
+  %c0 = arith.constant 0 : i5
+  %c1 = arith.constant 1 : i5
+  %c2 = arith.constant 2 : i5
+  %c8 = arith.constant 8 : i5
+  cf.br ^outer(%len0 : i5)
+^outer(%len: i5):
+  %g = arith.cmpi slt, %len, %c8 : i5
+  cf.cond_br %g, ^inner(%len, %c0 : i5, i5), ^x
+^inner(%l: i5, %fl: i5):
+  %a = arith.cmpi slt, %fl, %c2 : i5
+  cf.cond_br %a, ^and, ^after(%l : i5)
+^and:
+  %s = arith.addi %l, %fl : i5
+  %b = arith.cmpi slt, %s, %c8 : i5
+  cf.cond_br %b, ^body, ^after(%l : i5)
+^body:
+  %l1 = arith.addi %l, %c1 : i5
+  %f1 = arith.addi %fl, %c1 : i5
+  %v = call @in() : () -> i1
+  cf.cond_br %v, ^after(%l1 : i5), ^inner(%l1, %f1 : i5, i5)
+^after(%m: i5):
+  %w = call @in() : () -> i1
+  cf.cond_br %w, ^x, ^outer(%m : i5)
+^x:
+  return
+}
+
+// The inner loop starts at its bound and never runs: the outer one does not end.
+func.func @nest_never(%len0: i5) {
+  %c1 = arith.constant 1 : i5
+  %c2 = arith.constant 2 : i5
+  %c8 = arith.constant 8 : i5
+  cf.br ^outer(%len0 : i5)
+^outer(%len: i5):
+  %g = arith.cmpi slt, %len, %c8 : i5
+  cf.cond_br %g, ^inner(%len, %c2 : i5, i5), ^x
+^inner(%l: i5, %fl: i5):
+  %a = arith.cmpi slt, %fl, %c2 : i5
+  cf.cond_br %a, ^and, ^outer(%l : i5)
+^and:
+  %s = arith.addi %l, %fl : i5
+  %b = arith.cmpi slt, %s, %c8 : i5
+  cf.cond_br %b, ^body, ^outer(%l : i5)
+^body:
+  %l1 = arith.addi %l, %c1 : i5
+  %f1 = arith.addi %fl, %c1 : i5
+  cf.br ^inner(%l1, %f1 : i5, i5)
+^x:
+  return
+}
+
+// nest_once with one more way round the inner loop that changes nothing, under a guard that
+// no value passes (the low bit of a value is not above 1) and that the linear reading of
+// the paths does not see: there the path can only be weak.
+func.func @nest_idle_path(%len0: i5) {
+  %c0 = arith.constant 0 : i5
+  %c1 = arith.constant 1 : i5
+  %c2 = arith.constant 2 : i5
+  %c8 = arith.constant 8 : i5
+  cf.br ^outer(%len0 : i5)
+^outer(%len: i5):
+  %g = arith.cmpi slt, %len, %c8 : i5
+  cf.cond_br %g, ^inner(%len, %c0 : i5, i5), ^x
+^inner(%l: i5, %fl: i5):
+  %low = arith.andi %l, %c1 : i5
+  %never = arith.cmpi ugt, %low, %c1 : i5
+  cf.cond_br %never, ^inner(%l, %fl : i5, i5), ^test
+^test:
+  %a = arith.cmpi slt, %fl, %c2 : i5
+  cf.cond_br %a, ^and, ^outer(%l : i5)
+^and:
+  %s = arith.addi %l, %fl : i5
+  %b = arith.cmpi slt, %s, %c8 : i5
+  cf.cond_br %b, ^body, ^outer(%l : i5)
+^body:
+  %l1 = arith.addi %l, %c1 : i5
+  %f1 = arith.addi %fl, %c1 : i5
+  cf.br ^inner(%l1, %f1 : i5, i5)
+^x:
+  return
+}
+)";
+
+static void testPerCutRanks() {
+  Module m(perCutPrograms);
+  ImportOptions on;
+  on.pureInputCalls = true;
+  TerminationOptions without = fastOptions();
+  without.limits.perCutRanks = false;
+  struct Case {
+    const char *name;
+    bool infinite;
+    V verdict, verdictWithout;
+  } cases[] = {
+      {"nest_once", false, V::ProvenTerminating, V::Unknown},
+      {"nest_once_input", false, V::ProvenTerminating, V::Unknown},
+      {"nest_never", true, V::RefutedNonterminating, V::RefutedNonterminating},
+      {"nest_idle_path", false, V::ProvenTerminating, V::Unknown},
+  };
+  for (const Case &c : cases) {
+    SemanticProgram p = m.import(c.name, on);
+    CHECK(p.isSupported());
+    if (!p.isSupported())
+      continue;
+    // What the program does, by running it: every entry, every choice of inputs.
+    Runs runs = everyRun(p);
+    CHECK(runs.infinite == c.infinite);
+    TerminationResult result = analyze(p), off = analyze(p, without);
+    for (const TerminationResult *r : {&result, &off})
+      if (r->verdict.kind() != (r == &result ? c.verdict : c.verdictWithout))
+        fprintf(stderr, "%s%s: %s (%s)\n", c.name, r == &off ? ", without T5" : "",
+                stringifyTerminationVerdict(r->verdict.kind()), r->verdict.reason().c_str());
+    CHECK(result.verdict.kind() == c.verdict);
+    CHECK(off.verdict.kind() == c.verdictWithout);
+    CHECK(result.conflict.empty() && off.conflict.empty());
+    for (const TerminationResult *r : {&result, &off}) {
+      if (r->verdict.kind() == V::ProvenTerminating)
+        CHECK(!runs.infinite && !runs.stops);
+      if (r->verdict.kind() == V::RefutedNonterminating)
+        CHECK(runs.infinite);
+    }
+    if (!result.certificate)
+      continue;
+    const TerminationCertificate &certificate = *result.certificate;
+    CHECK(isProven(checkCertificate(p, certificate, CheckOptions{}, z3Backend)));
+    // One SCC of two cuts, a rank at each, and the two are not one term.
+    CHECK(certificate.levels.size() == 1);
+    if (certificate.levels.size() != 1)
+      continue;
+    const RankLevel &top = certificate.levels[0];
+    CHECK(top.origin == "T5 linear per cut, Farkas");
+    CHECK(top.cuts.size() == 2 && top.rank.size() == 2);
+    if (top.rank.size() != 2)
+      continue;
+    CHECK(top.rank[0].second != top.rank[1].second);
+    CHECK(top.rank[0].second->sort == top.rank[1].second->sort);
+    CHECK(!top.strict.empty() && top.strict.size() <= top.paths.size());
+    forEachLevel(certificate.levels, [&](const RankLevel &level) {
+      for (const auto &[cut, rank] : level.rank) {
+        std::string why;
+        CHECK(adoptProofTerm(p, rank, why) != nullptr); // names no input, among the rest
+      }
+    });
+
+    // The checker reads the rank of each cut where a path starts and where it ends: the
+    // same two ranks at the other cut each, or one of them at both, is no proof.
+    TerminationCertificate swapped = certificate;
+    std::swap(swapped.levels[0].rank[0].second, swapped.levels[0].rank[1].second);
+    CHECK(!isProven(checkCertificate(p, swapped, CheckOptions{}, z3Backend)));
+    for (unsigned k = 0; k < 2; ++k) {
+      TerminationCertificate one = certificate;
+      one.levels[0].rank[1 - k].second = one.levels[0].rank[k].second;
+      CHECK(!isProven(checkCertificate(p, one, CheckOptions{}, z3Backend)));
+    }
+    // A path the proof has as weak, and no level below to take it: refused.
+    if (top.strict.size() < top.paths.size()) {
+      TerminationCertificate childless = certificate;
+      childless.levels[0].children.clear();
+      CHECK(!isProven(checkCertificate(p, childless, CheckOptions{}, z3Backend)));
+    }
+    // The relations between the cuts are part of the proof: without the invariants the
+    // ranks alone are refused.
+    TerminationCertificate bare = certificate;
+    for (auto &[cut, invariant] : bare.invariants)
+      invariant = p.terms->boolean(true);
+    CHECK(!isProven(checkCertificate(p, bare, CheckOptions{}, z3Backend)));
+  }
+}
+
 int main(int argc, char **argv) {
   if (argc != 3) {
     fprintf(stderr, "usage: %s loops4.mlir loops8.mlir\n", argv[0]);
@@ -2331,6 +2533,7 @@ int main(int argc, char **argv) {
   testMemoryAndStops();
   testReviewFindings();
   testPureInputs();
+  testPerCutRanks();
   testCatalogue(wide);
   testPeriodic(wide);
   testExhaustive(small);

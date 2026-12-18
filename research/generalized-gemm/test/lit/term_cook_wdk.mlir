@@ -2,10 +2,11 @@
 // termination benchmarks of Cook, Kroening, Rümmer and Wintersteiger (benchmarks/cook_wdk),
 // as the analysis answers them today. None is a conversion of a benchmark file: each keeps
 // only the one property that decides the verdict, and names the benchmark that showed it.
-// Four are what the analysis cannot do yet, one per cause; a verdict that changes here is a
-// capability gained or lost, and this file is then to be changed with it. The last is the
-// fourth with its external function declared a pure input, as the benchmark's converter
-// declares nondet() (test/lit/term_pure_input.mlir has the rule).
+// Three are what the analysis cannot do yet, one per cause; a verdict that changes here is a
+// capability gained or lost, and this file is then to be changed with it. (The loop after
+// cvsndrcv.c was the fourth, until the rank per cut of term_per_cut_rank.mlir.) The last is
+// the loop after voice.cpp.c with its external function declared a pure input, as the
+// benchmark's converter declares nondet() (test/lit/term_pure_input.mlir has the rule).
 // RUN: %termreport %s --index-bit-width=64 | FileCheck %s
 // RUN: %mlir_opt --mem2reg %s | %termreport - --index-bit-width=64 | FileCheck %s --check-prefix=M2R
 
@@ -15,13 +16,13 @@
 // CHECK: "function": "wdk_testapp"
 // CHECK: "verdict": "UNKNOWN"
 // After mlir-opt --mem2reg the cell is a block argument, and the loop is proven: what the
-// benchmark's converter does with --mlir-opt. The other four are as without it.
+// benchmark's converter does with --mlir-opt. The others are as without it.
 // M2R: "function": "wdk_testapp"
 // M2R: "verdict": "PROVEN_TERMINATING"{{$}}
 // M2R: "function": "wdk_testapp_ssa"
 // M2R: "verdict": "PROVEN_TERMINATING"{{$}}
 // M2R: "function": "wdk_cvsndrcv_reduced"
-// M2R: "verdict": "UNKNOWN"
+// M2R: "verdict": "PROVEN_TERMINATING"{{$}}
 // M2R: "function": "wdk_filter_cpp"
 // M2R: "verdict": "UNKNOWN"
 // M2R: "function": "wdk_voice_cpp"
@@ -69,9 +70,10 @@ func.func @wdk_testapp_ssa(%n: i32) {
 }
 
 // cvsndrcv.c without its two nondet() breaks: the inner loop runs at least once on every
-// pass of the outer one, and no single rank over both loop heads says so. It ends.
+// pass of the outer one, and no single rank over both loop heads says so. It ends, and a
+// rank of its own at each loop head proves it (T5, term_per_cut_rank.mlir); UNKNOWN before.
 // CHECK: "function": "wdk_cvsndrcv_reduced"
-// CHECK: "verdict": "UNKNOWN"
+// CHECK: "verdict": "PROVEN_TERMINATING"{{$}}
 func.func @wdk_cvsndrcv_reduced(%len0: i32) {
   %c0 = arith.constant 0 : i32
   %c1 = arith.constant 1 : i32
