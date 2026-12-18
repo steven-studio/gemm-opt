@@ -31,8 +31,7 @@ public:
         })) {}
 
   std::map<unsigned, Term> invariants();
-  std::optional<std::vector<RankLevel>>
-  levels(const std::map<unsigned, Term> &invariants);
+  std::optional<std::vector<RankLevel>> levels(std::map<unsigned, Term> &invariants);
   std::optional<std::map<unsigned, Term>> strengthen(const std::map<unsigned, Term> &invariants);
 
 private:
@@ -89,6 +88,21 @@ private:
   bool attempt(Term rank, const std::string &origin,
                llvm::ArrayRef<unsigned> component,
                llvm::ArrayRef<unsigned> inside, RankLevel &out);
+  /// The same with a rank of its own at each cut of the component.
+  /// `decided`: a path whose strict descent the solver does not decide ends the attempt
+  /// (its weak descent is not asked): T5's ranks are wide, and a query that is cancelled
+  /// costs seconds.
+  bool attempt(const std::map<unsigned, Term> &ranks, const std::string &origin,
+               llvm::ArrayRef<unsigned> component,
+               llvm::ArrayRef<unsigned> inside, RankLevel &out, bool decided = false);
+  // T5: a linear rank per cut, and the relations between the cuts' variables it may need.
+  using CutRanks = std::map<unsigned, Term>;
+  std::optional<CutRanks> perCutFarkas(bool isSigned, llvm::ArrayRef<unsigned> component,
+                                       llvm::ArrayRef<unsigned> inside, bool allStrict);
+  bool perCutRanks(llvm::ArrayRef<unsigned> component, llvm::ArrayRef<unsigned> inside,
+                   RankLevel &out);
+  bool relateCuts(llvm::ArrayRef<unsigned> component);
+  std::set<unsigned> related; // The components relateCuts was run for, by their first cut.
   std::vector<std::pair<Term, std::string>>
   guardDistances(llvm::ArrayRef<unsigned> component);
   std::vector<std::pair<Term, std::string>>
@@ -1759,7 +1773,7 @@ static bool parseRational(const std::string &text, unsigned width, APInt &numera
 /// being negative. There is no bound on the coefficients; the width follows them.
 static Term affineRank(TermContext &terms, llvm::ArrayRef<Term> atoms,
                        llvm::ArrayRef<APInt> coefficient, const APInt &constant,
-                       bool isSigned) {
+                       bool isSigned, unsigned atLeast = 0) {
   unsigned sourceWidth = 0, given = constant.getBitWidth();
   for (Term atom : atoms)
     sourceWidth = std::max(sourceWidth, atom->sort.width);
@@ -1769,8 +1783,10 @@ static Term affineRank(TermContext &terms, llvm::ArrayRef<Term> atoms,
   APInt magnitude = constant.sext(sum).abs();
   for (const APInt &a : coefficient)
     magnitude += a.sext(sum).abs().shl(sourceWidth);
-  const unsigned width = std::max(magnitude.getActiveBits() + 2, sourceWidth + 2);
-  auto fit = [&](const APInt &value) { return value.sext(sum).trunc(width); };
+  // `atLeast`: the ranks of one SCC have one width, so the widest of them is given here.
+  const unsigned width =
+      std::max({magnitude.getActiveBits() + 2, sourceWidth + 2, atLeast});
+  auto fit = [&](const APInt &value) { return value.sext(sum).sextOrTrunc(width); };
   Term rank = terms.bv(fit(constant));
   for (unsigned k = 0; k < atoms.size(); ++k)
     if (!coefficient[k].isZero())
@@ -2404,6 +2420,391 @@ Proposer::farkasRanks(llvm::ArrayRef<unsigned> /*component*/,
   return out;
 }
 
+// T5: a linear rank of its own at each cut of an SCC, by Farkas' lemma.
+//
+// farkasRank above solves for one f, the rank at every cut. A loop nest often has none: the
+// outer loop's header and the inner loop's stand at different points of one round, and what
+// falls from the one to the other is the place in the round (the inner loop has run at least
+// once, say), which one linear function of the variables cannot tell. Here each cut c has its
+// own f_c(x) = k_c + sum a_c,k x_k over the same values, and a path p from cut c to cut d must
+// have
+//     f_c(x) - f_d(x') >= d_p,   f_c(x) >= 0,   f_d(x') >= 0
+// on the linear relaxation of p (LinearRelaxation), with the invariant of c and the scope, as
+// above. The constants alone order the cuts; the coefficients measure the loops.
+//
+// Which paths are strict is asked two ways, one query each: every path (d_p = 1), and then
+// some path, the others weak: d_p is an unknown in [0, 1] and the d_p sum to at least 1. The
+// second is what a nest needs where a path from the inner cut back to the outer one changes
+// nothing: it can only be weak, and the path into the inner loop pays for it. attempt then
+// asks, with the bit-vector obligations, which paths are strict, and the rest goes to solve
+// again (T4): the levels below have ranks of their own, per cut too.
+//
+// The rationals are brought to integers by their common denominator, coefficients and
+// constants alike, and then divided by the greatest common divisor of them all: a descent
+// that is positive stays positive, and of integers it is then at least 1; f >= 0 is kept by
+// any positive factor. (farkasRank rounds its one constant; with a constant per cut that
+// would change the difference between two cuts.) The ranks of the cuts are built in one width,
+// the widest any of them needs, as the certificate requires of one SCC.
+//
+// Like every rank here these are candidates: the relaxation knows nothing of wrapping, and
+// attempt and then checkCertificate decide with the obligations themselves.
+std::optional<Proposer::CutRanks>
+Proposer::perCutFarkas(bool isSigned, llvm::ArrayRef<unsigned> component,
+                       llvm::ArrayRef<unsigned> inside, bool allStrict) {
+  LinearRelaxation relax(isSigned);
+  struct PathSystem {
+    unsigned id;
+    std::vector<Linear> rows;
+  };
+  std::vector<PathSystem> systems;
+  std::vector<unsigned> rankOver; // indices of the relaxation's values the ranks read
+  auto rankValue = [&](unsigned at) {
+    Term value = relax.values[at];
+    if ((value->op == TermOp::State || value->op == TermOp::Param) &&
+        value->sort.kind == Sort::BV && !namesInput(value) &&
+        !llvm::is_contained(rankOver, at))
+      rankOver.push_back(at);
+  };
+  for (unsigned id : inside) {
+    const CutPath &path = in.set.paths[id];
+    PathSystem system{id, {}};
+    if (!relax.rows(in.scope, false, system.rows) ||
+        !relax.rows(invariantAt(path.from), false, system.rows) ||
+        !relax.rows(path.condition, false, system.rows))
+      continue;
+    for (const Linear &row : system.rows)
+      for (const auto &[at, value] : row.coefficient)
+        rankValue(at);
+    for (const StateVar &s : program.state)
+      if (s.sort.kind == Sort::BV && path.state[s.id] &&
+          path.state[s.id] != terms.state(s.id, s.sort))
+        rankValue(relax.valueOf(terms.state(s.id, s.sort)));
+    systems.push_back(std::move(system));
+  }
+  if (systems.empty())
+    return std::nullopt;
+  for (size_t k = 0, had = rankOver.size(); k < had; ++k)
+    for (const PathSystem &system : systems)
+      for (const auto &[at, value] :
+           relax.linear(postTerm(program, in.set.paths[system.id], relax.values[rankOver[k]]))
+               .coefficient)
+        rankValue(at);
+  const unsigned count = rankOver.size();
+  if (!count)
+    return std::nullopt;
+
+  // The unknowns: a<cut>_<k> and k<cut>, d<path>, and the multipliers l<path>_<o>_<row>.
+  auto a = [](unsigned cut, unsigned k) {
+    return "a" + std::to_string(cut) + "_" + std::to_string(k);
+  };
+  auto constantOf = [](unsigned cut) { return "k" + std::to_string(cut); };
+  std::string script = "; T5 linear rank per cut by Farkas' lemma\n";
+  for (unsigned cut : component) {
+    for (unsigned k = 0; k < count; ++k)
+      script += "(declare-const " + a(cut, k) + " Real)\n";
+    script += "(declare-const " + constantOf(cut) + " Real)\n";
+  }
+  const APInt zero(kExact, 0), one(kExact, 1), minusOne = APInt::getAllOnes(kExact);
+  std::string someStrict = "0.0";
+  for (size_t j = 0; j < systems.size(); ++j) {
+    PathSystem &system = systems[j];
+    const CutPath &path = in.set.paths[system.id];
+    const unsigned from = path.from, to = path.to;
+    std::vector<Linear> after; // x'_k as linear forms of the values at the start
+    for (unsigned k = 0; k < count; ++k)
+      after.push_back(relax.linear(postTerm(program, path, relax.values[rankOver[k]])));
+    std::vector<unsigned> read;
+    auto note = [&](unsigned at) {
+      if (!llvm::is_contained(read, at))
+        read.push_back(at);
+    };
+    for (const Linear &row : system.rows)
+      for (const auto &[at, value] : row.coefficient)
+        note(at);
+    for (unsigned k = 0; k < count; ++k) {
+      note(rankOver[k]);
+      for (const auto &[at, value] : after[k].coefficient)
+        note(at);
+    }
+    for (unsigned at : read)
+      relax.range(at, system.rows);
+
+    struct Target {
+      std::map<unsigned, std::vector<std::pair<std::string, APInt>>> at;
+      std::vector<std::pair<std::string, APInt>> constant;
+      APInt fixed = APInt(kExact, 0);
+    };
+    auto coefficientOf = [](const Linear &form, unsigned at) {
+      auto found = form.coefficient.find(at);
+      return found == form.coefficient.end() ? APInt(kExact, 0) : found->second;
+    };
+    Target descent, before, later;
+    for (unsigned k = 0; k < count; ++k) {
+      // f_from(x) - f_to(x').
+      descent.at[rankOver[k]].push_back({a(from, k), one});
+      for (const auto &[at, value] : after[k].coefficient)
+        descent.at[at].push_back({a(to, k), -value});
+      descent.constant.push_back({a(to, k), -after[k].constant});
+      // f_from(x) and f_to(x').
+      before.at[rankOver[k]].push_back({a(from, k), one});
+      for (const auto &[at, value] : after[k].coefficient)
+        later.at[at].push_back({a(to, k), value});
+      later.constant.push_back({a(to, k), after[k].constant});
+    }
+    descent.constant.push_back({constantOf(from), one});
+    descent.constant.push_back({constantOf(to), minusOne});
+    before.constant.push_back({constantOf(from), one});
+    later.constant.push_back({constantOf(to), one});
+    if (allStrict) {
+      descent.fixed = minusOne;
+    } else {
+      std::string d = "d" + std::to_string(j);
+      script += "(declare-const " + d + " Real)\n(assert (and (<= 0.0 " + d + ") (<= " + d +
+                " 1.0)))\n";
+      descent.constant.push_back({d, minusOne});
+      someStrict = "(+ " + someStrict + " " + d + ")";
+    }
+
+    const Target *targets[] = {&descent, &before, &later};
+    for (unsigned o = 0; o < 3; ++o) {
+      const Target &target = *targets[o];
+      std::string prefix = "l" + std::to_string(j) + "_" + std::to_string(o) + "_";
+      for (size_t i = 0; i < system.rows.size(); ++i)
+        script += "(declare-const " + prefix + std::to_string(i) +
+                  " Real)\n(assert (>= " + prefix + std::to_string(i) + " 0.0))\n";
+      for (unsigned at : read) {
+        std::vector<std::pair<std::string, APInt>> sum;
+        for (size_t i = 0; i < system.rows.size(); ++i)
+          sum.push_back({prefix + std::to_string(i), coefficientOf(system.rows[i], at)});
+        auto found = target.at.find(at);
+        if (found != target.at.end())
+          sum.insert(sum.end(), found->second.begin(), found->second.end());
+        script += "(assert (= " + smtSum(sum, zero) + " 0.0))\n";
+      }
+      std::vector<std::pair<std::string, APInt>> sum;
+      for (size_t i = 0; i < system.rows.size(); ++i)
+        sum.push_back({prefix + std::to_string(i), system.rows[i].constant});
+      sum.insert(sum.end(), target.constant.begin(), target.constant.end());
+      script += "(assert (>= " + smtSum(sum, target.fixed) + " 0.0))\n";
+    }
+  }
+  if (!allStrict)
+    script += "(assert (>= " + someStrict + " 1.0))\n";
+  script += "(check-sat)\n";
+  SmtResponse solved = solveScript(script);
+  if (solved.answer != SmtAnswer::Sat)
+    return std::nullopt;
+
+  // Rationals to integers: every unknown of the ranks times the lcm of their denominators,
+  // over the gcd of them all.
+  std::vector<std::string> names;
+  for (unsigned cut : component) {
+    for (unsigned k = 0; k < count; ++k)
+      names.push_back(a(cut, k));
+    names.push_back(constantOf(cut));
+  }
+  unsigned width = 64;
+  for (const std::string &name : names) {
+    auto value = solved.model.find(name);
+    if (value != solved.model.end())
+      width += value->second.size() * 4 + 8;
+  }
+  std::vector<APInt> numerator(names.size(), APInt(width, 0)),
+      denominator(names.size(), APInt(width, 1));
+  for (size_t n = 0; n < names.size(); ++n) {
+    auto value = solved.model.find(names[n]);
+    if (value != solved.model.end() &&
+        !parseRational(value->second, width, numerator[n], denominator[n]))
+      return std::nullopt;
+  }
+  APInt lcm(width, 1), gcd(width, 0);
+  for (const APInt &d : denominator)
+    lcm = lcm.udiv(llvm::APIntOps::GreatestCommonDivisor(lcm, d)) * d;
+  std::vector<APInt> whole;
+  for (size_t n = 0; n < names.size(); ++n) {
+    whole.push_back(numerator[n] * lcm.udiv(denominator[n]));
+    gcd = llvm::APIntOps::GreatestCommonDivisor(gcd, whole.back().abs());
+  }
+  if (gcd.isZero())
+    return std::nullopt; // every rank 0: no descent
+  for (APInt &value : whole)
+    value = value.sdiv(gcd);
+  std::vector<Term> atoms;
+  for (unsigned at : rankOver)
+    atoms.push_back(relax.values[at]);
+  CutRanks ranks;
+  unsigned widest = 0;
+  for (unsigned pass = 0; pass < 2; ++pass) { // the second in the widest of the first
+    size_t n = 0;
+    for (unsigned cut : component) {
+      llvm::ArrayRef<APInt> coefficients(whole.data() + n, count);
+      ranks[cut] = affineRank(terms, atoms, coefficients, whole[n + count], isSigned, widest);
+      n += count + 1;
+    }
+    for (const auto &[cut, rank] : ranks)
+      widest = std::max(widest, rank->sort.width);
+  }
+  return ranks;
+}
+
+/// T5's candidates, to attempt: signed and then unsigned, every path strict and then some.
+/// Where none of them is a rank, the relations between the cuts' variables are looked for
+/// once (relateCuts), and with any found the same four are asked for again.
+bool Proposer::perCutRanks(llvm::ArrayRef<unsigned> component,
+                           llvm::ArrayRef<unsigned> inside, RankLevel &out) {
+  auto search = [&] {
+    // Of this search alone: the same ranks may hold under the relations where they did not
+    // without them.
+    std::vector<CutRanks> tried;
+    for (bool isSigned : {true, false})
+      for (bool allStrict : {true, false}) {
+        if (rankAttempts >= in.limits.maxRankCandidates)
+          return false;
+        auto ranks = perCutFarkas(isSigned, component, inside, allStrict);
+        if (!ranks || llvm::is_contained(tried, *ranks))
+          continue;
+        tried.push_back(*ranks);
+        if (attempt(*ranks, "T5 linear per cut, Farkas", component, inside, out,
+                    /*decided=*/true))
+          return true;
+      }
+    return false;
+  };
+  return search() || (relateCuts(component) && search());
+}
+
+/// Relations between the variables of the cuts of one SCC, for a T5 search that found no
+/// rank. Houdini's candidates (invariantCandidates) relate the variables of one block to one
+/// another and to parameters and constants, and hold the guards as they stand; what the rank
+/// of a nest needs is how the inner loop's variables stand to the outer loop's, which stay
+/// as they were while the inner loop runs, and how far past its bound a counter can be:
+///   1. x == z, x - y == z and x + y == z, for x and y loop-carried variables of the cut's
+///      block and z a loop-carried variable of another cut of the SCC, all of one sort. An
+///      inner counter that starts at 0 beside a copy of the outer one that it steps with
+///      keeps copy - counter == outer. Equalities of bit-vectors: they hold under wrap.
+///   2. a <= b for a guard a < b of a path that leaves the cut (and a >= b for a > b),
+///      signed or unsigned as the guard is. A counter stepped by one under j < n stays at
+///      or below n, and it is that bound that keeps a rank over j from falling below zero
+///      on the path that leaves the loop.
+/// Sixty-four candidates a cut at most, each excused where a state it reads is poison
+/// (guarded). Houdini over them alone, as residueInvariants does it: what is known of a cut
+/// is assumed at the source of every path and never dropped, and a candidate that some path
+/// into its cut can falsify goes, until none does; an answer that is neither sat nor unsat
+/// drops every candidate of that cut. What is left joins the invariants (known), and goes to
+/// the certificate with them: suggestions, checked there like the rest. Once per SCC.
+bool Proposer::relateCuts(llvm::ArrayRef<unsigned> component) {
+  if (component.empty() || !related.insert(component[0]).second)
+    return false;
+  std::map<unsigned, CandidateList> candidates;
+  for (unsigned cut : component) {
+    CandidateList &list = candidates[cut];
+    llvm::DenseSet<Term> unique;
+    auto add = [&](Term fact) {
+      Term t = guarded(fact);
+      if (list.size() < 64 && !namesInput(t) && unique.insert(t).second)
+        list.push_back(t);
+    };
+    std::vector<Term> own, others;
+    for (const StateVar &s : program.state) {
+      if (!s.loopCarried || s.sort.kind != Sort::BV)
+        continue;
+      if (s.location == cut)
+        own.push_back(terms.state(s.id, s.sort));
+      else if (llvm::is_contained(component, s.location))
+        others.push_back(terms.state(s.id, s.sort));
+    }
+    for (Term z : others)
+      for (Term x : own)
+        if (x->sort == z->sort)
+          add(terms.icmp(Predicate::Eq, x, z));
+    for (Term z : others)
+      for (size_t i = 0; i < own.size(); ++i)
+        for (size_t j = 0; j < own.size(); ++j) {
+          Term x = own[i], y = own[j];
+          if (i == j || x->sort != z->sort || y->sort != z->sort)
+            continue;
+          add(terms.icmp(Predicate::Eq, terms.binary(TermOp::Sub, x, y), z));
+          if (i < j)
+            add(terms.icmp(Predicate::Eq, terms.binary(TermOp::Add, x, y), z));
+        }
+    std::vector<Term> atoms;
+    llvm::DenseSet<Term> seen;
+    for (const CutPath &path : in.set.paths)
+      if (!path.fromEntry && path.from == cut)
+        comparisons(path.condition, atoms, seen);
+    for (Term atom : atoms) {
+      if (stateSupport(atom).empty() || containsOp(atom, TermOp::Shadow))
+        continue;
+      switch ((Predicate)atom->aux) {
+      case Predicate::Slt:
+        add(terms.icmp(Predicate::Sle, atom->args[0], atom->args[1]));
+        break;
+      case Predicate::Ult:
+        add(terms.icmp(Predicate::Ule, atom->args[0], atom->args[1]));
+        break;
+      case Predicate::Sgt:
+        add(terms.icmp(Predicate::Sge, atom->args[0], atom->args[1]));
+        break;
+      case Predicate::Ugt:
+        add(terms.icmp(Predicate::Uge, atom->args[0], atom->args[1]));
+        break;
+      default:
+        break;
+      }
+    }
+    if (list.empty())
+      candidates.erase(cut);
+  }
+  if (candidates.empty())
+    return false;
+  auto all = [&](unsigned cut) {
+    Term kept = invariantAt(cut);
+    auto found = candidates.find(cut);
+    return found == candidates.end() ? kept
+                                     : terms.logicalAnd(kept, conjunction(found->second));
+  };
+  for (bool changed = true; changed;) {
+    changed = false;
+    for (const CutPath &path : in.set.paths) {
+      auto found = candidates.find(path.to);
+      if (path.to == program.exitLocation() || found == candidates.end())
+        continue;
+      CandidateList &targets = found->second;
+      while (!targets.empty()) {
+        Aux aux;
+        for (unsigned i = 0; i < targets.size(); ++i)
+          aux.push_back({"h" + std::to_string(i), postTerm(program, path, targets[i])});
+        Term source = path.fromEntry ? terms.boolean(true) : all(path.from);
+        SmtResponse response = ask(
+            invariantViolation(program, in.scope, path, source, conjunction(targets)), aux,
+            /*wantModel=*/true);
+        if (response.answer == SmtAnswer::Unsat)
+          break;
+        CandidateList kept;
+        if (response.answer == SmtAnswer::Sat)
+          for (unsigned i = 0; i < targets.size(); ++i) {
+            auto value = response.model.find("h" + std::to_string(i));
+            if (value != response.model.end() && value->second == "1")
+              kept.push_back(targets[i]);
+          }
+        if (kept.size() == targets.size())
+          kept.clear(); // The model excuses nothing: keep no guess.
+        targets = std::move(kept);
+        changed = true;
+      }
+    }
+  }
+  size_t added = 0;
+  for (auto &[cut, list] : candidates) {
+    if (list.empty())
+      continue;
+    known[cut] = terms.logicalAnd(invariantAt(cut), conjunction(list));
+    added += list.size();
+  }
+  stats.invariantsKept += added;
+  return added != 0;
+}
+
 void Proposer::rememberParameters(const SmtResponse &response) {
   if (stats.parameterModels.size() >= in.limits.maxReplayEntries)
     return;
@@ -2421,8 +2822,22 @@ void Proposer::rememberParameters(const SmtResponse &response) {
 bool Proposer::attempt(Term rank, const std::string &origin,
                        llvm::ArrayRef<unsigned> component,
                        llvm::ArrayRef<unsigned> inside, RankLevel &out) {
-  if (rankAttempts >= in.limits.maxRankCandidates || namesInput(rank))
+  std::map<unsigned, Term> ranks;
+  for (unsigned cut : component)
+    ranks[cut] = rank;
+  return attempt(ranks, origin, component, inside, out);
+}
+
+bool Proposer::attempt(const std::map<unsigned, Term> &ranks, const std::string &origin,
+                       llvm::ArrayRef<unsigned> component,
+                       llvm::ArrayRef<unsigned> inside, RankLevel &out, bool decided) {
+  if (rankAttempts >= in.limits.maxRankCandidates)
     return false;
+  for (unsigned cut : component) {
+    auto found = ranks.find(cut);
+    if (found == ranks.end() || !found->second || namesInput(found->second))
+      return false;
+  }
   ++rankAttempts;
   ++stats.candidates;
   std::set<unsigned> strict;
@@ -2430,7 +2845,8 @@ bool Proposer::attempt(Term rank, const std::string &origin,
     const CutPath &path = in.set.paths[id];
     auto violated = [&](bool isStrict) {
       return descentViolation(program, in.set, in.scope, path,
-                              invariantAt(path.from), inside, rank, rank, isStrict);
+                              invariantAt(path.from), inside, ranks.at(path.from),
+                              ranks.at(path.to), isStrict);
     };
     SmtResponse first = ask(violated(true), {}, /*wantModel=*/true);
     if (first.answer == SmtAnswer::Unsat) {
@@ -2439,6 +2855,8 @@ bool Proposer::attempt(Term rank, const std::string &origin,
     }
     if (first.answer == SmtAnswer::Sat)
       rememberParameters(first);
+    else if (decided)
+      return false;
     SmtResponse second = ask(violated(false), {}, /*wantModel=*/true);
     if (second.answer != SmtAnswer::Unsat) {
       if (second.answer == SmtAnswer::Sat)
@@ -2459,7 +2877,7 @@ bool Proposer::attempt(Term rank, const std::string &origin,
   out = RankLevel();
   out.cuts.assign(component.begin(), component.end());
   for (unsigned cut : component)
-    out.rank.push_back({cut, rank});
+    out.rank.push_back({cut, ranks.at(cut)});
   for (unsigned id : inside) {
     out.paths.push_back(in.set.paths[id].transitions);
     if (strict.count(id))
@@ -2491,8 +2909,13 @@ bool Proposer::solveComponent(llvm::ArrayRef<unsigned> component,
   // takes none once the attempts are spent: then they are not asked at all. What
   // they would have added to the parameter models for the replay is not added.
   auto spent = [&] { return rankAttempts >= in.limits.maxRankCandidates; };
+  // T5 before the searches that take their candidates from the solver's models: for an SCC
+  // of several cuts those have one rank for every cut, and where the cuts need ranks of
+  // their own they find none, at the cost of all their rounds.
   return tryAll(hints) || tryAll(guardDistances(component)) ||
          (!spent() && tryAll(modularDistances(component, inside))) ||
+         (!spent() && in.limits.perCutRanks && component.size() > 1 &&
+          perCutRanks(component, inside, out)) ||
          (!spent() && tryAll(affineRanks(component, inside))) ||
          (!spent() && in.limits.farkasRanks && tryAll(farkasRanks(component, inside))) ||
          // T2p after everything: what had a rank before it keeps that rank and its queries.
@@ -2523,7 +2946,7 @@ bool Proposer::solve(llvm::ArrayRef<unsigned> current, std::vector<RankLevel> &o
 }
 
 std::optional<std::vector<RankLevel>>
-Proposer::levels(const std::map<unsigned, Term> &invariants) {
+Proposer::levels(std::map<unsigned, Term> &invariants) {
   known = invariants;
   std::vector<unsigned> everyCutPath;
   for (const CutPath &path : in.set.paths)
@@ -2531,8 +2954,10 @@ Proposer::levels(const std::map<unsigned, Term> &invariants) {
       everyCutPath.push_back(path.id);
   std::vector<RankLevel> result;
   try {
-    if (solve(everyCutPath, result))
+    if (solve(everyCutPath, result)) {
+      invariants = known; // With what relateCuts added, where it added anything.
       return result;
+    }
   } catch (const BudgetExhausted &) {
     stats.failure = "rank search ran out of queries";
   }
@@ -2549,8 +2974,7 @@ std::map<unsigned, Term> discoverInvariants(const ProposalInput &input,
 }
 
 std::optional<std::vector<RankLevel>>
-proposeRankLevels(const ProposalInput &input,
-                  const std::map<unsigned, Term> &invariants,
+proposeRankLevels(const ProposalInput &input, std::map<unsigned, Term> &invariants,
                   ProposalStatistics &statistics) {
   return Proposer(input, statistics).levels(invariants);
 }

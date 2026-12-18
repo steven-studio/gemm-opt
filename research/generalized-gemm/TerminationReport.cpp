@@ -74,6 +74,10 @@ static cl::opt<bool> farkasRanks(
 static cl::opt<bool> periodicRanks(
     "periodic-ranks", cl::init(true),
     cl::desc("search a modular distance by residue class (T2p) when the other families give none"));
+static cl::opt<bool> perCutRanks(
+    "per-cut-ranks", cl::init(true),
+    cl::desc("search a linear rank per cut by Farkas' lemma (T5) for an SCC of several cuts, "
+             "and the relations between its cuts' variables where that finds none"));
 static cl::opt<unsigned> leastRounds(
     "max-least-rounds", cl::init(24),
     cl::desc("kept so that earlier command lines run: the search by least coefficients is "
@@ -331,6 +335,7 @@ int main(int argc, char **argv) {
     options.limits.maxCegisRounds = cegisRounds;
     options.limits.farkasRanks = farkasRanks && leastRounds != 0;
     options.limits.periodicRanks = periodicRanks;
+    options.limits.perCutRanks = perCutRanks;
     options.limits.maxInvariantCegisRounds = invariantCegisRounds;
     options.limits.maxInvariantCegisQueries = invariantCegisQueries;
     options.limits.maxCheckerQueries = checkerQueries;

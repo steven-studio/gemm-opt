@@ -12,7 +12,10 @@
 //   the paths, exactly, over the rationals.
 //   T2p periodic distance, last: T2 for a step that is one constant per residue class
 //   modulo 2, 4 or 8, in a coordinate where every class steps alike.
-//   T4 lexicographic: SCC slicing over those three.
+//   T5 linear per cut, by Farkas' lemma, for an SCC of several cuts: a rank of its own at
+//   each cut, some paths strict and the others weak; before T3. Where it finds none, relations
+//   between the variables of the SCC's cuts join the invariants, and it is asked again.
+//   T4 lexicographic: SCC slicing over all of them.
 //   Where none of that gives a rank: invariants by CEGIS (coefficients the
 //   solver chooses from counterexamples), then the ranks once more.
 //
@@ -55,10 +58,11 @@ struct ProposalStatistics {
 std::map<unsigned, Term> discoverInvariants(const ProposalInput &input,
                                             ProposalStatistics &statistics);
 
-/// Levels for every cyclic SCC, or nullopt. An empty vector means none exist.
+/// Levels for every cyclic SCC, or nullopt. An empty vector means none exist. Where the
+/// search added relations between the cuts of an SCC to `invariants` (T5) and found the
+/// levels, `invariants` is given back with them: the certificate is made of those.
 std::optional<std::vector<RankLevel>>
-proposeRankLevels(const ProposalInput &input,
-                  const std::map<unsigned, Term> &invariants,
+proposeRankLevels(const ProposalInput &input, std::map<unsigned, Term> &invariants,
                   ProposalStatistics &statistics);
 
 /// For a rank search that found nothing: linear invariants whose coefficients the solver

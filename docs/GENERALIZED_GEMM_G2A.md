@@ -125,7 +125,8 @@ all earlier blocks did not stop, and `Inv` holds even at a state stuck on arriva
 | T2p periodic distance | `c⁻¹·(y(t) − y(x)) mod 2^w`, `y(v) = v + δ(v mod m)`, for a step that is one constant per class modulo `m` = 2, 4 or 8 and an odd common step `c` in `y`; for an even `c = 2^e·o`, `o⁻¹·ceil((T − y(x))/2^e) mod 2^(w−e)` plus the steps to a cycle. Tried last. After a search with no rank, the classes modulo 8 a variable is never in are proposed as invariants. `docs/GENERALIZED_GEMM_G2B_P1.md` |
 | T3 affine, CEGIS | `Σ aₖ·ext(xₖ) + a₀`, integers with no bound (the rank's width follows them), up to 6 atoms, by CEGIS on bit-level counterexamples with QF_LIA |
 | T3 linear, Farkas | the same form over every parameter and state the SCC's paths compare, change or read, tried where T1 to T3 give no rank: the paths relaxed to linear constraints over the integers (no wrapping; disjunctions and non-linear terms over-approximated), the universal descent and bound conditions turned by Farkas' lemma into linear constraints on the coefficients and non-negative multipliers, solved exactly over the rationals (QF_LRA), brought to integers (lcm of the denominators, the coefficients over their gcd, the constant rounded up). It replaced "T3 by least coefficients" (the section below describes that earlier search) |
-| T4 lexicographic | SCC slicing over T1 to T3, one rank per node |
+| T5 linear per cut, Farkas | for an SCC of several cuts, `Σ a_c,k·ext(xₖ) + k_c` with coefficients and a constant of its own at each cut `c`, by the same relaxation and lemma as T3 linear; every path strict, then some path strict and the others weak. Tried after T2 and before T3. Where it finds none, relations between the variables of the SCC's cuts are proposed as invariants and it is asked once more. Section "A rank per cut" below |
+| T4 lexicographic | SCC slicing over T1 to T3 and T5: the paths a rank leaves weak go to the next level, one rank per cut and node |
 | P2b hint | `generateCandidates` only, with the bound taken from the model's own comparisons |
 
 T2 proves wrapping `i<n; i+=3`: `i<n` implies `i≠n`, so the number of steps left
@@ -543,3 +544,79 @@ uses no part of the proof rule; a proof only where no choice runs for ever, a re
 only where one does; certificates and scopes that name an input. `test/lit/term_pure_input.mlir`.
 The 61 benchmarks: `research/generalized-gemm/benchmarks/cook_wdk/README.md`.
 
+
+## A rank per cut (2026-12-18, base 553ac2a)
+
+The certificate has always had a rank at each cut of an SCC (`RankLevel::rank`), the paths
+of the SCC with the strict ones named, and the levels below for what is left weak;
+`checkCertificate` reads the rank of the cut where a path starts and of the cut where it
+ends (O5, O6). The proposers used none of it: `attempt` gave every cut of the SCC the same
+term, and the Farkas search solved for one function. This section is the search that does.
+Nothing in `TerminationCertificate.cpp` or `TerminationObligations.cpp` is changed.
+
+**What was missing**, on `cvsndrcv.c` of `benchmarks/cook_wdk` (60 s limit: TIMEOUT; with
+no limit UNKNOWN after 119 s, "no rank for the SCC at L1"; 115 of those seconds in T3 by
+CEGIS, measured by switching it off):
+
+    while (len < 16) {
+      fieldLen = 0;
+      while (fieldLen < 4 && len + fieldLen < 16) { len++; fieldLen++; if (nondet()) break; }
+      if (nondet()) break;
+    }
+
+The outer loop ends because the inner one runs at least once on each pass. The two loop
+heads are two cuts. A proof needs (a) a rank at the inner head over the inner loop's own
+variables, and another at the outer head, and (b) how the inner variables stand to the
+outer one: the invariant kept at the inner head named the inner `len` nowhere (read from
+the proposer's output). Houdini's candidates relate the variables of one block to one
+another, to parameters and to constants, and hold each guard as it stands and negated.
+
+**T5** (`perCutFarkas`). For an SCC of two or more cuts, after T1 and T2 and before T3:
+unknowns `a_c,k` and `k_c` for each cut `c`, over the values the paths compare, change or
+read; a path from `c` to `d` must have `f_c(x) − f_d(x') ≥ d_p`, `f_c(x) ≥ 0`,
+`f_d(x') ≥ 0` on its linear relaxation with the invariant of `c`, each turned into linear
+constraints by Farkas' lemma as for T3 linear, one QF_LRA query. `d_p` is asked two ways:
+1 on every path; then an unknown in [0, 1] per path, their sum at least 1 (some path
+strict, the rest weak). Signed, then unsigned: four queries at most. The rationals are
+brought to integers by their common denominator and the gcd of all of them, coefficients
+and constants alike (rounding a constant, as T3 linear does its one, would change the
+difference between two cuts), and the ranks of the cuts are built in one width. The ranks
+go to `attempt`, which asks the bit-vector obligation of each path, strict and then weak,
+and sends the weak paths to `solve` again (T4): the levels below are searched the same way.
+For T5's ranks a path whose strict descent the solver does not decide ends the attempt.
+
+**Relations between cuts** (`relateCuts`), where T5 finds no rank, once per SCC, then T5
+again: `x == z`, `x − y == z`, `x + y == z` for `x`, `y` loop-carried variables of the
+cut's block and `z` one of another cut of the SCC (bit-vector equalities: they hold under
+wrap), and `a ≤ b` for each guard `a < b` of a path that leaves the cut. At most 64 a cut,
+each excused where a state it reads is poison; Houdini over them alone with what is known
+assumed and never dropped. What is kept joins the invariants of the certificate
+(`proposeRankLevels` gives them back), and is checked there by O3 and O4 like the rest. A
+function whose SCCs of several cuts all have a rank by T1, T2 or the first T5 search gets
+none of them.
+
+On `cvsndrcv.c` the relations kept at the inner head include
+`len_inner − fieldLen == len_outer` and `fieldLen ≤ 4`, and T5 then has a rank at each
+head; all seven paths of the SCC are strict.
+
+**What it changes elsewhere.** An SCC of one cut is searched as before, query for query.
+An SCC of several cuts that T1 or T2 proves is too. One that reached T3 is now asked T5
+first: where T5 has a rank the certificate is T5's; where it has none, its queries (and
+the relations, if any are kept) come before T3, and the function costs that much more.
+
+`TerminationLimits::perCutRanks` (`--per-cut-ranks`, default true) switches both off; like
+`farkasRanks` and `periodicRanks` it is read by the proposers only.
+
+**Soundness.** None is claimed for the search. The relaxation knows nothing of wrapping;
+a rank or a relation that is wrong is refused by `attempt`, and whatever passes it is
+checked again, from the certificate alone, by `checkCertificate`. A pure input is named by
+no T5 rank and no relation (`namesInput`), and `adoptProofTerm` refuses one that is.
+
+### Validation (2026-12-18)
+
+Termination unit test: 153687 checks, 0 failures. lit: 51 of 51. The catalogue's proofs
+given again to the Z3 library (`replay_obligations.py`, run alone): 74 proofs, 864
+obligations, 0 mismatches. The 61 benchmark programs (`benchmarks/cook_wdk/README.md`, "A
+rank per cut"): one verdict changes in each mode, cvsndrcv from TIMEOUT to
+PROVEN_TERMINATING; replay 50 proofs and 959 obligations (`call`), 51 and 1052 (`oracle`),
+0 mismatches.

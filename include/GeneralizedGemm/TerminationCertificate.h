@@ -118,6 +118,11 @@ struct TerminationLimits {
   // after every other family. A proposer switch like the one above: the checker reads
   // neither. false: not asked.
   bool periodicRanks = true;
+  // The linear rank per cut by Farkas' lemma, for an SCC of several cuts, and the relations
+  // between the cuts' variables looked for where it finds none (TerminationProposers.cpp,
+  // perCutFarkas and relateCuts), before the affine search. A proposer switch like the two
+  // above: the checker does not read it. false: not asked.
+  bool perCutRanks = true;
   // The synthesis of linear invariants from counterexamples (TerminationProposers.cpp,
   // strengthenInvariants), run only where the rank search found no rank: its rounds per
   // stall and template (0: it is not run), and the proposer queries it may spend in all,
