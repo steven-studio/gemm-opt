@@ -258,6 +258,55 @@ TerminationResult analyzeTermination(const SemanticProgram &program,
                       /*wantModel=*/false)
             .answer != SmtAnswer::Sat)
       return unknown("the parameter domain is empty or could not be shown nonempty");
+    // A short replay before any search for a proof: a run that comes back to a
+    // configuration within a few steps is found here at no cost to the solver, where the
+    // search for a rank and its invariants would be made in full and in vain. What is
+    // accepted is what verifyNonterminationWitness accepts, as after the search; the
+    // entries are the boundary values, there being no model of a failed obligation yet.
+    // No proof is looked for once a cycle is verified, so a proof and a cycle that
+    // disagree are not seen on this way.
+    if (options.limits.replayFirst) {
+      uint64_t early = options.limits.replayFirstFuel * 16;
+      for (const auto &point :
+           parameterPoints(program, options.scope, options.limits, result.statistics)) {
+        for (bool fillOnes : {false, true}) {
+          if ((fillOnes && program.roots.empty()) || early == 0)
+            continue;
+          auto entry = makeEntry(program, point, fillOnes, options.limits.replayCells);
+          if (!entry)
+            continue;
+          uint64_t fuel = std::min({early, options.limits.replayFirstFuel,
+                                    options.limits.replayFuel});
+          ReplayReport replay =
+              replayEntry(program, *entry, fuel, options.limits.replayCells);
+          early -= std::min(early, std::max<uint64_t>(replay.steps, 1));
+          if (replay.end == ReplayEnd::Stopped) {
+            StopReport &report = result.stops[(unsigned)kindOfStop(replay.stop)];
+            if (report.status != StopStatus::Reachable) {
+              report.status = StopStatus::Reachable;
+              report.detail = replay.reason;
+              report.witness = *entry;
+            }
+          }
+          if (replay.end != ReplayEnd::Cycle)
+            continue;
+          CheckedVerdict refuted = verifyNonterminationWitness(
+              program, options.scope, *replay.witness, options.limits.replayCells);
+          if (refuted.kind() != TerminationVerdict::RefutedNonterminating)
+            continue;
+          result.verdict = refuted;
+          result.status = ProofStatus::refuted(refuted.reason());
+          result.witness = replay.witness;
+          return result;
+        }
+      }
+      // A stop met here is met again by the replay after the search.
+      for (unsigned k = 0; k < 3; ++k) {
+        result.stops[k] = StopReport();
+        result.stops[k].kind = (SideKind)k;
+        result.stops[k].status = StopStatus::Unknown;
+      }
+    }
     set = enumerateCutPaths(program, certificate.cuts, options.limits.paths);
     if (!set.complete)
       return unknown("path enumeration: " + set.reason);

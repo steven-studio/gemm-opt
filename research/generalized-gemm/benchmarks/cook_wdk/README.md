@@ -269,3 +269,39 @@ arguments. ecdisp stays UNKNOWN in this mode.
         --pure-input READ_PORT_UCHAR --mlir-opt <llvm build>/bin/mlir-opt src/*.c
     python3 run.py --driver <build>/generalized-gemm-termination-report --mlir mlir-call-port \
         --out results-call-port --wall 60 --jobs 1
+
+## A short replay before the search (2026-12-19, base 1dc73cc)
+
+`results-call-p5/` and `results-oracle-p5/`: the inputs of `results-call-p3/` and
+`results-oracle-p3/` (`mlir-call-pure/`, `mlir-oracle-m2r/`), the same command and limits,
+with the boundary entries replayed for a few steps before any search for a proof
+(`docs/GENERALIZED_GEMM_G2A.md`, "A short replay before the search").
+
+| mode | | proven | if-defined | refuted | unknown | wall |
+|---|---|---|---|---|---|---|
+| `call` | before | 46 | 4 | 9 | 2 | 110 s |
+| `call` | after | 46 | 4 | 9 | 2 | 38 s |
+| `oracle` | before | 47 | 4 | 10 | 0 | 164 s |
+| `oracle` | after | 47 | 4 | 10 | 0 | 104 s |
+
+No verdict changes. The rows that are not as before are refutations by replay, now made
+without a query of the proposer (the times are of one run each):
+
+| program | modes | before | after | proposer queries before |
+|---|---|---|---|---|
+| wavepcistream.cpp | both | 50.5 s | 0.01 s | 305 |
+| dump | both | 8.4 s, 8.6 s | 0.01 s | 194 |
+| wavepcistream3.cpp | `call` | 6.5 s | 0.01 s | 82 |
+| voice.cpp | `call` | 6.1 s | 0.01 s | 56 |
+| notify.1 | both | 0.7 s | 0.01 s | 45 |
+| wavepcistream2.cpp | both | 0.5 s | 0.01 s | 58 |
+| midatlas | both | 0.3 s | 0.01 s | 74 |
+
+The replayed cycle of dump, notify.1, wavepcistream.cpp and wavepcistream2.cpp is another
+one than before (dump: period 4, before 208): the entry is a boundary value. The
+refutations by a recurrent set (filter.cpp, settings; ecdisp, voice.cpp and
+wavepcistream3.cpp in the `oracle` mode) are as before, after the search.
+
+Replay (`replay.py --wall 120`): `call` 50 proofs, 973 obligations replayed, 0 mismatches,
+2 recurrent sets; `oracle` 51 proofs, 1097 obligations replayed, 0 mismatches, 5 recurrent
+sets; no program without a report.

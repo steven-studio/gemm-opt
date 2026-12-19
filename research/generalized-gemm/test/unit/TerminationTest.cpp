@@ -1127,9 +1127,16 @@ static void testSolverFailures(const std::string &text) {
         return SmtAnswer::Sat;
       return SmtAnswer::Unsat;
     };
-    TerminationResult cycle = analyze(m.import("a_le_wrap"), fastOptions(), &liar);
+    // The disagreement is seen where the proof is looked for first. With the short
+    // replay before the search the cycle is verified and no proof is asked of the liar.
+    TerminationOptions searchFirst = fastOptions();
+    searchFirst.limits.replayFirst = false;
+    TerminationResult cycle = analyze(m.import("a_le_wrap"), searchFirst, &liar);
     CHECK(cycle.verdict.kind() == V::Unknown);
     CHECK(!cycle.conflict.empty() && !cycle.certificate && !cycle.witness);
+    TerminationResult early = analyze(m.import("a_le_wrap"), fastOptions(), &liar);
+    CHECK(early.verdict.kind() == V::RefutedNonterminating);
+    CHECK(early.conflict.empty() && !early.certificate && early.witness);
     TerminationResult stop = analyze(m.import("b3_nsw"), fastOptions(), &liar);
     CHECK(stop.verdict.kind() == V::Unknown);
     CHECK(!stop.conflict.empty() && !stop.certificate);
