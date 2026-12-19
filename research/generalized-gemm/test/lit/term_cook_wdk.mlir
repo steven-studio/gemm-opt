@@ -2,9 +2,10 @@
 // termination benchmarks of Cook, Kroening, Rümmer and Wintersteiger (benchmarks/cook_wdk),
 // as the analysis answers them today. None is a conversion of a benchmark file: each keeps
 // only the one property that decides the verdict, and names the benchmark that showed it.
-// Three are what the analysis cannot do yet, one per cause; a verdict that changes here is a
+// Two are what the analysis cannot do yet, one per cause; a verdict that changes here is a
 // capability gained or lost, and this file is then to be changed with it. (The loop after
-// cvsndrcv.c was the fourth, until the rank per cut of term_per_cut_rank.mlir.) The last is
+// cvsndrcv.c was another, until the rank per cut of term_per_cut_rank.mlir, and the loop
+// after filter.cpp.c, until the recurrent set of term_recurrent_set.mlir.) The last is
 // the loop after voice.cpp.c with its external function declared a pure input, as the
 // benchmark's converter declares nondet() (test/lit/term_pure_input.mlir has the rule).
 // RUN: %termreport %s --index-bit-width=64 | FileCheck %s
@@ -24,7 +25,7 @@
 // M2R: "function": "wdk_cvsndrcv_reduced"
 // M2R: "verdict": "PROVEN_TERMINATING"{{$}}
 // M2R: "function": "wdk_filter_cpp"
-// M2R: "verdict": "UNKNOWN"
+// M2R: "verdict": "REFUTED_NONTERMINATING"
 // M2R: "function": "wdk_voice_cpp"
 // M2R: "verdict": "UNKNOWN"
 // M2R: "function": "wdk_voice_cpp_input"
@@ -100,9 +101,9 @@ func.func @wdk_cvsndrcv_reduced(%len0: i32) {
 
 // As in filter.cpp.c: a count stepped down by 4 until it is 0. It does not end where the
 // count is not a multiple of 4, and comes back to its first state only after 2^30 steps:
-// more than is replayed.
+// more than is replayed. Refuted by a recurrent set: the low two bits of the count stay.
 // CHECK: "function": "wdk_filter_cpp"
-// CHECK: "verdict": "UNKNOWN"
+// CHECK: "verdict": "REFUTED_NONTERMINATING"
 func.func @wdk_filter_cpp(%count: i32) {
   %c0 = arith.constant 0 : i32
   %c4 = arith.constant 4 : i32

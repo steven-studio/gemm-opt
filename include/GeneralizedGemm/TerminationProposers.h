@@ -18,12 +18,16 @@
 //   T4 lexicographic: SCC slicing over all of them.
 //   Where none of that gives a rank: invariants by CEGIS (coefficients the
 //   solver chooses from counterexamples), then the ranks once more.
+//   Where there is no proof and replay finds no cycle: recurrent sets, for
+//   verifyNonterminationWitness to judge (TerminationRecurrence.cpp).
 //
 //===----------------------------------------------------------------------===//
 #ifndef GENERALIZEDGEMM_TERMINATIONPROPOSERS_H
 #define GENERALIZEDGEMM_TERMINATIONPROPOSERS_H
 
 #include "GeneralizedGemm/TerminationCertificate.h"
+
+#include "llvm/ADT/STLFunctionalExtras.h"
 
 #include <map>
 #include <optional>
@@ -74,6 +78,20 @@ std::optional<std::map<unsigned, Term>>
 strengthenInvariants(const ProposalInput &input,
                      const std::map<unsigned, Term> &invariants,
                      ProposalStatistics &statistics);
+
+/// Recurrent sets for one entry (TerminationCertificate.h, RecurrentSetWitness), each given
+/// to `accept` as it is made, until `accept` returns true or `budget` queries are spent
+/// (what is spent is taken from it). The run from the entry is followed through
+/// limits.maxRecurrenceSteps cuts by the solver's models; the sets are, at the cuts of the
+/// first steps, the one state the run arrives with, and at the others what Houdini keeps of
+/// "this variable is what it was on arrival", "its low k bits are" and "it is not poison".
+/// A counter that only grows keeps nothing and is not mentioned. Suggestions:
+/// verifyNonterminationWitness judges them. In TerminationRecurrence.cpp.
+bool proposeRecurrentSets(const ProposalInput &input,
+                          const std::vector<llvm::APInt> &parameters,
+                          const std::vector<llvm::APInt> &fill, unsigned &budget,
+                          ProposalStatistics &statistics,
+                          llvm::function_ref<bool(const RecurrentSetWitness &)> accept);
 
 } // namespace mlir::generalized_gemm
 #endif

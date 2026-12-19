@@ -219,6 +219,129 @@ Term stopViolation(const SemanticProgram &program, Term scope,
       site.violated);
 }
 
+Term underPolicy(const SemanticProgram &program, const InputPolicy &policy, Term term,
+                 std::string &why) {
+  TermContext &terms = *program.terms;
+  if (!term) {
+    why = "a missing term";
+    return nullptr;
+  }
+  if (policy.parameters.size() != program.parameters.size() ||
+      policy.fill.size() != program.roots.size()) {
+    why = "the policy does not list every parameter and every root";
+    return nullptr;
+  }
+  llvm::DenseMap<Term, Term> memo;
+  std::function<Term(Term)> visit = [&](Term n) -> Term {
+    auto known = memo.find(n);
+    if (known != memo.end())
+      return known->second;
+    Term result = nullptr;
+    if (n->sort.kind == Sort::Float) {
+      why = "a float";
+      return nullptr;
+    }
+    switch (n->op) {
+    case TermOp::Const:
+    case TermOp::State:
+    case TermOp::Shadow:
+      result = n;
+      break;
+    case TermOp::Param: {
+      if (n->index >= program.parameters.size() ||
+          program.parameters[n->index].sort != n->sort ||
+          policy.parameters[n->index].getBitWidth() != n->sort.width) {
+        why = "a parameter leaf with no value of its width";
+        return nullptr;
+      }
+      result = terms.bv(policy.parameters[n->index]);
+      break;
+    }
+    case TermOp::Load: {
+      Term memory = n->args.front();
+      if (memory->op != TermOp::MemVar) {
+        why = "a load through a store";
+        return nullptr;
+      }
+      unsigned root = memory->sort.root;
+      if (root >= program.roots.size() ||
+          program.roots[root].origin != MemoryRoot::FunctionArgument ||
+          program.roots[root].sort != memory->sort || memory->sort.elementIsFloat ||
+          n->sort.kind != Sort::BV ||
+          policy.fill[root].getBitWidth() != n->sort.width) {
+        why = "a load that is not from a function-argument root of integers";
+        return nullptr;
+      }
+      result = terms.bv(policy.fill[root]);
+      break;
+    }
+    case TermOp::MemVar: case TermOp::Store: case TermOp::FConst:
+    case TermOp::FAdd: case TermOp::FMul: case TermOp::FIsNaN:
+    case TermOp::FIsInf: case TermOp::FIsZero:
+      why = "memory other than a load from a root, or a float";
+      return nullptr;
+    default: {
+      if (n->sort.kind != Sort::BV) {
+        why = "a term that is not an integer";
+        return nullptr;
+      }
+      llvm::SmallVector<Term, 4> args;
+      for (Term a : n->args) {
+        Term replaced = visit(a);
+        if (!replaced)
+          return nullptr;
+        args.push_back(replaced);
+      }
+      result = terms.rebuild(n, args);
+      break;
+    }
+    }
+    memo[n] = result;
+    return result;
+  };
+  try {
+    return visit(term);
+  } catch (const TermError &error) {
+    why = error.what();
+    return nullptr;
+  }
+}
+
+Term entryState(const SemanticProgram &program) {
+  TermContext &terms = *program.terms;
+  Term all = terms.boolean(true);
+  for (const StateVar &s : program.state)
+    if (s.kind == StateVar::PendingInput)
+      all = terms.logicalAnd(
+          all, terms.icmp(Predicate::Eq, terms.state(s.id, s.sort),
+                          terms.param(s.input, program.parameters[s.input].sort)));
+  return all;
+}
+
+Term initiationViolation(const SemanticProgram &program, const InputPolicy &policy,
+                         const CutPath &path, Term target, std::string &why) {
+  TermContext &terms = *program.terms;
+  return underPolicy(program, policy,
+                     terms.logicalAnd(
+                         entryState(program),
+                         terms.logicalNot(terms.logicalAnd(
+                             path.condition, postTerm(program, path, target)))),
+                     why);
+}
+
+Term closureViolation(const SemanticProgram &program, const InputPolicy &policy,
+                      Term source,
+                      llvm::ArrayRef<std::pair<const CutPath *, Term>> steps,
+                      std::string &why) {
+  TermContext &terms = *program.terms;
+  Term stays = terms.boolean(false);
+  for (const auto &[path, target] : steps)
+    stays = terms.logicalOr(
+        stays, terms.logicalAnd(path->condition, postTerm(program, *path, target)));
+  return underPolicy(program, policy,
+                     terms.logicalAnd(source, terms.logicalNot(stays)), why);
+}
+
 std::string obligationScript(const std::string &comment, Term formula,
                              llvm::ArrayRef<std::pair<std::string, Term>> aux) {
   std::string out = "; ";

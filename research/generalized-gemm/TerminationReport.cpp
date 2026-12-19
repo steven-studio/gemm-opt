@@ -78,6 +78,10 @@ static cl::opt<bool> perCutRanks(
     "per-cut-ranks", cl::init(true),
     cl::desc("search a linear rank per cut by Farkas' lemma (T5) for an SCC of several cuts, "
              "and the relations between its cuts' variables where that finds none"));
+static cl::opt<bool> recurrentSets(
+    "recurrent-sets", cl::init(true),
+    cl::desc("where there is no proof and replay finds no cycle, look for a recurrent set: "
+             "the other way to a refuted verdict"));
 static cl::opt<unsigned> leastRounds(
     "max-least-rounds", cl::init(24),
     cl::desc("kept so that earlier command lines run: the search by least coefficients is "
@@ -336,6 +340,7 @@ int main(int argc, char **argv) {
     options.limits.farkasRanks = farkasRanks && leastRounds != 0;
     options.limits.periodicRanks = periodicRanks;
     options.limits.perCutRanks = perCutRanks;
+    options.limits.recurrentSets = recurrentSets;
     options.limits.maxInvariantCegisRounds = invariantCegisRounds;
     options.limits.maxInvariantCegisQueries = invariantCegisQueries;
     options.limits.maxCheckerQueries = checkerQueries;

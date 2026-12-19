@@ -5,6 +5,7 @@
 
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallString.h"
 
 #include <algorithm>
 #include <functional>
@@ -657,6 +658,194 @@ CheckedVerdict verifyNonterminationWitness(const SemanticProgram &program,
       "exact replay repeats a complete configuration after " +
       std::to_string(witness.prefix) + " steps, with period " +
       std::to_string(witness.period));
+}
+
+RecurrenceOutcome verifyNonterminationWitness(const SemanticProgram &program,
+                                              const ParameterScope &scope,
+                                              const RecurrentSetWitness &witness,
+                                              const TerminationLimits &limits,
+                                              SmtBackend &backend) {
+  RecurrenceOutcome outcome;
+  auto refuse = [&](std::string reason) {
+    ObligationRecord record;
+    record.id = "N0";
+    record.location = "recurrent set";
+    record.expected = "structural";
+    record.result = "fail";
+    record.evidence = reason;
+    outcome.records.push_back(std::move(record));
+    outcome.verdict = CheckedVerdict::unknown("recurrent set: " + reason);
+    return std::move(outcome);
+  };
+  if (!program.isSupported())
+    return refuse("the program is unsupported");
+  // As for a replayed cycle: an entry of the lowered CFG may be none of the source.
+  if (program.structuredLoweringApplied)
+    return refuse("a run of the lowered CFG, which may break a source precondition");
+  std::string why;
+  if (!scopeFormula(program, scope, why))
+    return refuse("malformed scope: " + why);
+  InputPolicy policy{witness.parameters, witness.fill};
+  if (policy.parameters.size() != program.parameters.size() ||
+      policy.fill.size() != program.roots.size())
+    return refuse("the entry does not list every parameter and every root");
+  for (const Parameter &p : program.parameters) {
+    if (policy.parameters[p.id].getBitWidth() != p.sort.width)
+      return refuse("a parameter value of the wrong width");
+    // No entry has a negative extent: initialConfiguration refuses it.
+    if (p.kind == Parameter::Dimension && policy.parameters[p.id].isNegative())
+      return refuse("a negative dimension");
+  }
+  for (const MemoryRoot &root : program.roots)
+    if (policy.fill[root.id].getBitWidth() != root.sort.width)
+      return refuse("a fill of the wrong width");
+  if (!parametersInScope(scope, policy.parameters))
+    return refuse("the entry is outside the domain");
+  if (!std::is_sorted(witness.cuts.begin(), witness.cuts.end()) ||
+      std::adjacent_find(witness.cuts.begin(), witness.cuts.end()) != witness.cuts.end())
+    return refuse("the cuts are not sorted, or repeat");
+  if (!cutSetBreaksCycles(program, witness.cuts, why))
+    return refuse("the cut set does not cover every cycle: " + why);
+
+  try {
+    PathSet set = enumerateCutPaths(program, witness.cuts, limits.paths);
+    if (!set.complete)
+      return refuse("path enumeration: " + set.reason);
+    std::map<unsigned, Term> sets;
+    for (const auto &[cut, term] : witness.sets) {
+      if (!std::binary_search(witness.cuts.begin(), witness.cuts.end(), cut) ||
+          sets.count(cut))
+        return refuse("a set names no cut, or repeats one");
+      Term adopted = adoptProofTerm(program, term, why);
+      if (!adopted || adopted->sort != Sort::bv(1))
+        return refuse(why.empty() ? "a set is not boolean" : why);
+      sets[cut] = adopted;
+    }
+    if (sets.empty())
+      return refuse("no set");
+    const CutPath *entry = nullptr;
+    for (const CutPath &path : set.paths)
+      if (path.fromEntry && path.transitions == witness.entryPath)
+        entry = &path;
+    if (!entry || !sets.count(entry->to))
+      return refuse("the entry path does not exist, or ends at no set");
+
+    // The paths a run in the sets can take, and what makes their conditions the whole of
+    // "this path is taken and nothing stops on it".
+    std::vector<const CutPath *> used{entry};
+    for (const CutPath &path : set.paths)
+      if (!path.fromEntry && sets.count(path.from) && sets.count(path.to))
+        used.push_back(&path);
+    std::set<unsigned> blocks;
+    for (const CutPath *path : used) {
+      for (Term memory : path->memory)
+        if (memory && memory->op != TermOp::MemVar)
+          return refuse("a path writes memory: " + describePath(program, *path));
+      for (unsigned index : path->transitions) {
+        const Transition &t = program.transitions[index];
+        blocks.insert(t.from);
+        for (const SideCondition &side : t.sideConditions)
+          if (containsFloat(side.violated))
+            return refuse("a stop with a float on a path: " +
+                          describePath(program, *path));
+      }
+    }
+    ObligationRecord structure;
+    structure.id = "N0";
+    structure.location = "recurrent set";
+    structure.expected = "structural";
+    structure.result = "pass";
+    structure.evidence = "entry in the domain, cut set, sets well-sorted, " +
+                         std::to_string(used.size()) + " paths without a write";
+    structure.discharged = true;
+    outcome.records.push_back(std::move(structure));
+
+    unsigned queries = 0;
+    bool all = true;
+    std::string entryText = "entry: parameters";
+    for (const llvm::APInt &value : policy.parameters) {
+      llvm::SmallString<32> digits;
+      value.toStringUnsigned(digits, 10);
+      entryText += " " + digits.str().str();
+    }
+    entryText += ", fill";
+    for (const llvm::APInt &value : policy.fill) {
+      llvm::SmallString<32> digits;
+      value.toStringUnsigned(digits, 10);
+      entryText += " " + digits.str().str();
+    }
+    auto discharge = [&](const char *id, std::string location, Term formula,
+                         bool wantSat, std::string evidence) {
+      ObligationRecord record;
+      record.id = id;
+      record.location = std::move(location);
+      record.expected = wantSat ? "sat" : "unsat";
+      record.evidence = std::move(evidence);
+      record.assumptions = {entryText};
+      if (!formula) {
+        record.result = "not-run";
+        record.evidence = "not a formula at the entry: " + why;
+        outcome.records.push_back(std::move(record));
+        all = false;
+        return;
+      }
+      record.script = obligationScript(std::string(id) + " " + record.location, formula);
+      if (queries >= limits.maxCheckerQueries) {
+        record.result = "not-run";
+        record.evidence = "checker query limit";
+        outcome.records.push_back(std::move(record));
+        all = false;
+        return;
+      }
+      ++queries;
+      SmtResponse response = backend.check(record.script, limits.solver, /*wantModel=*/false);
+      record.result = stringifySmtAnswer(response.answer);
+      // Only the exact answer discharges; unknown never does.
+      record.discharged = response.answer == (wantSat ? SmtAnswer::Sat : SmtAnswer::Unsat);
+      if (response.answer == SmtAnswer::Unknown)
+        record.evidence = response.detail;
+      all = all && record.discharged;
+      outcome.records.push_back(std::move(record));
+    };
+
+    for (unsigned location : blocks) {
+      Term formula = guardViolation(program, location);
+      discharge("N1", "L" + std::to_string(location),
+                formula ? underPolicy(program, policy, formula, why) : nullptr,
+                /*wantSat=*/false, "");
+    }
+    discharge("N2", describePath(program, *entry),
+              initiationViolation(program, policy, *entry, sets.at(entry->to), why),
+              /*wantSat=*/false,
+              "set at L" + std::to_string(entry->to) + " = " +
+                  formatTerm(sets.at(entry->to), 8));
+    for (const auto &[cut, source] : sets) {
+      std::vector<std::pair<const CutPath *, Term>> steps;
+      for (const CutPath *path : used)
+        if (!path->fromEntry && path->from == cut)
+          steps.push_back({path, sets.at(path->to)});
+      discharge("N3", "L" + std::to_string(cut),
+                closureViolation(program, policy, source, steps, why),
+                /*wantSat=*/false,
+                "set at L" + std::to_string(cut) + " = " + formatTerm(source, 8) + ", " +
+                    std::to_string(steps.size()) + " paths");
+      discharge("N4", "L" + std::to_string(cut),
+                underPolicy(program, policy, source, why), /*wantSat=*/true, "");
+    }
+    if (!all) {
+      outcome.verdict =
+          CheckedVerdict::unknown("recurrent set: an obligation was not discharged");
+      return outcome;
+    }
+    std::string where;
+    for (const auto &[cut, source] : sets)
+      where += " L" + std::to_string(cut);
+    outcome.verdict = CheckerAuthority::refuted(
+        "N0-N4 discharged: a recurrent set at" + where + ", " + entryText);
+    return outcome;
+  } catch (const TermError &error) {
+    return refuse(std::string("term limit: ") + error.what());
+  }
 }
 
 } // namespace mlir::generalized_gemm

@@ -46,7 +46,7 @@ def main():
     parser.add_argument("--z3-library", required=True)
     args = parser.parse_args()
     z3 = Z3(args.z3_library)
-    replayed = mismatches = proofs = 0
+    replayed = mismatches = proofs = sets = 0
     for width in (8, 32):
         text = subprocess.run([sys.executable, args.catalogue, str(width)], capture_output=True,
                               text=True, check=True).stdout
@@ -58,7 +58,13 @@ def main():
         for result in json.loads(done.stdout):
             proven = result["verdict"].startswith("PROVEN")
             proofs += proven
+            # A refutation by a recurrent set: N0 to N4, each discharged.
+            by_set = result["verdict"] == "REFUTED_NONTERMINATING" and "recurrent_set" in result
+            sets += by_set
             for record in result["obligations"]:
+                if by_set and record["id"].startswith("N") and not record["discharged"]:
+                    print(f"{result['function']}: {record['id']} not discharged: {record['location']}")
+                    mismatches += 1
                 if proven and record["id"] != "O7" and not record["discharged"]:
                     print(f"{result['function']}: {record['id']} not discharged: {record['location']}")
                     mismatches += 1
@@ -70,7 +76,8 @@ def main():
                     print(f"{result['function']}: {record['id']} {record['location']}: "
                           f"recorded {record['result']}, replay {got[:200]}")
                     mismatches += 1
-    print(f"{proofs} proofs, {replayed} obligations replayed, {mismatches} mismatches")
+    print(f"{proofs} proofs, {replayed} obligations replayed, {mismatches} mismatches, "
+          f"{sets} recurrent sets")
     return 1 if mismatches or not replayed else 0
 
 

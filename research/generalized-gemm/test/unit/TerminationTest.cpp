@@ -1196,11 +1196,18 @@ static void testSolverFailures(const std::string &text) {
     options = fastOptions();
     options.limits.solver.resourceLimit = 1;
     CHECK(analyze(q, options).verdict.kind() == V::Unknown);
-    // Fuel never makes a refutation: a long cycle at low fuel is UNKNOWN.
+    // Fuel never makes a refutation: a long cycle at low fuel is UNKNOWN to replay. The
+    // refutation there is now comes from the other check, a recurrent set, and carries its
+    // witness and no replayed cycle.
     SemanticProgram cycle = m.import("h_even");
     options = fastOptions();
     options.limits.replayFuel = 10;
+    options.limits.recurrentSets = false;
     CHECK(analyze(cycle, options).verdict.kind() == V::Unknown);
+    options.limits.recurrentSets = true;
+    TerminationResult bySet = analyze(cycle, options);
+    CHECK(bySet.verdict.kind() == V::RefutedNonterminating);
+    CHECK(bySet.recurrence.has_value() && !bySet.witness.has_value());
   }
 
   // Term exhaustion is an UNKNOWN, not an exception.
@@ -2512,6 +2519,453 @@ static void testPerCutRanks() {
   }
 }
 
+static const char *recurrencePrograms = R"(
+func.func private @in6() -> i6 attributes {gg.pure_input}
+
+// As filter.cpp.c of benchmarks/cook_wdk: down by 4 until 0. It does not end where the
+// start is no multiple of 4, and comes round after 16 passes.
+func.func @step4(%n: i6) {
+  %z = arith.constant 0 : i6
+  %c = arith.constant 4 : i6
+  cf.br ^h(%n : i6)
+^h(%x: i6):
+  %g = arith.cmpi ne, %x, %z : i6
+  cf.cond_br %g, ^b, ^e
+^b:
+  %y = arith.subi %x, %c : i6
+  cf.br ^h(%y : i6)
+^e:
+  return
+}
+
+// As settings.c: up by 8 while the next value is at most n. It does not end where n is
+// at least the last multiple of 8.
+func.func @step8(%n: i6) {
+  %z = arith.constant 0 : i6
+  %c = arith.constant 8 : i6
+  cf.br ^h(%z : i6)
+^h(%i: i6):
+  %j = arith.addi %i, %c : i6
+  %g = arith.cmpi ule, %j, %n : i6
+  cf.cond_br %g, ^b, ^e
+^b:
+  %i1 = arith.addi %i, %c : i6
+  cf.br ^h(%i1 : i6)
+^e:
+  return
+}
+
+// Ends from every start.
+func.func @count_down(%n: i6) {
+  %z = arith.constant 0 : i6
+  %c = arith.constant 1 : i6
+  cf.br ^h(%n : i6)
+^h(%x: i6):
+  %g = arith.cmpi ne, %x, %z : i6
+  cf.cond_br %g, ^b, ^e
+^b:
+  %y = arith.subi %x, %c : i6
+  cf.br ^h(%y : i6)
+^e:
+  return
+}
+
+// The inner loop of ecdisp.c with its call replaced by a read: b goes down by what is read
+// at a counter that only grows. Where every cell is 0 it does not end.
+func.func @oracle_idle(%a: memref<16xi8>, %b0: i8) {
+  %z = arith.constant 0 : i8
+  %c0 = arith.constant 0 : i4
+  %one = arith.constant 1 : i4
+  cf.br ^h(%b0, %c0 : i8, i4)
+^h(%b: i8, %c: i4):
+  %g = arith.cmpi ne, %b, %z : i8
+  cf.cond_br %g, ^body, ^e
+^body:
+  %i = arith.index_castui %c : i4 to index
+  %v = memref.load %a[%i] : memref<16xi8>
+  %b1 = arith.subi %b, %v : i8
+  %c1 = arith.addi %c, %one : i4
+  cf.br ^h(%b1, %c1 : i8, i4)
+^e:
+  return
+}
+
+// The same inside a counting loop, as in ecdisp.c: two cuts, and the run stays at the
+// inner one.
+func.func @oracle_nest(%a: memref<16xi8>, %n: i8, %b0: i8) {
+  %z = arith.constant 0 : i8
+  %o8 = arith.constant 1 : i8
+  %c0 = arith.constant 0 : i4
+  %one = arith.constant 1 : i4
+  cf.br ^o(%z, %c0 : i8, i4)
+^o(%i: i8, %c: i4):
+  %go = arith.cmpi ult, %i, %n : i8
+  cf.cond_br %go, ^h(%b0, %c : i8, i4), ^e
+^h(%b: i8, %cc: i4):
+  %g = arith.cmpi ne, %b, %z : i8
+  cf.cond_br %g, ^body, ^latch
+^body:
+  %k = arith.index_castui %cc : i4 to index
+  %v = memref.load %a[%k] : memref<16xi8>
+  %b1 = arith.subi %b, %v : i8
+  %c1 = arith.addi %cc, %one : i4
+  cf.br ^h(%b1, %c1 : i8, i4)
+^latch:
+  %i1 = arith.addi %i, %o8 : i8
+  cf.br ^o(%i1, %cc : i8, i4)
+^e:
+  return
+}
+
+// Down by what a pure input returns: it does not end where every call returns 0.
+func.func @input_idle(%n: i6) {
+  %z = arith.constant 0 : i6
+  cf.br ^h(%n : i6)
+^h(%x: i6):
+  %g = arith.cmpi ne, %x, %z : i6
+  cf.cond_br %g, ^b, ^e
+^b:
+  %v = call @in6() : () -> i6
+  %y = arith.subi %x, %v : i6
+  cf.br ^h(%y : i6)
+^e:
+  return
+}
+
+// Round for ever, and a store on the way: a set would have to speak of the memory.
+func.func @writer(%a: memref<1xi8>) {
+  %z = arith.constant 0 : index
+  %zero = arith.constant 0 : i8
+  cf.br ^h
+^h:
+  %v = memref.load %a[%z] : memref<1xi8>
+  memref.store %v, %a[%z] : memref<1xi8>
+  %c = arith.cmpi eq, %v, %zero : i8
+  cf.cond_br %c, ^h, ^x
+^x:
+  return
+}
+)";
+
+/// The entry a recurrent set names, as the evaluator takes it.
+static EntryState entryOf(const SemanticProgram &p, const RecurrentSetWitness &w) {
+  EntryState entry;
+  entry.parameters = w.parameters;
+  for (const MemoryRoot &root : p.roots) {
+    RootData data;
+    uint64_t cells = 1;
+    for (unsigned d = 0; d < root.extents.size(); ++d) {
+      uint64_t extent = root.extents[d] >= 0
+                            ? (uint64_t)root.extents[d]
+                            : w.parameters[root.dimensionParameter[d]].getZExtValue();
+      data.shape.push_back(extent);
+      cells *= extent;
+    }
+    data.cells.assign(cells, w.fill[root.id]);
+    entry.memory.push_back(std::move(data));
+  }
+  return entry;
+}
+
+/// With no solver: the run from the witness's entry, `steps` long, never stops and never
+/// returns, and at each arrival at a cut with a set the set holds of the configuration.
+static bool runStaysInSets(const SemanticProgram &p, const RecurrentSetWitness &w,
+                           unsigned steps) {
+  EntryState entry = entryOf(p, w);
+  std::string error;
+  auto config = initialConfiguration(p, entry, RunLimits{}, error);
+  if (!config)
+    return false;
+  std::map<unsigned, Term> sets(w.sets.begin(), w.sets.end());
+  bool entered = false;
+  for (unsigned i = 0; i < steps; ++i) {
+    if (config->location == p.exitLocation())
+      return false;
+    if (stepConfiguration(p, entry, *config).stopped)
+      return false;
+    auto set = sets.find(config->location);
+    bool isCut = std::binary_search(w.cuts.begin(), w.cuts.end(), config->location);
+    if (isCut && set == sets.end())
+      return false; // A cut the witness has no set at.
+    if (set != sets.end()) {
+      auto value = evaluateTerm(p, entry, *config, set->second);
+      if (!value || value->isZero())
+        return false;
+      entered = true;
+    }
+  }
+  return entered;
+}
+
+static void testRecurrentSets() {
+  Module m(recurrencePrograms);
+  ImportOptions on;
+  on.pureInputCalls = true;
+  on.indexBitWidth = 32;
+  // Replay as good as off: four steps, and no entry with a memory of more than four cells.
+  TerminationOptions blind = fastOptions();
+  blind.limits.replayFuel = 4;
+  blind.limits.replayCells = 4;
+  TerminationOptions blindWithout = blind;
+  blindWithout.limits.recurrentSets = false;
+  auto refuted = [&](const SemanticProgram &p, const RecurrentSetWitness &w,
+                     const ParameterScope &scope = {}, SmtBackend *backend = nullptr) {
+    return verifyNonterminationWitness(p, scope, w, TerminationLimits{},
+                                       backend ? *backend : z3Backend)
+               .verdict.kind() == V::RefutedNonterminating;
+  };
+
+  struct Case {
+    const char *name;
+    bool infinite;  // By running it, where it can be run: every entry, every input.
+    bool exhaustive;
+    unsigned cutsWithSets;
+  } cases[] = {
+      {"step4", true, true, 1},       {"step8", true, true, 1},
+      {"oracle_idle", true, false, 1}, {"oracle_nest", true, false, 2},
+      {"input_idle", true, true, 1},
+  };
+  for (const Case &c : cases) {
+    SemanticProgram p = m.import(c.name, on);
+    CHECK(p.isSupported());
+    if (!p.isSupported())
+      continue;
+    if (c.exhaustive)
+      CHECK(everyRun(p).infinite == c.infinite);
+    // Replay alone, with its default fuel and cells, sees the cycle of each: the two ways
+    // to a refuted verdict agree.
+    TerminationResult replayed = analyze(p);
+    CHECK(replayed.verdict.kind() == V::RefutedNonterminating);
+    CHECK(replayed.witness.has_value() && !replayed.recurrence.has_value());
+    // Blind replay: nothing without the search, and with it a recurrent set.
+    CHECK(analyze(p, blindWithout).verdict.kind() == V::Unknown);
+    TerminationResult result = analyze(p, blind);
+    if (result.verdict.kind() != V::RefutedNonterminating)
+      fprintf(stderr, "%s: %s (%s)\n", c.name,
+              stringifyTerminationVerdict(result.verdict.kind()),
+              result.verdict.reason().c_str());
+    CHECK(result.verdict.kind() == V::RefutedNonterminating);
+    CHECK(result.recurrence.has_value() && !result.witness.has_value());
+    CHECK(result.conflict.empty() && !result.certificate);
+    if (!result.recurrence)
+      continue;
+    const RecurrentSetWitness &w = *result.recurrence;
+    CHECK(w.sets.size() == c.cutsWithSets);
+    // N0 to N4 are in the records, each discharged, and N2 to N4 at least once each.
+    std::map<std::string, unsigned> count;
+    for (const ObligationRecord &record : result.records)
+      if (record.id[0] == 'N') {
+        CHECK(record.discharged);
+        CHECK(record.id == "N0" || !record.script.empty());
+        std::string why;
+        CHECK(record.id == "N0" || isPlainScript(record.script, why));
+        // In QF_BV: no array is declared.
+        CHECK(record.script.find("Array") == std::string::npos);
+        ++count[record.id];
+      }
+    CHECK(count["N0"] == 1 && count["N1"] >= 1 && count["N2"] == 1);
+    CHECK(count["N3"] == c.cutsWithSets && count["N4"] == c.cutsWithSets);
+    // The check alone, and the run itself with no solver.
+    CHECK(refuted(p, w));
+    CHECK(runStaysInSets(p, w, 4096));
+    std::string why;
+    for (const auto &[cut, set] : w.sets)
+      CHECK(adoptProofTerm(p, set, why) != nullptr); // no pure input, no memory
+
+    // What is refused. A set of every state: the state that leaves is in it.
+    RecurrentSetWitness all = w;
+    for (auto &[cut, set] : all.sets)
+      set = p.terms->boolean(true);
+    CHECK(!refuted(p, all));
+    // A set of no state.
+    RecurrentSetWitness none = w;
+    for (auto &[cut, set] : none.sets)
+      set = p.terms->boolean(false);
+    CHECK(!refuted(p, none));
+    // No set, a cut missing, cuts out of order, an entry path that is none.
+    RecurrentSetWitness bare = w;
+    bare.sets.clear();
+    CHECK(!refuted(p, bare));
+    RecurrentSetWitness uncut = w;
+    uncut.cuts.clear();
+    CHECK(!refuted(p, uncut));
+    RecurrentSetWitness path = w;
+    path.entryPath.clear();
+    CHECK(!refuted(p, path));
+    path = w;
+    path.entryPath.push_back(path.entryPath.back());
+    CHECK(!refuted(p, path));
+    // A set at a location that is no cut, and a set twice.
+    RecurrentSetWitness stray = w;
+    stray.sets.push_back({p.locationCount, p.terms->boolean(true)});
+    CHECK(!refuted(p, stray));
+    RecurrentSetWitness twice = w;
+    twice.sets.push_back(twice.sets.front());
+    CHECK(!refuted(p, twice));
+    // An entry that is none: a value missing, a width wrong, a fill missing.
+    RecurrentSetWitness entry = w;
+    entry.parameters.pop_back();
+    CHECK(!refuted(p, entry));
+    entry = w;
+    entry.parameters.back() = entry.parameters.back().zext(
+        entry.parameters.back().getBitWidth() + 1);
+    CHECK(!refuted(p, entry));
+    entry = w;
+    entry.fill.push_back(APInt(8, 0));
+    CHECK(!refuted(p, entry));
+    // An entry outside the scope.
+    ParameterScope elsewhere;
+    elsewhere.allParameters = false;
+    unsigned width = p.parameters.back().sort.width;
+    APInt other = w.parameters.back() + 1;
+    elsewhere.ranges.push_back({p.parameters.back().id, other, other});
+    if (p.parameters.back().kind != Parameter::Input)
+      CHECK(!refuted(p, w, elsewhere));
+    (void)width;
+    // A solver that does not answer, at each query in turn, and one that answers sat.
+    unsigned queries = count["N1"] + count["N2"] + count["N3"] + count["N4"];
+    for (unsigned k = 0; k < queries; ++k) {
+      ScriptedBackend silent;
+      silent.rule = [k](const std::string &, unsigned i) -> std::optional<SmtAnswer> {
+        if (i == k)
+          return SmtAnswer::Unknown;
+        return std::nullopt;
+      };
+      CHECK(!refuted(p, w, {}, &silent));
+    }
+    ScriptedBackend yes;
+    yes.rule = [](const std::string &, unsigned) -> std::optional<SmtAnswer> {
+      return SmtAnswer::Sat;
+    };
+    CHECK(!refuted(p, w, {}, &yes));
+    // Every other value of each parameter in turn: where the check still says refuted, the
+    // run from that entry stays in the sets (for the small ones, every value is tried).
+    for (const Parameter &x : p.parameters) {
+      unsigned w0 = x.sort.width;
+      for (uint64_t v = 0; v < (uint64_t(1) << std::min(w0, 6u)); ++v) {
+        RecurrentSetWitness moved = w;
+        moved.parameters[x.id] = APInt(w0, v);
+        if (refuted(p, moved))
+          CHECK(runStaysInSets(p, moved, 4096));
+      }
+    }
+    // The other fill: every cell 1, and the loop that reads it ends.
+    if (!p.roots.empty()) {
+      RecurrentSetWitness ones = w;
+      for (APInt &value : ones.fill)
+        value = APInt(value.getBitWidth(), 1);
+      CHECK(!refuted(p, ones));
+      CHECK(!runStaysInSets(p, ones, 4096));
+    }
+  }
+
+  // A set that names the pure input: refused as in a certificate.
+  {
+    SemanticProgram p = m.import("input_idle", on);
+    TerminationResult result = analyze(p, blind);
+    CHECK(result.recurrence.has_value());
+    if (result.recurrence) {
+      RecurrentSetWitness named = *result.recurrence;
+      const Parameter *input = nullptr;
+      for (const Parameter &x : p.parameters)
+        if (x.kind == Parameter::Input)
+          input = &x;
+      CHECK(input != nullptr);
+      if (input) {
+        // Every call returns the entry's value: 0 here, and with 1 the loop ends.
+        CHECK(named.parameters[input->id].isZero());
+        Term names = p.terms->icmp(Predicate::Eq, p.terms->param(input->id, input->sort),
+                                   p.terms->bv(APInt(input->sort.width, 0)));
+        for (auto &[cut, set] : named.sets)
+          set = p.terms->logicalAnd(set, names);
+        RecurrenceOutcome checked = verifyNonterminationWitness(
+            p, {}, named, TerminationLimits{}, z3Backend);
+        CHECK(checked.verdict.kind() == V::Unknown);
+        CHECK(checked.verdict.reason().find("pure input") != std::string::npos);
+        RecurrentSetWitness one = *result.recurrence;
+        one.parameters[input->id] = APInt(input->sort.width, 1);
+        CHECK(!refuted(p, one));
+      }
+    }
+  }
+
+  // A loop that ends from every start: proven, nothing searched, and no set by hand.
+  {
+    SemanticProgram p = m.import("count_down");
+    CHECK(!everyRun(p).infinite);
+    TerminationResult result = analyze(p, blind);
+    CHECK(result.verdict.kind() == V::ProvenTerminating && !result.recurrence);
+    RecurrentSetWitness w;
+    w.cuts = computeCutSet(p);
+    PathSet set = enumerateCutPaths(p, w.cuts);
+    for (const CutPath &path : set.paths)
+      if (path.fromEntry && path.to != p.exitLocation())
+        w.entryPath = path.transitions;
+    unsigned x = 0;
+    for (const StateVar &s : p.state)
+      if (s.kind == StateVar::BlockArgument)
+        x = s.id;
+    Term state = p.terms->state(x, p.state[x].sort);
+    Term zero = p.terms->bv(APInt(6, 0));
+    Term candidates[] = {
+        p.terms->boolean(true),
+        p.terms->icmp(Predicate::Ne, state, zero),
+        p.terms->icmp(Predicate::Ugt, state, p.terms->bv(APInt(6, 1))),
+        p.terms->icmp(Predicate::Eq, p.terms->trunc(state, 1), p.terms->bv(APInt(1, 1))),
+        p.terms->icmp(Predicate::Eq, state, p.terms->bv(APInt(6, 63))),
+    };
+    for (uint64_t n : {0u, 1u, 63u})
+      for (Term candidate : candidates) {
+        w.parameters = {APInt(6, n)};
+        w.sets = {{w.cuts.front(), candidate}};
+        CHECK(!refuted(p, w));
+      }
+  }
+
+  // A path that writes memory: refused before any query, whatever the set.
+  {
+    SemanticProgram p = m.import("writer", on);
+    CHECK(p.isSupported());
+    TerminationResult result = analyze(p, blind);
+    CHECK(!result.recurrence);
+    RecurrentSetWitness w;
+    w.cuts = computeCutSet(p);
+    PathSet set = enumerateCutPaths(p, w.cuts);
+    for (const CutPath &path : set.paths)
+      if (path.fromEntry && path.to != p.exitLocation())
+        w.entryPath = path.transitions;
+    w.fill = {APInt(8, 0)};
+    w.sets = {{w.cuts.front(), p.terms->boolean(true)}};
+    RecurrenceOutcome checked =
+        verifyNonterminationWitness(p, {}, w, TerminationLimits{}, z3Backend);
+    CHECK(checked.verdict.kind() == V::Unknown);
+    CHECK(checked.verdict.reason().find("writes memory") != std::string::npos);
+    for (const ObligationRecord &record : checked.records)
+      CHECK(record.id == "N0" && !record.discharged);
+  }
+
+  // A function lowered from structured loops: refused, as its replayed cycle is.
+  {
+    Module lowered(memoryPrograms);
+    ImportOptions options;
+    options.indexBitWidth = 32;
+    options.lowerStructured = true;
+    SemanticProgram p = lowered.import("structured", options);
+    if (p.isSupported() && p.structuredLoweringApplied) {
+      RecurrentSetWitness w;
+      w.cuts = computeCutSet(p);
+      for (const Parameter &x : p.parameters)
+        w.parameters.push_back(APInt(x.sort.width, 0));
+      RecurrenceOutcome checked =
+          verifyNonterminationWitness(p, {}, w, TerminationLimits{}, z3Backend);
+      CHECK(checked.verdict.kind() == V::Unknown);
+      CHECK(checked.verdict.reason().find("lowered") != std::string::npos);
+    } else {
+      CHECK(false && "the structured function is imported lowered");
+    }
+  }
+}
+
 int main(int argc, char **argv) {
   if (argc != 3) {
     fprintf(stderr, "usage: %s loops4.mlir loops8.mlir\n", argv[0]);
@@ -2534,6 +2988,7 @@ int main(int argc, char **argv) {
   testReviewFindings();
   testPureInputs();
   testPerCutRanks();
+  testRecurrentSets();
   testCatalogue(wide);
   testPeriodic(wide);
   testExhaustive(small);

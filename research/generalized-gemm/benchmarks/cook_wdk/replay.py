@@ -37,7 +37,7 @@ def main():
     ap.add_argument("files", nargs="+")
     a = ap.parse_args()
     z3 = z3_class()(a.z3_library)
-    proofs = replayed = mismatches = skipped = 0
+    proofs = replayed = mismatches = skipped = sets = 0
     for path in sorted(a.files):
         name = os.path.splitext(os.path.basename(path))[0]
         try:
@@ -51,8 +51,14 @@ def main():
         for result in results:
             proven = result["verdict"].startswith("PROVEN")
             proofs += proven
+            # A refutation by a recurrent set: N0 to N4, each discharged.
+            by_set = result["verdict"] == "REFUTED_NONTERMINATING" and "recurrent_set" in result
+            sets += by_set
             own = bad = 0
             for record in result.get("obligations", []):
+                if by_set and record["id"].startswith("N") and not record["discharged"]:
+                    print(f"{name}: {record['id']} not discharged: {record['location']}")
+                    bad += 1
                 if proven and record["id"] != "O7" and not record["discharged"]:
                     print(f"{name}: {record['id']} not discharged: {record['location']}")
                     bad += 1
@@ -68,7 +74,7 @@ def main():
             mismatches += bad
             print(f"{name}\t{result['verdict']}\t{own} replayed\t{bad} mismatches")
     print(f"{proofs} proofs, {replayed} obligations replayed, {mismatches} mismatches, "
-          f"{skipped} programs without a report")
+          f"{skipped} programs without a report, {sets} recurrent sets")
     return 1 if mismatches or not replayed else 0
 
 

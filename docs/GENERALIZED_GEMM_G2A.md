@@ -10,6 +10,8 @@ Decisions recorded on 2026-11-01:
 1. Four verdicts with exact distinctions. `IF_DEFINED` is never promoted.
 2. Minimal additive exports from G1, with no change to its behaviour.
 3. `REFUTED_NONTERMINATING` only from an exact, replayed, complete-state cycle.
+   (Since 2026-12-19 also from a recurrent set, checked by N0 to N4: "A recurrent set"
+   below. The decision of 2026-11-01 stands as written for the replayed cycle.)
 4. P2b is an optional rank proposer. Its verdicts are not read.
 5. The FSM branch is not integrated. SCCs are computed over G1 transitions.
 
@@ -27,11 +29,12 @@ covers those too, and stands. A cycle does not refute the source, so it gives
 | --- | --- |
 | `PROVEN_TERMINATING` | Every run returns |
 | `PROVEN_TERMINATING_IF_DEFINED` | No run is infinite, but a run may stop on a side condition. Undefined behaviour allows anything, so this says nothing about a compiled program on such a run |
-| `REFUTED_NONTERMINATING` | One entry in the domain, replayed exactly, repeats a complete configuration |
+| `REFUTED_NONTERMINATING` | One entry in the domain, replayed exactly, repeats a complete configuration; or one entry in the domain has a recurrent set (N0 to N4) |
 | `UNKNOWN` | Anything else, including every failure. It never implies nontermination |
 
 `CheckedVerdict` has no public constructor for the first three. They come only
-from `checkCertificate` and `verifyNonterminationWitness`. Proposers are in a
+from `checkCertificate` and `verifyNonterminationWitness` (two forms: the replayed
+cycle and the recurrent set). Proposers are in a
 separate library that the checker does not link.
 
 A proven verdict comes with a report per side-condition kind (UB, underspecified,
@@ -144,7 +147,8 @@ result is proven by O3 and O4 in the checker.
 values, with Brent's algorithm in constant space. Each cycle is re-verified from
 its entry by `verifyNonterminationWitness`: the configuration after `prefix`
 steps must equal, in location, state, shadow and every memory cell, the one
-`period` steps later. A cycle beyond the fuel is `UNKNOWN`.
+`period` steps later. A cycle beyond the fuel is `UNKNOWN` to replay; a recurrent set
+is then looked for ("A recurrent set" below).
 
 If a replay contradicts a proof, the verdict becomes `UNKNOWN` and `conflict` is
 set. That would be a defect, and neither side is believed.
@@ -198,7 +202,8 @@ the same code.
   in an O7 only leaves that stop Unknown until the assumption is authorized.
 - The model has `nsw` poison, not C's immediate overflow, and a dead overflow is
   invisible to it. A C-level claim needs the front end to preserve that.
-- Replay fuel limits refutation, never a proof. A long cycle gives `UNKNOWN`.
+- Replay fuel limits refutation, never a proof. A long cycle gives `UNKNOWN`, unless a
+  recurrent set is found for it.
 
 ## Left for G2b
 
@@ -620,3 +625,101 @@ obligations, 0 mismatches. The 61 benchmark programs (`benchmarks/cook_wdk/READM
 rank per cut"): one verdict changes in each mode, cvsndrcv from TIMEOUT to
 PROVEN_TERMINATING; replay 50 proofs and 959 obligations (`call`), 51 and 1052 (`oracle`),
 0 mismatches.
+
+## A recurrent set (2026-12-19, base 59379cb)
+
+### What was missing
+
+A refuted verdict came from one thing: an entry replayed exactly until a complete
+configuration repeats (`verifyNonterminationWitness`, the form with `prefix` and
+`period`). Three kinds of run that never end were out of its reach:
+
+- the configuration repeats only after more steps than the fuel (`replayFuel`, 2^18): a
+  count down by 4 until 0, from a start that is no multiple of 4, comes round after 2^30
+  passes (filter.cpp.c of `benchmarks/cook_wdk`; settings.c likewise);
+- a counter beside the loop only grows, so nothing repeats until it wraps (the read
+  counter of the benchmark's `oracle` mode);
+- no entry can be made at all: an argument memory of 2^32 cells is above `replayCells`
+  (2^16), so nothing is replayed (every `oracle` program with a call in a loop, ecdisp
+  among them).
+
+### The witness and its check (trusted)
+
+`RecurrentSetWitness` (`TerminationCertificate.h`): one entry, given as a value for every
+parameter (a pure input's among them: every call returns it, which is what the evaluator
+does with an entry) and one value for every cell of each function-argument root; a cut
+set; the path from the entry into the first set; and a set of states, a term over state
+and shadow, at some of the cuts. A set at a cut may be one state (the run's way in) or
+many (where it stays), so a prefix needs nothing of its own.
+
+Every formula is taken at that entry by `underPolicy` (`TerminationObligations.cpp`): a
+parameter leaf is its value, and a load from an argument root, whose memory is the root as
+it was at the entry, is the root's fill. What is left has state and shadow leaves only:
+QF_BV, no array, no quantifier, and no choice of input left to make. Then
+(`verifyNonterminationWitness`, the form with a `RecurrentSetWitness`):
+
+| | expects | |
+|---|---|---|
+| N0 | structural | supported, not lowered from structured loops; the parameters in the scope, no dimension negative; the cuts break every cycle; the sets well-sorted over state and shadow (`adoptProofTerm`: a pure input is refused as in a certificate); the entry path exists and ends at a set; no path between the sets writes memory or passes a stop with a float in it |
+| N1 | unsat | at each block of those paths: no guard holds, or two (O2's formula) |
+| N2 | unsat | a state at the entry that does not take the entry path into the set at its end. State is free at the entry but for the pending value of a pure input call, which is the entry's value of the input, as `initialConfiguration` starts it |
+| N3 | unsat | at each cut with a set: a state of the set that takes no path into a set |
+| N4 | sat | at each cut with a set: the set has a state |
+
+A path's condition (`CutPaths.h`) is its guards and the absence of every stop of the
+blocks it leaves, but for a stop with a float in it, which N0 refuses; and a path that
+goes to the exit is not among those of N3. So N3 says: from every state of a set, the
+program goes on, without a stop and without returning, to a state of a set. With N1 (that
+path is the one taken) and N2 (the run from the entry gets into a set), by induction on
+the cuts passed: the run from the entry never ends. N4 follows from N2 for the set the run
+enters and is asked of every set all the same; a witness with an empty set is refused.
+
+No path between the sets writes memory, so the memory of every configuration of the run
+is the entry's, and the fill is the value of every load in bounds (out of bounds is a
+stop of the block, in the path's condition). The entry is in the domain: defined
+parameters in the scope, every argument cell initialized.
+
+What this rests on that the replayed cycle does not: the path relation (the symbolic
+transition of a path between cuts), which O0 to O7 rest on too. The replayed cycle rests
+on the evaluator alone. O0 to O7, `adoptProofTerm` and the scope are as they were.
+
+### The search (untrusted)
+
+`TerminationRecurrence.cpp`, called from `analyzeTermination` only after replay, where
+there is no proof, no replayed cycle and no conflict, and only at the entries replay did
+not settle (no entry could be made, or the fuel ran out; an entry that returned or
+stopped is not tried). At each, with every cell 0 and then 1:
+
+1. The run is followed from cut to cut, `maxRecurrenceSteps` (4) cuts, by asking the
+   solver which path's condition holds of the one state and for the values after it.
+2. At the cuts of the last arrivals the state is generalized. Of each variable three
+   things are claimed, each weaker than the one before: it is the value it arrived with;
+   its low 4, 3, 2 or 1 bits are that value's (what a step by a multiple of 2^k keeps);
+   it is not poison. Houdini over the paths between those cuts lowers a claim a path does
+   not keep. A counter that only grows keeps none and is not mentioned: the set is over
+   the rest. At the cuts before them the set is the one state the run arrived with.
+3. The closure (N3's formula) is asked here first; what passes is given to the check.
+
+Its limits (`TerminationLimits`: entries 12, queries 600, witnesses checked 16) are the
+search's; the check reads none of them. `--recurrent-sets=false` switches it off.
+
+### What it does not find
+
+A set that needs a relation between two variables (x < y kept by both moving), an input
+that must differ from call to call, a memory that is not one value throughout, or a loop
+that writes memory. The check would take a set with a relation; the search does not make
+one. A loop that writes is refused by N0.
+
+
+### Validation (2026-12-19)
+
+Termination unit test: 158423 checks, 0 failures. lit: 52 of 52. `term_widths.mlir`
+was changed for it: its `b2_wrap` (a cycle of 2^31 steps) was expected UNKNOWN and is now
+refuted, so the test asks UNKNOWN with `--recurrent-sets=false` and the refutation by
+default. The catalogue's proofs given again to the Z3 library
+(`replay_obligations.py`, run alone): 74 proofs, 924 obligations, 0 mismatches, 9
+recurrent sets. The 61 benchmark programs (`benchmarks/cook_wdk/README.md`, "A recurrent
+set"): the proofs are as before (46 and 4 `call`, 47 and 4 `oracle`); filter.cpp and
+settings in both modes, and ecdisp, voice.cpp and wavepcistream3.cpp in the `oracle` mode,
+go from UNKNOWN to REFUTED_NONTERMINATING; replay 50 proofs and 973 obligations (`call`),
+51 and 1097 (`oracle`), 0 mismatches.

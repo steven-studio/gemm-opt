@@ -1,7 +1,7 @@
 //===- TerminationCertificate.h - The G2a proof checker ---------*- C++ -*-===//
 //
 // checkCertificate is the only authority for a proven verdict, and
-// verifyNonterminationWitness the only one for a refuted verdict. CheckedVerdict
+// verifyNonterminationWitness (its two forms) the only one for a refuted verdict. CheckedVerdict
 // has no public constructor for any of them, so a proposer cannot issue one:
 // proposers do not even link against the code that can. See
 // docs/GENERALIZED_GEMM_G2A.md for the proof rule.
@@ -11,7 +11,9 @@
 //     run may stop on a side condition. Undefined behaviour permits anything,
 //     so this says nothing about the compiled program on such a run.
 //   REFUTED_NONTERMINATING: one entry in the domain, replayed exactly, repeats
-//     a complete configuration.
+//     a complete configuration; or one entry in the domain has a recurrent set,
+//     N0 to N4 below: sets of states at cuts that the run from it enters and
+//     that no state of them leaves.
 //   UNKNOWN: anything else. It never implies nontermination.
 //
 // The domain is the given parameter scope, defined parameters and fully
@@ -132,6 +134,13 @@ struct TerminationLimits {
   unsigned maxInvariantCegisRounds = 100, maxInvariantCegisQueries = 200;
   uint64_t replayFuel = 1u << 18, replayCells = 1u << 16;
   unsigned maxReplayEntries = 96;
+  // The search for a recurrent set (TerminationRecurrence.cpp), where neither a proof nor a
+  // replayed cycle was found: the entries it is tried at, the cuts it follows a run through
+  // at each, its solver queries in all, and the witnesses it may hand to
+  // verifyNonterminationWitness. Proposer limits: the check reads none. false: not searched.
+  bool recurrentSets = true;
+  unsigned maxRecurrenceEntries = 12, maxRecurrenceSteps = 4;
+  unsigned maxRecurrenceQueries = 600, maxRecurrenceCandidates = 16;
 };
 
 struct CheckOptions {
@@ -187,6 +196,53 @@ CheckedVerdict verifyNonterminationWitness(const SemanticProgram &program,
                                            const ParameterScope &scope,
                                            const NonterminationWitness &witness,
                                            uint64_t maxCells);
+
+/// Untrusted data: a recurrent set. `parameters` and `fill` name one entry: these
+/// parameter values, a pure input's among them (every call returns it, as in the
+/// evaluator), and every cell of each function-argument root holding the root's fill.
+/// `sets` are terms over state and shadow at some cuts of `cuts`; `entryPath` is the path
+/// from the entry, by its transitions, that the run takes into one of them.
+struct RecurrentSetWitness {
+  std::vector<llvm::APInt> parameters, fill;
+  llvm::SmallVector<unsigned> cuts; // Sorted. A cut set of the whole program.
+  llvm::SmallVector<unsigned> entryPath;
+  std::vector<std::pair<unsigned, Term>> sets; // One per named cut.
+  std::string origin; // How it was found. Not evidence.
+};
+
+struct RecurrenceOutcome {
+  CheckedVerdict verdict = CheckedVerdict::unknown("not checked");
+  std::vector<ObligationRecord> records; // N0 to N4.
+};
+
+/// The second source of a refuted verdict. With every formula taken at the witness's entry
+/// (TerminationObligations.h, underPolicy: no parameter and no memory is left in it):
+///
+///   N0  structural: a supported program that was not lowered from structured loops; the
+///       parameters in the scope and no dimension negative; `cuts` breaks every cycle; the
+///       sets well-sorted terms over state and shadow, one per named cut (a pure input is
+///       refused as in a certificate); the entry path exists and ends at a cut with a set.
+///       No path used below writes memory, and no block on one has a stop with a float in
+///       it, which a path's condition would leave out.
+///   N1  unsat, at each block of a path used below: no guard, or two (O2's formula). So a
+///       state that satisfies a path's condition takes that path and no other.
+///   N2  unsat: a state at the entry that does not take the entry path into the set at its
+///       end. State is free at the entry, as in CutPaths.h, but for the pending value of
+///       a pure input call, which is the entry's value of the input (initialConfiguration).
+///   N3  unsat, at each cut with a set: a state of the set that takes no path to a cut with
+///       a set, into that set. A path's condition says that no block on it stops and that
+///       it does not end at the exit.
+///   N4  sat, at each cut with a set: the set has a state. (N2 implies it of the set the run
+///       enters; it is asked of every set, and a witness with an empty one is refused.)
+///
+/// N1 to N3 give, by induction on the cuts a run passes: the run from the entry never
+/// stops and never returns. Unlike the replayed cycle, which rests on the evaluator alone,
+/// this rests on the path relation that O0 to O7 rest on.
+RecurrenceOutcome verifyNonterminationWitness(const SemanticProgram &program,
+                                              const ParameterScope &scope,
+                                              const RecurrentSetWitness &witness,
+                                              const TerminationLimits &limits,
+                                              SmtBackend &backend);
 
 bool sameConfiguration(const Configuration &a, const Configuration &b);
 
