@@ -723,3 +723,54 @@ set"): the proofs are as before (46 and 4 `call`, 47 and 4 `oracle`); filter.cpp
 settings in both modes, and ecdisp, voice.cpp and wavepcistream3.cpp in the `oracle` mode,
 go from UNKNOWN to REFUTED_NONTERMINATING; replay 50 proofs and 973 obligations (`call`),
 51 and 1097 (`oracle`), 0 mismatches.
+
+## A short replay before the search (2026-12-19, base 1dc73cc)
+
+### What was slow
+
+The driver looked for a proof first (invariants, ranks, the invariants by CEGIS, the
+ranks again) and replayed afterwards. For a loop that does not terminate that search is
+made in full and finds nothing. Measured on 16 SV-COMP tasks with the expected verdict
+false that gave no answer in 60 s (below): with 300 s, 14 are refuted, each by a replay
+that repeats a configuration after 4 to 9 steps, after 63 to 282 s of which nearly all is
+the proposer's queries; 60% of the solver's time on the 16 is spent in queries it leaves
+undecided.
+
+### What is done
+
+`analyzeTermination`, after the query on the domain and before anything else: the
+boundary entries (`parameterPoints`; no model of a failed obligation exists yet) are
+replayed for at most `replayFirstFuel` steps each (4096; 16 times that in all, and never
+more than `replayFuel`). A cycle found is given to `verifyNonterminationWitness`, the
+same check as after the search; if it accepts, the verdict is REFUTED_NONTERMINATING and
+no proof is looked for. Otherwise everything is as before, the replay after the search
+and the recurrent sets included. `--replay-first=false` switches it off.
+
+Nothing trusted is changed: `TerminationLimits::replayFirst` and `replayFirstFuel` are
+read by the driver alone.
+
+### What changes with it
+
+- The witness of a refutation may be another one: the entry is a boundary value, where
+  before it could be the model of a failed obligation.
+- A refuted function reports no proposer statistics (0 queries).
+- A proof and a cycle that disagree were reported as a conflict (verdict UNKNOWN); the
+  cycle is now verified before a proof is asked for, so on this way the conflict is not
+  seen and the verdict is the refutation. The unit test with a solver that lies holds
+  both: the conflict with `replayFirst = false`, the refutation by default.
+
+### Validation (2026-12-19)
+
+Termination unit test: 158159 checks, 0 failures. lit: 53 of 53
+(`term_replay_first.mlir` is new). The 61 benchmark programs
+(`benchmarks/cook_wdk/README.md`, "A short replay before the search"): no verdict
+changes; replay 50 proofs and 973 obligations (`call`), 51 and 1097 (`oracle`), 0
+mismatches.
+
+137 SV-COMP termination tasks (sv-benchmarks 7512b3bc: the 34 of
+`BitVectors-Termination.set` and the 103 of `termination-restricted-15`; converted by
+`cook_wdk/convert.py --nondet call` for an LP64 target, 60 s of wall time each, four at a
+time; the tasks and results are not in this repository): 14 tasks go from no answer in
+60 s to a correct false in about 0.01 s each, no other answer changes, and no answer is
+wrong before or after. Correct true 78, correct false 29 to 43, without an answer 30 to
+16.

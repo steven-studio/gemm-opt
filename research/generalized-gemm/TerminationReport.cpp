@@ -89,6 +89,11 @@ static cl::opt<unsigned> leastRounds(
              "--farkas-ranks=false); any other value leaves it as --farkas-ranks says"));
 static cl::opt<unsigned> checkerQueries("max-checker-queries", cl::init(4096));
 static cl::opt<unsigned> maxPaths("max-paths", cl::init(512));
+static cl::opt<bool> replayFirst(
+    "replay-first",
+    cl::desc("replay the boundary entries for a few steps before any search for a proof: "
+             "a short cycle is refuted without the search"),
+    cl::init(true));
 static cl::opt<uint64_t> replayFuel("replay-fuel", cl::init(1u << 18));
 static cl::opt<std::string> authorize(
     "authorize", cl::init(""), cl::desc("comma separated assumption names"));
@@ -346,6 +351,7 @@ int main(int argc, char **argv) {
     options.limits.maxCheckerQueries = checkerQueries;
     options.limits.paths.maxPaths = maxPaths;
     options.limits.replayFuel = replayFuel;
+    options.limits.replayFirst = replayFirst;
     llvm::SmallVector<llvm::StringRef> names;
     llvm::StringRef(authorize).split(names, ',', -1, /*KeepEmpty=*/false);
     for (llvm::StringRef name : names)

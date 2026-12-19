@@ -134,6 +134,10 @@ struct TerminationLimits {
   unsigned maxInvariantCegisRounds = 100, maxInvariantCegisQueries = 200;
   uint64_t replayFuel = 1u << 18, replayCells = 1u << 16;
   unsigned maxReplayEntries = 96;
+  /// A replay of at most replayFirstFuel steps an entry, at the boundary values, before
+  /// the search for a proof (the driver's; no check reads it).
+  bool replayFirst = true;
+  uint64_t replayFirstFuel = 1u << 12;
   // The search for a recurrent set (TerminationRecurrence.cpp), where neither a proof nor a
   // replayed cycle was found: the entries it is tried at, the cuts it follows a run through
   // at each, its solver queries in all, and the witnesses it may hand to
