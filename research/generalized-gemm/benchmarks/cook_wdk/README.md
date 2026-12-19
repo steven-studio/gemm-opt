@@ -91,7 +91,8 @@ the sources declare `int nondet();` or nothing. What a function is can therefore
 read from the IR, and is said by a list, in `convert.py`:
 
 - **A pure input**: the name is on the list (`nondet`; `--pure-input NAME` adds one) and
-  the call passes no argument. In a cycle and with `--nondet=call` the call is written
+  the call passes no argument (since 2026-12-19 a listed name is a pure input with
+  arguments as well: "A device read given as a pure input", below). In a cycle and with `--nondet=call` the call is written
   to a declaration with the attribute `gg.pure_input`, which the termination analysis
   reads as: any value at each call, and nothing else done
   (`docs/GENERALIZED_GEMM_G2A.md`, "Pure input calls"). This is the benchmark's reading
@@ -232,3 +233,39 @@ In `test/lit/term_cook_wdk.mlir` the loop after filter.cpp.c is now refuted;
 `test/lit/term_recurrent_set.mlir` holds loops of the three shapes (a step of four as in
 filter.cpp, of eight as in settings, a memory too large to replay as in ecdisp), written
 by hand.
+
+## A device read given as a pure input (2026-12-19, base a2abdfe)
+
+`convert.py --pure-input NAME` now holds for a call with arguments too: the call is written
+to a declaration with `gg.pure_input` and its arguments are not passed on. This is a claim
+about NAME by whoever gives the option, which nothing checks: the result is any value at
+each call whatever the arguments, and the call does nothing else, to what they point at
+included. `conversion.tsv` says of each such call `arguments not passed on`, and the first
+line of the file names the option. Without the option the output is byte for byte that of
+`mlir-call-pure/` (the 61 files and `conversion.tsv` compared). The analysis is not
+changed: it reads a declaration without arguments, as before.
+
+`mlir-call-port/` and `results-call-port/`: `--pure-input READ_PORT_UCHAR`, the same
+command and limits otherwise. One file differs from `mlir-call-pure/`, common.cpp, in the
+declaration and the call of `READ_PORT_UCHAR` (common.cpp.c:20, a read of a device port in
+the loop's condition). Before: `results-call-p3/`.
+
+| | proven | if-defined | refuted | unknown | wall |
+|---|---|---|---|---|---|
+| before | 46 | 4 | 9 | 2 | 110 s |
+| after | 47 | 4 | 9 | 1 | 111 s |
+
+One row changes: common.cpp, labelled terminating, from UNKNOWN (`unsupported:
+ExternalCall: external_READ_PORT_UCHAR_i8`, 0.00 s) to PROVEN_TERMINATING (0.14 s, 30
+queries, origin `T1 guard distance`), as in the `oracle` mode. No verdict is against a
+label. Replay (`replay.py --wall 120`): 51 proofs, 986 obligations replayed, 0 mismatches,
+2 recurrent sets, no program without a report.
+
+The proof of common.cpp holds under the claim above and is not a proof about the device.
+`min` (ecdisp.c:21) is not given as a pure input: its result is a function of its
+arguments. ecdisp stays UNKNOWN in this mode.
+
+    python3 convert.py --clang-dir /usr/lib/llvm-18/bin --out mlir-call-port --nondet call \
+        --pure-input READ_PORT_UCHAR --mlir-opt <llvm build>/bin/mlir-opt src/*.c
+    python3 run.py --driver <build>/generalized-gemm-termination-report --mlir mlir-call-port \
+        --out results-call-port --wall 60 --jobs 1

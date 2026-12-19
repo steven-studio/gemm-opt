@@ -19,8 +19,12 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
         declaration says what the function is, by one rule on its name and its call
         (pure_input below), the same for every file:
           * `gg.pure_input` where the name is on the list of pure inputs (nondet, and
-            every --pure-input NAME) and the call passes no argument: the benchmark's own
-            reading of nondet(), any value at each call and nothing else done;
+            every --pure-input NAME): any value at each call and nothing else done, the
+            benchmark's own reading of nondet(). The arguments of such a call are not
+            passed on: the list says the result is any value whatever they are, and that
+            the call does nothing to what they point at. For nondet this is the
+            benchmark's; for a NAME it is the claim of whoever gives --pure-input, and
+            conversion.tsv says where arguments were left out;
           * no attribute otherwise: min(a, b) is a function of its arguments and
             READ_PORT_UCHAR(port) reads a device, and nothing here says what either may
             do. The arguments are not passed on: such a call is refused by the analysis
@@ -48,8 +52,9 @@ BINARY = {"add": "addi", "sub": "subi", "mul": "muli", "and": "andi", "or": "ori
           "sdiv": "divsi", "urem": "remui", "srem": "remsi"}
 CASTS = {"zext": "extui", "sext": "extsi", "trunc": "trunci"}
 ORACLE = 1 << 32
-# Functions without a body that return any value and do nothing else, by name. nondet is the
-# benchmark's (Cook et al. write nondet() for an unknown value); --pure-input adds to it.
+# Functions without a body that return any value and do nothing else, whatever their
+# arguments, by name. nondet is the benchmark's (Cook et al. write nondet() for an unknown
+# value); --pure-input adds to it.
 PURE_INPUTS = ("nondet",)
 FLAGS = {"nsw", "nuw", "exact", "inbounds", "disjoint", "nneg", "volatile", "noundef",
          "zeroext", "signext", "dso_local", "samesign"}
@@ -132,11 +137,12 @@ def in_cycle(blocks):
 
 
 def pure_input(callee, arguments, listed):
-    """Whether a call is a pure input, and why not when it is not."""
+    """Whether a call is a pure input, and what is to be said of it: why not when it is
+    not, and that its arguments are left out when it has some."""
     if callee not in listed:
         return False, "not on the list of pure inputs"
     if arguments.strip():
-        return False, "on the list of pure inputs, but called with arguments"
+        return True, "on the list of pure inputs, arguments not passed on"
     return True, ""
 
 
@@ -189,7 +195,7 @@ def prepare(text, nondet, listed=PURE_INPUTS):
                     pure, why = pure_input(callee, m.group(4), listed)
                     if pure:
                         new.append(f"{result} = call {ret} @__input_{callee}()")
-                        notes.append(f"{callee}() in a cycle: pure input call")
+                        notes.append(f"{callee}() in a cycle: pure input call" + (f" ({why})" if why else ""))
                     else:
                         new.append(f"{result} = call {ret} @__external_{callee}()")
                         notes.append(f"{callee}() in a cycle: external call ({why})")
@@ -589,8 +595,9 @@ def main():
     ap.add_argument("--nondet", choices=["call", "oracle"], default="call")
     ap.add_argument("--pure-input", action="append", default=[], metavar="NAME",
                     help="one more function without a body that returns any value and does "
-                         "nothing else, beside nondet; only its calls without arguments, and "
-                         "only with --nondet=call")
+                         "nothing else, whatever its arguments, beside nondet (a claim about "
+                         "NAME that nothing checks; the arguments are not passed on); only "
+                         "with --nondet=call")
     ap.add_argument("--keep-ll")
     ap.add_argument("--mlir-opt", help="path of mlir-opt: every converted file is passed through "
                                        "its --mem2reg (see promote)")
@@ -608,6 +615,7 @@ def main():
             try:
                 name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll, listed)
                 made = f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}"
+                made += "".join(f" --pure-input={n}" for n in a.pure_input)
                 if a.mlir_opt:
                     cells = len(re.findall(r"= memref\.alloca\(", text))
                     promoted = promote(a.mlir_opt, text)
