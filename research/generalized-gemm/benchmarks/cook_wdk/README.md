@@ -340,3 +340,43 @@ answer are refuted again and one runs out of time; 17 tasks more are proven and 
 
 Tests: `convert_test.py` (ctest `generalized-gemm-convert-signed-overflow`, on LLVM IR
 written in the test, no clang needed) and `test/lit/term_signed_overflow.mlir`.
+
+## Calls to functions the file defines (`--calls=inline`, 2026-12-20, base 367502c)
+
+The benchmark's programs define `main` only, and a call to a function the file defines is
+refused; that stays the default (`--calls=refuse`). With the default the 61 files convert
+to the same bytes as before (`mlir-call-pure/`, compared after this change).
+
+`--calls=inline` is for C programs with helper functions, and with the assertion functions
+SV-COMP tasks carry (`reach_error`, `__VERIFIER_assert`). On the `-O0` LLVM IR, before
+anything else:
+
+1. `noinline` is taken off, and LLVM's inliner (`opt -passes=cgscc(inline)`, with a
+   threshold nothing reaches) puts each body in place of its call. A recursive function is
+   not inlined, its call stays, and the file is refused as before.
+2. A call in `main` that ends the run becomes `main`'s return, and the rest of its block is
+   dropped. Such a call is one to a function declared `noreturn` (`abort`, `exit`,
+   `__assert_fail`), or to a function defined in one block with nothing in it but locals,
+   stores, loads and calls, of which the first is such a call
+   (`void reach_error() { __assert_fail(...); }`), found to a fixpoint.
+
+Nothing in the analysis or the checker changes: they are given another program. A failed
+assertion is a run that ends, which is all termination asks; that it failed is not kept.
+Trusted here, as clang and mem2reg already are: LLVM's inliner, and the `noreturn` on a
+declaration (a function so declared that did return would make the answer wrong).
+
+Measured on SV-COMP termination tasks (outside this repository; sv-benchmarks 7512b3bc,
+`call` mode, `--signed-overflow=stop --calls=inline`, 60 s wall, 3 at a time): of 557
+tasks (`BitVectors-Termination`, `ControlFlow-Termination`, and `Loops`, `BitVectors`,
+`ControlFlow` of the Other sub-category) 211 are proven, 90 refuted, none against the
+expected answer, 256 unknown: 512 points of 949. On the 361 of the first two sets, 364
+points where `stop` alone had 345, and no task with an answer lost it; on the other 196,
+148 points where every file was refused before. Unknown: a call left in a cycle that is
+not a pure input 98 (`__VERIFIER_nondet_*` in a loop: not on the list, and not added
+here), conversion refused 75, out of time 41, no rank 23, path limit 11, a proof under a
+condition 6, a type 2. The 3 tasks out of time that were not so without inlining, run
+again under BenchExec 3.38 (900 s CPU, 15 GB; the 4-core limit not enforced): all three
+unknown (no rank twice, rank search out of queries once). No witness was validated.
+
+Tests: `convert_test.py` (class `Calls`; the inliner test is skipped where
+`/usr/lib/llvm-18/bin/opt` is missing) and `test/lit/term_inline_calls.mlir`.

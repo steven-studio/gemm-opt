@@ -2,7 +2,7 @@
 """C (the WDK termination benchmarks) -> LLVM IR -> MLIR (func, arith, cf, memref).
 
     convert.py --clang-dir DIR --out DIR [--nondet call|oracle] [--pure-input NAME]...
-               [--signed-overflow wrap|stop] file.c ...
+               [--signed-overflow wrap|stop] [--calls refuse|inline] file.c ...
 
 One MLIR function @wdk_<name> per C file, from its main(). What the conversion decides:
 
@@ -37,6 +37,13 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
       - in a cycle, --nondet=oracle: memref.load of an unknown array of 2^32 elements at a
         32-bit counter that the call increments: never out of bounds, and the values come
         round again after 2^32 calls (an approximation: see README.md).
+  * A call to a function the file defines is refused (--calls=refuse, the default: the
+    benchmark has none). --calls=inline (not for this benchmark): LLVM's inliner puts the
+    body in place of the call before anything else is done (a recursive function stays a
+    call, and is refused), and a call that ends the run is main's return: to a function
+    declared noreturn (abort, exit, __assert_fail), or to one defined in one block with
+    nothing but locals, stores and calls of which the first is such a call (reach_error).
+    What is then not said: that the assertion failed. Only that the run ended there.
   * Arrays, address-taken locals, struct fields and globals are memrefs; a pointer is a
     (memref, index) pair followed through getelementptr. Anything else is refused, by name.
 """
@@ -139,6 +146,81 @@ def in_cycle(blocks):
                 seen.add(b)
                 stack.extend(succ.get(b, []))
     return cyclic
+
+
+def functions_of(text):
+    """name -> the lines of its body, for every function the module defines."""
+    found = {}
+    for m in re.finditer(r"^define [^@]*@([-\w.$]+)\(.*?\{\n(.*?)^\}", text, re.M | re.S):
+        found[m.group(1)] = [l.strip() for l in m.group(2).splitlines() if l.strip()]
+    return found
+
+
+def run_enders(text):
+    """The functions a call to which ends the run (--calls=inline): those declared noreturn
+    (abort, exit, __assert_fail), and those defined with nothing in them but locals, stores
+    and calls of which one is to such a function (reach_error() { __assert_fail(...); })."""
+    groups = {m.group(1) for m in re.finditer(r"^attributes (#\d+) = \{[^}]*\bnoreturn\b", text, re.M)}
+    enders = set()
+    for m in re.finditer(r"^declare [^@]*@([-\w.$]+)\(.*\)(.*)$", text, re.M):
+        if "noreturn" in m.group(2).split() or groups & set(m.group(2).split()):
+            enders.add(m.group(1))
+    bodies = functions_of(text)
+    changed = True
+    while changed:
+        changed = False
+        for name, lines in bodies.items():
+            if name in enders or name == "main":
+                continue
+            calls, plain = [], True
+            for line in lines:
+                line = line.split(";")[0].strip()
+                m = re.match(r"^(?:%[-\w.$]+ = )?(?:tail |notail |musttail )?call [^@]*@([-\w.$]+)\(", line)
+                if m:
+                    calls.append(m.group(1))
+                elif not (re.match(r"^[-\w.$]+:$", line) or " = alloca " in line or line.startswith("store ")
+                          or " = load " in line or line == "unreachable" or not line):
+                    plain = False
+            # one block, and the first call that is not to a function with no body is an ender
+            if plain and sum(1 for l in lines if re.match(r"^[-\w.$]+:", l)) <= 1 and calls and calls[0] in enders:
+                enders.add(name)
+                changed = True
+    return enders
+
+
+def inline_calls(text, clang_dir):
+    """--calls=inline: every call to a function the file defines is replaced by its body,
+    by LLVM's inliner, where the function is not recursive. A call that ends the run
+    (run_enders) becomes main's return, and what follows it in the block is dropped."""
+    text = re.sub(r"^(attributes #\d+ = \{[^}]*?)\bnoinline\b ?", r"\1", text, flags=re.M)
+    done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=cgscc(inline)",
+                           "-inline-threshold=100000000", "-o", "-"], input=text, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Refused("opt (inline): " + done.stderr[:400])
+    text = done.stdout
+    enders = run_enders(text)
+    before, header, body, after = main_body(text)
+    ret = re.match(r"^define (?:[\w()]+ )*?(i\d+|void) @main\(", header)
+    if not ret:
+        raise Refused("main returns neither an integer nor void")
+    leave = "ret void" if ret.group(1) == "void" else f"ret {ret.group(1)} 0"
+    out, skip, ended = [], False, 0
+    for line in body:
+        stripped = line.split(";")[0].strip()
+        if re.match(r"^[-\w.$]+:", stripped):
+            skip = False
+        if skip:
+            continue
+        m = re.match(r"^(?:%[-\w.$]+ = )?(?:tail |notail |musttail )?call (.*?)@([-\w.$]+)\((.*)\)(?: #\d+)?$", stripped)
+        if m and m.group(2) in enders:
+            out.append("  " + leave)
+            skip = True
+            ended += 1
+            continue
+        if m and m.group(2).startswith("llvm.lifetime."):
+            continue
+        out.append(re.sub(r"\) #\d+$", ")", line) if m else line)
+    return "\n".join(before + [header] + out + after) + "\n", ended
 
 
 def pure_input(callee, arguments, listed):
@@ -590,7 +672,7 @@ class Emitter:
         return "\n".join(head + constants + self.entry_lines + [text, "}"]) + "\n", len(params)
 
 
-def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap"):
+def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap", calls="refuse"):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
     o0 = run([os.path.join(clang_dir, "clang"), "--target=i386-pc-windows-msvc", "-std=gnu89"]
@@ -598,7 +680,14 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
              ["-O0", "-Xclang", "-disable-O0-optnone", "-fno-discard-value-names",
               "-w", "-include", os.path.join(os.path.dirname(os.path.abspath(__file__)), "prelude.h"),
               "-S", "-emit-llvm", "-o", "-", path])
+    ended = 0
+    if calls == "inline":
+        defined = len(functions_of(o0)) - 1
+        o0, ended = inline_calls(o0, clang_dir)
     prepared, notes = prepare(o0, nondet, listed)
+    if calls == "inline" and (defined or ended):
+        notes.append(f"calls: {defined} functions beside main defined in the file, inlined where not "
+                     f"recursive; {ended} calls that end the run made a return")
     done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
                           input=prepared, capture_output=True, text=True)
     if done.returncode != 0:
@@ -644,6 +733,11 @@ def main():
                          "stop: a run ends where a signed add, sub or mul overflows, which C "
                          "leaves undefined (for programs whose answer is given for the runs "
                          "with no overflow)")
+    ap.add_argument("--calls", choices=["refuse", "inline"], default="refuse",
+                    help="refuse: a call to a function the file defines is refused. inline: its "
+                         "body is put in its place (LLVM's inliner; a recursive function is still "
+                         "refused), and a call that ends the run (abort, exit, __assert_fail, and a "
+                         "function that only calls one of them) is main's return")
     ap.add_argument("--keep-ll")
     ap.add_argument("--mlir-opt", help="path of mlir-opt: every converted file is passed through "
                                        "its --mem2reg (see promote)")
@@ -660,11 +754,13 @@ def main():
             base = os.path.splitext(os.path.basename(path))[0]
             try:
                 name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll, listed,
-                                                      a.signed_overflow)
+                                                      a.signed_overflow, a.calls)
                 made = f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}"
                 made += "".join(f" --pure-input={n}" for n in a.pure_input)
                 if a.signed_overflow != "wrap":
                     made += f" --signed-overflow={a.signed_overflow}"
+                if a.calls != "refuse":
+                    made += f" --calls={a.calls}"
                 if a.mlir_opt:
                     cells = len(re.findall(r"= memref\.alloca\(", text))
                     promoted = promote(a.mlir_opt, text)
