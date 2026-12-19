@@ -49,6 +49,42 @@ Term descentViolation(const SemanticProgram &program, const PathSet &set,
 Term stopViolation(const SemanticProgram &program, Term scope,
                    const StopSite &site, Term invariant);
 
+/// The entry a recurrent set is claimed for (TerminationCertificate.h, RecurrentSetWitness):
+/// a value for every parameter, a pure input among them, and one value for every cell of
+/// each function-argument root.
+struct InputPolicy {
+  std::vector<llvm::APInt> parameters; // Parallel to program.parameters.
+  std::vector<llvm::APInt> fill;       // Parallel to program.roots.
+};
+
+/// `term` at that entry and at every configuration of a run from it that has written no
+/// memory: each parameter leaf is its value, and each load from a function-argument root of
+/// integers, whose memory is the root as it was at the entry, is the root's fill (an access
+/// out of bounds is a side condition of its block, not a value). Nullptr and `why` for
+/// anything else: a float, a store, a load from a fresh allocation or through a store, a
+/// memory sort left over, a value of the wrong width. The result has state and shadow
+/// leaves only, so a formula made of it is in QF_BV.
+Term underPolicy(const SemanticProgram &program, const InputPolicy &policy, Term term,
+                 std::string &why);
+
+/// What is known of the state at the entry: the one state read before it is assigned, the
+/// pending value of each pure input call, is the value of its parameter
+/// (initialConfiguration). Every other state is free there (CutPaths.h).
+Term entryState(const SemanticProgram &program);
+
+/// N2: some state at the entry (entryState) does not take `path` (from the entry) into
+/// `target`, a set at the cut where the path ends. Nullptr and `why` as underPolicy.
+Term initiationViolation(const SemanticProgram &program, const InputPolicy &policy,
+                         const CutPath &path, Term target, std::string &why);
+/// N3: some state of `source`, a set at a cut, takes none of `steps`: each a path that
+/// leaves the cut and the set at the cut where it ends. A path's condition holds the
+/// guards and the absence of every stop that has no float (CutPaths.h); the caller refuses
+/// a path with one that has. Nullptr and `why` as underPolicy.
+Term closureViolation(const SemanticProgram &program, const InputPolicy &policy,
+                      Term source,
+                      llvm::ArrayRef<std::pair<const CutPath *, Term>> steps,
+                      std::string &why);
+
 /// A complete script: declarations, definitions, one assertion, check-sat.
 /// `aux` adds named constants equal to terms, so a model can report them.
 std::string obligationScript(

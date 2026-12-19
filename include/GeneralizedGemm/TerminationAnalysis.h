@@ -30,7 +30,8 @@ struct TerminationResult {
   ProofStatus status = ProofStatus::unknown("not analyzed");
   std::string solver;
   std::optional<TerminationCertificate> certificate; // Only when proven.
-  std::optional<NonterminationWitness> witness;      // Only when refuted.
+  std::optional<NonterminationWitness> witness;      // Only when refuted by a replayed cycle.
+  std::optional<RecurrentSetWitness> recurrence;     // Only when refuted by a recurrent set.
   std::vector<ObligationRecord> records;
   std::array<StopReport, 3> stops;
   std::vector<std::string> assumptionsUsed;

@@ -187,3 +187,48 @@ time after `mlir-opt --mem2reg`, where the loop with its counter in a cell is pr
 loop after cvsndrcv.c is proven since the rank per cut; `test/lit/term_per_cut_rank.mlir`
 holds its variants. All are written by hand after testapp.c, cvsndrcv.c, filter.cpp.c and
 voice.cpp.c; none is the output of `convert.py` on a benchmark file.
+
+## A recurrent set (2026-12-19, base 59379cb)
+
+`results-call-p3/` and `results-oracle-p3/`: the same inputs, command and limits as
+`results-call-p2/` and `results-oracle-p2/`, with the search for a recurrent set where the
+replay settles nothing (`docs/GENERALIZED_GEMM_G2A.md`, "A recurrent set"). A refutation of
+this kind is accepted by `verifyNonterminationWitness` on the obligations N0 to N4 only.
+
+| mode | | proven | if-defined | refuted | unknown | timeout | wall |
+|---|---|---|---|---|---|---|---|
+| `call` | before | 46 | 4 | 7 | 4 | 0 | 112 s |
+| `call` | after | 46 | 4 | 9 | 2 | 0 | 110 s |
+| `oracle` | before | 47 | 4 | 5 | 5 | 0 | 162 s |
+| `oracle` | after | 47 | 4 | 10 | 0 | 0 | 164 s |
+
+The rows that change, all from UNKNOWN (no rank) to REFUTED_NONTERMINATING, all labelled
+nonterminating; no other row's verdict changes and none is against a label:
+
+| program | mode | before | after | set at | entry | queries |
+|---|---|---|---|---|---|---|
+| filter.cpp | `call` | 0.59 s | 0.69 s | L1 | parameters 1 | 97 to 111 |
+| filter.cpp | `oracle` | 0.58 s | 0.63 s | L1 | parameters 1 | 97 to 111 |
+| settings | `call` | 5.97 s | 5.90 s | L1 | parameters 4294967288 | 66 to 78 |
+| settings | `oracle` | 5.84 s | 5.96 s | L1 | parameters 4294967288 | 66 to 78 |
+| ecdisp | `oracle` | 36.61 s | 37.20 s | L1 L3 | parameters 1 2147483647 2147483647, fill 0 | 678 to 744 |
+| voice.cpp | `oracle` | 1.60 s | 1.68 s | L5 | parameters 3675417567, fill 0 | 128 to 156 |
+| wavepcistream3.cpp | `oracle` | 10.38 s | 10.54 s | L5 | parameters 0 2147483647, fill 0 | 145 to 241 |
+
+The times are of one run each. What the replay could not do: in filter.cpp and settings
+the cycle is longer than the fuel (2^18 steps); in ecdisp no entry is built, the memory
+being larger than the cells a replay may hold (2^16).
+
+The two that stay UNKNOWN, `call` mode only, are not loops the analysis reads: common.cpp
+(`unsupported: ExternalCall: external_READ_PORT_UCHAR_i8`, labelled terminating) and
+ecdisp (`unsupported: ExternalCall: external_min_i32`, labelled nonterminating).
+
+Replay (`replay.py --wall 120`, which also requires every N record of a recurrent set
+discharged): `call` 50 proofs, 973 obligations replayed, 0 mismatches, 2 recurrent sets;
+`oracle` 51 proofs, 1097 obligations replayed, 0 mismatches, 5 recurrent sets; no program
+without a report.
+
+In `test/lit/term_cook_wdk.mlir` the loop after filter.cpp.c is now refuted;
+`test/lit/term_recurrent_set.mlir` holds loops of the three shapes (a step of four as in
+filter.cpp, of eight as in settings, a memory too large to replay as in ecdisp), written
+by hand.

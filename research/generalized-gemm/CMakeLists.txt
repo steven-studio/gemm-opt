@@ -54,6 +54,7 @@ target_compile_options(generalized-gemm-checker PRIVATE -Wall -Wextra -Wpedantic
 
 add_library(generalized-gemm-termination STATIC
   "${GG_LIB_DIR}/TerminationProposers.cpp"
+  "${GG_LIB_DIR}/TerminationRecurrence.cpp"
   "${GG_LIB_DIR}/TerminationAnalysis.cpp")
 target_link_libraries(generalized-gemm-termination PUBLIC generalized-gemm-checker)
 target_compile_options(generalized-gemm-termination PRIVATE -Wall -Wextra -Wpedantic)
