@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """C (the WDK termination benchmarks) -> LLVM IR -> MLIR (func, arith, cf, memref).
 
-    convert.py --clang-dir DIR --out DIR [--nondet call|oracle] [--pure-input NAME]... file.c ...
+    convert.py --clang-dir DIR --out DIR [--nondet call|oracle] [--pure-input NAME]...
+               [--signed-overflow wrap|stop] file.c ...
 
 One MLIR function @wdk_<name> per C file, from its main(). What the conversion decides:
 
@@ -9,6 +10,10 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     programs were cut from; S5933DK1.c itself declares size_t as unsigned int), -std=gnu89
     (the programs call nondet() without declaring it), -fwrapv (signed overflow wraps: the
     semantics Falke, Kapur and Sinz state in their footnote 1), -O0 and then mem2reg only.
+    --signed-overflow=stop instead (not for this benchmark): no -fwrapv, and after every
+    add, sub and mul that clang then marks nsw a branch that ends the run where it
+    overflowed. C leaves such a run undefined; what is said of the program is then said of
+    its runs with no such overflow. Division, shifts and conversions are not looked at.
   * A local that is read before it is written ("// nondet" in the sources) is one function
     parameter: every scalar local gets a parameter stored into it at entry, and mem2reg
     leaves the parameter where no assignment came first.
@@ -235,8 +240,9 @@ def prepare(text, nondet, listed=PURE_INPUTS):
 
 
 class Emitter:
-    def __init__(self, name, text, notes):
+    def __init__(self, name, text, notes, overflow="wrap"):
         self.name, self.notes = name, notes
+        self.overflow, self.stops = overflow, 0
         self.globals = {}
         for m in re.finditer(r"^@([-\w.$]+) = .*?global (i\d+) (\S+),", text, re.M):
             self.globals["@" + m.group(1)] = (m.group(2), m.group(3))
@@ -374,7 +380,33 @@ class Emitter:
             raise Refused("an offset from an offset pointer")
         raise Refused("getelementptr " + rest)
 
+    def stop_on_overflow(self, out, op, type_, a, b, r):
+        """--signed-overflow=stop: after r = a op b that the C standard leaves undefined on
+        signed overflow (clang's nsw), a branch that ends the run where it overflowed."""
+        self.stops += 1
+        k = self.stops
+        zero = self.constant(type_, 0)
+        if op in ("add", "sub"):
+            # add: a and b have one sign and r the other; sub: a and b differ in sign, and
+            # r differs from a.
+            left, right = (f"{a}, {r}", f"{b}, {r}") if op == "add" else (f"{a}, {b}", f"{a}, {r}")
+            out.append(f"  %ov{k}_x = arith.xori {left} : {type_}")
+            out.append(f"  %ov{k}_y = arith.xori {right} : {type_}")
+            out.append(f"  %ov{k}_z = arith.andi %ov{k}_x, %ov{k}_y : {type_}")
+            out.append(f"  %ov{k} = arith.cmpi slt, %ov{k}_z, {zero} : {type_}")
+        else:
+            # mul: the product at twice the width is not the sign extension of r.
+            wide = f"i{2 * int(type_[1:])}"
+            out.append(f"  %ov{k}_a = arith.extsi {a} : {type_} to {wide}")
+            out.append(f"  %ov{k}_b = arith.extsi {b} : {type_} to {wide}")
+            out.append(f"  %ov{k}_p = arith.muli %ov{k}_a, %ov{k}_b : {wide}")
+            out.append(f"  %ov{k}_r = arith.extsi {r} : {type_} to {wide}")
+            out.append(f"  %ov{k} = arith.cmpi ne, %ov{k}_p, %ov{k}_r : {wide}")
+        out.append(f"  cf.cond_br %ov{k}, ^stop_signed_overflow, ^no_overflow_{k}")
+        out.append(f"^no_overflow_{k}:")
+
     def instruction(self, out, ins, label, phi_of):
+        nsw = "nsw" in ins.split()
         ins = " ".join(w for w in ins.split() if w not in FLAGS)
         m = re.match(r"^(%[-\w.$]+) = (.*)$", ins)
         result, rhs = (m.group(1), m.group(2)) if m else (None, ins)
@@ -387,6 +419,11 @@ class Emitter:
             self.types[result] = type_
             out.append(f"  {self.v(result)} = arith.{BINARY[op]} {self.operand(type_, a)}, "
                        f"{self.operand(type_, b)} : {type_}")
+            if nsw and self.overflow == "stop":
+                if op not in ("add", "sub", "mul"):
+                    raise Refused(f"--signed-overflow=stop: nsw on {op}")
+                self.stop_on_overflow(out, op, type_, self.operand(type_, a), self.operand(type_, b),
+                                      self.v(result))
             return
         if op == "icmp":
             predicate, type_, operands = rest.split(" ", 2)
@@ -534,6 +571,9 @@ class Emitter:
             for ins in instructions:
                 self.instruction(out, ins, label, phi_of)
             body.append(out)
+        if self.stops:
+            body.append(["^stop_signed_overflow:", "  return"])
+            self.notes.append(f"signed overflow: {self.stops} add/sub/mul end the run where they overflow")
         text = "\n".join("\n".join(b) for b in body)
         for old, new in self.rename.items():
             text = re.sub(re.escape(old) + r"(?![\w])", new, text)
@@ -550,11 +590,12 @@ class Emitter:
         return "\n".join(head + constants + self.entry_lines + [text, "}"]) + "\n", len(params)
 
 
-def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS):
+def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap"):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
-    o0 = run([os.path.join(clang_dir, "clang"), "--target=i386-pc-windows-msvc", "-std=gnu89",
-              "-fwrapv", "-O0", "-Xclang", "-disable-O0-optnone", "-fno-discard-value-names",
+    o0 = run([os.path.join(clang_dir, "clang"), "--target=i386-pc-windows-msvc", "-std=gnu89"]
+             + (["-fwrapv"] if overflow == "wrap" else []) +
+             ["-O0", "-Xclang", "-disable-O0-optnone", "-fno-discard-value-names",
               "-w", "-include", os.path.join(os.path.dirname(os.path.abspath(__file__)), "prelude.h"),
               "-S", "-emit-llvm", "-o", "-", path])
     prepared, notes = prepare(o0, nondet, listed)
@@ -565,7 +606,7 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS):
     if keep:
         with open(os.path.join(keep, base + ".ll"), "w") as f:
             f.write(done.stdout)
-    emitter = Emitter(name, done.stdout, notes)
+    emitter = Emitter(name, done.stdout, notes, overflow)
     text, params = emitter.emit()
     return name, text, notes, params
 
@@ -598,6 +639,11 @@ def main():
                          "nothing else, whatever its arguments, beside nondet (a claim about "
                          "NAME that nothing checks; the arguments are not passed on); only "
                          "with --nondet=call")
+    ap.add_argument("--signed-overflow", choices=["wrap", "stop"], default="wrap",
+                    help="wrap: signed arithmetic wraps (-fwrapv), the benchmark's semantics. "
+                         "stop: a run ends where a signed add, sub or mul overflows, which C "
+                         "leaves undefined (for programs whose answer is given for the runs "
+                         "with no overflow)")
     ap.add_argument("--keep-ll")
     ap.add_argument("--mlir-opt", help="path of mlir-opt: every converted file is passed through "
                                        "its --mem2reg (see promote)")
@@ -613,9 +659,12 @@ def main():
         for path in sorted(a.files):
             base = os.path.splitext(os.path.basename(path))[0]
             try:
-                name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll, listed)
+                name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll, listed,
+                                                      a.signed_overflow)
                 made = f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}"
                 made += "".join(f" --pure-input={n}" for n in a.pure_input)
+                if a.signed_overflow != "wrap":
+                    made += f" --signed-overflow={a.signed_overflow}"
                 if a.mlir_opt:
                     cells = len(re.findall(r"= memref\.alloca\(", text))
                     promoted = promote(a.mlir_opt, text)

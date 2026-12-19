@@ -305,3 +305,38 @@ wavepcistream3.cpp in the `oracle` mode) are as before, after the search.
 Replay (`replay.py --wall 120`): `call` 50 proofs, 973 obligations replayed, 0 mismatches,
 2 recurrent sets; `oracle` 51 proofs, 1097 obligations replayed, 0 mismatches, 5 recurrent
 sets; no program without a report.
+
+## Signed overflow that ends the run (`--signed-overflow=stop`, 2026-12-19, base 7ee8af2)
+
+The benchmark is converted with `-fwrapv`: signed arithmetic wraps, the semantics its
+authors state, and that stays the default (`--signed-overflow=wrap`). With the default the
+61 files convert to the same bytes as before (`mlir-call-pure/`, compared after this
+change).
+
+`--signed-overflow=stop` is for C programs whose expected answer is given for the runs on
+which no signed overflow happens (C leaves the others undefined). clang is run without
+`-fwrapv`, marks the signed add, sub and mul `nsw`, and after each of them convert.py
+writes a test and a branch to a block that returns:
+
+| operation | overflowed when |
+|---|---|
+| `r = a + b` | `((a ^ r) & (b ^ r)) < 0` |
+| `r = a - b` | `((a ^ b) & (a ^ r)) < 0` |
+| `r = a * b` | the product of the sign extensions at twice the width is not the sign extension of `r` |
+
+Nothing in the analysis or the checker changes: they are given another program. What a
+verdict then says: PROVEN_TERMINATING, that every run ends or overflows; a refutation, that
+a run goes on for ever with no such overflow. Not covered: `INT_MIN / -1`, division by
+zero, shifts, conversions. `nsw` on any other operation is refused.
+
+Why (measured on SV-COMP termination tasks, outside this repository; sv-benchmarks
+7512b3bc, 60 s wall, `call` mode): with `wrap`, 6 of 361 tasks were refuted against the
+expected answer (`termination-nla`: `dijkstra2`..`6-both-t.c`, `sqrt1-both-t.c`), each by a
+run through a signed overflow (run natively on the reported entry with
+`-fsanitize=signed-integer-overflow`: `2147483647 + 1` and `46341 * 46341`). With `stop`:
+no answer against the expected one; 73 of the 74 refutations that agreed with the expected
+answer are refuted again and one runs out of time; 17 tasks more are proven and 6 fewer
+(time, and one with no rank found); 38 run out of time where 27 did.
+
+Tests: `convert_test.py` (ctest `generalized-gemm-convert-signed-overflow`, on LLVM IR
+written in the test, no clang needed) and `test/lit/term_signed_overflow.mlir`.
