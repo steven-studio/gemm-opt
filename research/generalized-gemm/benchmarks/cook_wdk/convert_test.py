@@ -2,7 +2,8 @@
 """convert.py on LLVM IR written here (no clang needed). --signed-overflow: what is emitted
 after an add, sub or mul that clang marked nsw, and that nothing changes without the option.
 --calls=inline: which calls end the run. --arrays=scalars: which arrays become locals, and
-what a read and a write by an index become."""
+what a read and a write by an index become. --recursion=loop: which functions LLVM's tail
+call elimination is given, and which come back as loops."""
 import importlib.util, os, re, unittest
 
 spec = importlib.util.spec_from_file_location(
@@ -271,6 +272,116 @@ class Arrays(unittest.TestCase):
                                   input=text, capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertNotIn("%sa.a.0 = alloca", done.stdout)   # the locals are registers now
+
+
+# down: the call is the last thing done. sum: n + sum(n - 1). count: a loop after the call.
+# helper does not call itself.
+RECURSION = """define dso_local i32 @down(i32 %n) #0 {
+entry:
+  %cmp = icmp sle i32 %n, 0
+  br i1 %cmp, label %done, label %more
+
+more:
+  %sub = sub nsw i32 %n, 1
+  %call = call i32 @down(i32 %sub)
+  br label %done
+
+done:
+  %r = phi i32 [ 0, %entry ], [ %call, %more ]
+  ret i32 %r
+}
+
+define dso_local i32 @sum(i32 %n) #0 {
+entry:
+  %cmp = icmp sle i32 %n, 0
+  br i1 %cmp, label %done, label %more
+
+more:
+  %sub = sub nsw i32 %n, 1
+  %call = call i32 @sum(i32 %sub)
+  %add = add nsw i32 %n, %call
+  br label %done
+
+done:
+  %r = phi i32 [ 0, %entry ], [ %add, %more ]
+  ret i32 %r
+}
+
+define dso_local i32 @count(i32 %n) #0 {
+entry:
+  %cmp = icmp sle i32 %n, 0
+  br i1 %cmp, label %done, label %more
+
+more:
+  %sub = sub nsw i32 %n, 1
+  %call = call i32 @count(i32 %sub)
+  br label %loop
+
+loop:
+  %r = phi i32 [ %call, %more ], [ %dec, %loop ]
+  %dec = sub nsw i32 %r, 1
+  %c = icmp sgt i32 %r, 0
+  br i1 %c, label %loop, label %done
+
+done:
+  ret i32 1
+}
+
+define dso_local i32 @helper(i32 %x) #0 {
+entry:
+  %x.addr = alloca i32, align 4
+  store i32 %x, ptr %x.addr, align 4
+  %0 = load i32, ptr %x.addr, align 4
+  ret i32 %0
+}
+
+define dso_local i32 @main() #0 {
+entry:
+  %k = alloca i32, align 4
+  store i32 3, ptr %k, align 4
+  %0 = load i32, ptr %k, align 4
+  %a = call i32 @down(i32 %0)
+  %b = call i32 @sum(i32 %0)
+  %c = call i32 @count(i32 %0)
+  %d = call i32 @helper(i32 %0)
+  ret i32 0
+}
+
+attributes #0 = { noinline nounwind }
+"""
+
+
+class Recursion(unittest.TestCase):
+    def test_calls_itself(self):
+        self.assertEqual(convert.calls_itself(RECURSION), {"down", "sum", "count"})
+        self.assertEqual(convert.calls_itself(CALLS), set())
+
+    def test_nothing_to_do(self):
+        # no function calls itself: the text is the one given, and LLVM is not run
+        self.assertEqual(convert.loop_recursion(CALLS, "/nowhere"), (CALLS, [], []))
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_loops(self):
+        text, looped, still = convert.loop_recursion(RECURSION, "/usr/lib/llvm-18/bin")
+        # the call that is last, and the one whose result is only added to: loops. Not the
+        # one with a loop after its call.
+        self.assertEqual((looped, still), (["down", "sum"], ["count"]))
+        bodies = convert.functions_of(text)
+        self.assertFalse(any("@down(" in l for l in bodies["down"]))
+        self.assertTrue(any("@count(" in l for l in bodies["count"]))
+        # the functions that do not call themselves, main among them, are as they were
+        self.assertIn("%x.addr = alloca i32, align 4", bodies["helper"])
+        self.assertIn("%k = alloca i32, align 4", bodies["main"])
+        self.assertFalse(re.search(r"^attributes .*optnone", text, re.M))   # only while the passes ran
+        self.assertFalse(re.search(r"\btail call\b", text))
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_no_accumulator_where_overflow_ends_the_run(self):
+        text, looped, still = convert.loop_recursion(RECURSION, "/usr/lib/llvm-18/bin", "stop")
+        # sum's loop would add in the other order under nsw: sum is left calling itself
+        self.assertEqual((looped, still), (["down"], ["count", "sum"]))
+        self.assertTrue(any("@sum(" in l for l in convert.functions_of(text)["sum"]))
+        self.assertNotIn("%accumulator", text)
 
 
 if __name__ == "__main__":
