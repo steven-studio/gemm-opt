@@ -125,6 +125,13 @@ struct TerminationLimits {
   // perCutFarkas and relateCuts), before the affine search. A proposer switch like the two
   // above: the checker does not read it. false: not asked.
   bool perCutRanks = true;
+  // T6: a value that only goes down, piecewise (TerminationProposers.cpp, piecewiseRanks):
+  // a variable, its negation, its absolute value, the minimum, the maximum and the distance
+  // of two, each as a signed number moved into the unsigned range. After every other
+  // family. A proposer switch like those above: the checker does not read it. Off unless
+  // asked for: such a rank needs no bound from the loop's guard, only that the value cannot
+  // go down for ever in its bits, which holds where an overflow ends the run.
+  bool piecewiseRanks = false;
   // The synthesis of linear invariants from counterexamples (TerminationProposers.cpp,
   // strengthenInvariants), run only where the rank search found no rank: its rounds per
   // stall and template (0: it is not run), and the proposer queries it may spend in all,

@@ -129,6 +129,7 @@ all earlier blocks did not stop, and `Inv` holds even at a state stuck on arriva
 | T3 affine, CEGIS | `Σ aₖ·ext(xₖ) + a₀`, integers with no bound (the rank's width follows them), up to 6 atoms, by CEGIS on bit-level counterexamples with QF_LIA |
 | T3 linear, Farkas | the same form over every parameter and state the SCC's paths compare, change or read, tried where T1 to T3 give no rank: the paths relaxed to linear constraints over the integers (no wrapping; disjunctions and non-linear terms over-approximated), the universal descent and bound conditions turned by Farkas' lemma into linear constraints on the coefficients and non-negative multipliers, solved exactly over the rationals (QF_LRA), brought to integers (lcm of the denominators, the coefficients over their gcd, the constant rounded up). It replaced "T3 by least coefficients" (the section below describes that earlier search) |
 | T5 linear per cut, Farkas | for an SCC of several cuts, `Σ a_c,k·ext(xₖ) + k_c` with coefficients and a constant of its own at each cut `c`, by the same relaxation and lemma as T3 linear; every path strict, then some path strict and the others weak. Tried after T2 and before T3. Where it finds none, relations between the variables of the SCC's cuts are proposed as invariants and it is asked once more. Section "A rank per cut" below |
+| T6 piecewise | over the atoms of T3 read as signed numbers: a variable, its negation, its absolute value, and for two of them the minimum, the maximum, their negations and the distance, each written in `w + 3` bits and moved by `2^(w+1)` into the unsigned range, so that it goes down as an unsigned number exactly where the value does; and a constant, the rank of an SCC none of whose paths can be taken. No bound is asked of the guard: a value of fixed width cannot go down for ever, and where it could wrap the question fails. Tried last, and only with `TerminationLimits::piecewiseRanks` (`--piecewise-ranks`, default false). Section "Piecewise ranks" below |
 | T4 lexicographic | SCC slicing over T1 to T3 and T5: the paths a rank leaves weak go to the next level, one rank per cut and node |
 | P2b hint | `generateCandidates` only, with the bound taken from the model's own comparisons |
 
@@ -774,3 +775,38 @@ time; the tasks and results are not in this repository): 14 tasks go from no ans
 60 s to a correct false in about 0.01 s each, no other answer changes, and no answer is
 wrong before or after. Correct true 78, correct false 29 to 43, without an answer 30 to
 16.
+
+## Piecewise ranks (T6, 2026-12-20)
+
+`piecewiseRanks` in `TerminationProposers.cpp`, after every other family and only where
+`TerminationLimits::piecewiseRanks` is set (`--piecewise-ranks`); the checker reads
+neither, and with the switch off every search is as it was, query for query. The
+candidates are terms with `ite`, which a certificate could always hold: nothing in
+`checkCertificate` or in the obligations changed.
+
+Each candidate is one term for every cut of the SCC, put to `attempt` like any other: the
+paths on which it goes down are the level's strict paths, the rest go to the next level,
+so `min(p, q)`, `|x|` or `-max(y, z)` can be the first component of a lexicographic rank.
+
+A rank here is not bounded by the loop's guard, as a T1 or T3 rank is; it is bounded by
+its width. For a program converted with `--signed-overflow=stop` that is the conversion's
+reading at work: `while (x > 0) y = y - 1;` ends where `y - 1` overflows, and `y` is a
+rank. T3's Farkas search already finds that rank; T6 adds shapes, not that reading. With
+wrapping arithmetic the same loop has no such rank and is refuted.
+
+`--max-rank-candidates` (default 96, the limit that was there) is for the lexicographic
+ranks whose levels each spend candidates: `aaron3-1` of SV-COMP needs more than 96.
+
+Measured (2026-12-20) on 887 SV-COMP termination tasks, converted with `--calls=inline
+--signed-overflow=stop --arrays=scalars --recursion=loop --pure-input='__VERIFIER_nondet_*'`
+and out-of-range reads left as accesses, the driver run with `--piecewise-ranks
+--max-rank-candidates=400`: 60 s wall a task, then the 59 timeouts under BenchExec at
+900 s CPU. 325 true, 143 false, 0 wrong, 793 points of 1590; the same tasks without the
+family, measured the same way, 769. The 12 tasks that changed are all expected true and
+were all unknown: `2Nested-1`, `aaron3-1`, `Copenhagen_disj-2`, `Piecewise`,
+`Pure3Phase-1`, `TelAviv-Amir-Minimum`, `WhileFalse`, both `CookSeeZuleger-TACAS2013-Fig8a`,
+`and-03`, `hh2012-ex3`, `Addition03-1`. No task lost its answer. Not measured: the
+conversion with out-of-range reads as stops; a witness validator on any of these proofs.
+BenchExec reported swapping during the 900 s run, so its times are not reliable.
+
+Tests: `test/lit/term_piecewise_ranks.mlir`.
