@@ -766,12 +766,16 @@ class Emitter:
             return
         if op in CASTS:
             m = re.match(r"^(i\d+) (.+) to (i\d+)$", rest)
+            if not m:
+                raise Refused(f"{op} that is not between integers: {rest}")
             self.types[result] = m.group(3)
             out.append(f"  {self.v(result)} = arith.{CASTS[op]} {self.operand(m.group(1), m.group(2))} "
                        f": {m.group(1)} to {m.group(3)}")
             return
         if op == "select":
             m = re.match(r"^i1 ([^,]+), (i\d+) ([^,]+), i\d+ (.+)$", rest)
+            if not m:
+                raise Refused(f"select that is not of integers: {rest}")
             type_ = m.group(2)
             self.types[result] = type_
             out.append(f"  {self.v(result)} = arith.select {self.operand('i1', m.group(1))}, "
