@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""convert.py --signed-overflow, on LLVM IR written here (no clang needed): what is emitted
-after an add, sub or mul that clang marked nsw, and that nothing changes without the option."""
+"""convert.py on LLVM IR written here (no clang needed). --signed-overflow: what is emitted
+after an add, sub or mul that clang marked nsw, and that nothing changes without the option.
+--calls=inline: which calls end the run. --arrays=scalars: which arrays become locals, and
+what a read and a write by an index become."""
 import importlib.util, os, re, unittest
 
 spec = importlib.util.spec_from_file_location(
@@ -167,6 +169,108 @@ class Calls(unittest.TestCase):
         self.assertTrue(body[bad + 2].startswith("ok:"))
         self.assertFalse(any("unreachable" in l or "@abort" in l for l in body))
         self.assertFalse(re.search(r"\bnoinline\b", text))
+
+
+# After mem2reg: a[2] = 5; v = a[i]; g[v] = 1; w = g[1]; use(b);  with int a[4], b[4], big[17]
+# and int g[3] = {7, 8, 9}.
+ARRAYS = """@g = dso_local global [3 x i32] [i32 7, i32 8, i32 9], align 4
+
+define dso_local i32 @main(i32 %nd.i) {
+entry:
+  %a = alloca [4 x i32], align 4
+  %b = alloca [4 x i32], align 4
+  %big = alloca [17 x i32], align 4
+  %p0 = getelementptr inbounds [4 x i32], ptr %a, i32 0, i32 2
+  store i32 5, ptr %p0, align 4
+  %p1 = getelementptr inbounds [4 x i32], ptr %a, i32 0, i32 %nd.i
+  %v = load i32, ptr %p1, align 4
+  %q = getelementptr inbounds [3 x i32], ptr @g, i32 0, i32 %v
+  store i32 1, ptr %q, align 4
+  %w = load i32, ptr getelementptr inbounds ([3 x i32], ptr @g, i32 0, i32 1), align 4
+  %e = getelementptr inbounds [4 x i32], ptr %b, i32 0, i32 0
+  %r = call i32 @use(ptr %e)
+  %f = getelementptr inbounds [17 x i32], ptr %big, i32 0, i32 %nd.i
+  store i32 0, ptr %f, align 4
+  br label %next
+
+next:
+  %x = phi i32 [ %w, %entry ]
+  ret i32 %x
+}
+
+declare i32 @use(ptr)
+"""
+
+
+class Arrays(unittest.TestCase):
+    def body(self, text):
+        return [l.strip() for l in convert.main_body(text)[2]]
+
+    def test_which_arrays(self):
+        text, made, tests = convert.scalar_arrays(ARRAYS)
+        body = self.body(text)
+        # a and g: read and written by index only. Not b (its address is passed on), not big (17).
+        self.assertEqual((made, tests), (2, 2))
+        self.assertNotIn("%a = alloca [4 x i32], align 4", body)
+        self.assertIn("%b = alloca [4 x i32], align 4", body)
+        self.assertIn("%big = alloca [17 x i32], align 4", body)
+        self.assertIn("%r = call i32 @use(ptr %e)", body)
+        self.assertIn("store i32 0, ptr %f, align 4", body)
+
+    def test_initial_values(self):
+        text, _, _ = convert.scalar_arrays(ARRAYS)
+        body = self.body(text)
+        # a local array starts as parameters, a global with what the file gives it
+        header = convert.main_body(text)[1]
+        self.assertIn("@main(i32 %nd.i, i32 %nd.sa.a.0, i32 %nd.sa.a.1, i32 %nd.sa.a.2, i32 %nd.sa.a.3)", header)
+        self.assertIn("store i32 %nd.sa.a.3, ptr %sa.a.3", body)
+        for k, value in enumerate((7, 8, 9)):
+            self.assertIn(f"store i32 {value}, ptr %sa.g_g.{k}", body)
+
+    def test_constant_index(self):
+        body = self.body(convert.scalar_arrays(ARRAYS)[0])
+        # no test where the index is a constant in range, also inside a constant expression
+        self.assertIn("store i32 5, ptr %sa.a.2", body)
+        self.assertIn("%w = load i32, ptr %sa.g_g.1", body)
+
+    def test_index_that_is_not_a_constant(self):
+        body = self.body(convert.scalar_arrays(ARRAYS)[0])
+        at = body.index("%sa.t1.in = icmp ult i32 %nd.i, 4")
+        self.assertEqual(body[at + 1], "br i1 %sa.t1.in, label %entry.sa1, label %entry.sa1.out")
+        self.assertEqual(body[at + 2], "entry.sa1:")
+        # the read: a select over the four locals, the last one under the name the load had
+        self.assertIn("%v = select i1 %sa.t1.c3, i32 %sa.t1.l3, i32 %sa.t1.s2", body)
+        # the write to g[v]: each local keeps its value or takes the new one
+        self.assertIn("%sa.t2.n0 = select i1 %sa.t2.c0, i32 1, i32 %sa.t2.l0", body)
+        self.assertIn("store i32 %sa.t2.n2, ptr %sa.g_g.2", body)
+        # the phi names the piece of its block that the edge now leaves
+        self.assertIn("%x = phi i32 [ %w, %entry.sa2 ]", body)
+
+    def test_out_of_range(self):
+        kept = self.body(convert.scalar_arrays(ARRAYS)[0])
+        at = kept.index("entry.sa1.out:")
+        # as written: the same access, out of range, to an array nothing else uses
+        self.assertEqual(kept[at + 1:at + 4], ["%sa.t1.p = getelementptr [4 x i32], ptr %sa.a.mem, i32 0, i32 %nd.i",
+                                               "%sa.t1.v = load i32, ptr %sa.t1.p", "ret i32 0"])
+        stop = self.body(convert.scalar_arrays(ARRAYS, 16, "stop")[0])
+        at = stop.index("entry.sa1.out:")
+        self.assertEqual(stop[at + 1], "ret i32 0")
+        self.assertFalse(any(".mem, " in l for l in stop))
+
+    def test_nothing_to_do(self):
+        self.assertEqual(convert.scalar_arrays(COUNT_TO), (COUNT_TO, 0, 0))
+        text = ARRAYS.replace("ptr %a,", "ptr %b,").replace("ptr @g,", "ptr %b,").replace("[3 x i32], ptr %b", "[4 x i32], ptr %b")
+        self.assertEqual(convert.scalar_arrays(text)[1], 0)
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_llvm_takes_it(self):
+        import subprocess
+        for mode in ("access", "stop"):
+            text = convert.scalar_arrays(ARRAYS, 16, mode)[0]
+            done = subprocess.run(["/usr/lib/llvm-18/bin/opt", "-S", "-passes=verify,mem2reg", "-o", "-"],
+                                  input=text, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertNotIn("%sa.a.0 = alloca", done.stdout)   # the locals are registers now
 
 
 if __name__ == "__main__":
