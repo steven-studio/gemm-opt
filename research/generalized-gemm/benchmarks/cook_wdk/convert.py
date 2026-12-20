@@ -26,7 +26,7 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
         declaration says what the function is, by one rule on its name and its call
         (pure_input below), the same for every file:
           * `gg.pure_input` where the name is on the list of pure inputs (nondet, and
-            every --pure-input NAME): any value at each call and nothing else done, the
+            every --pure-input NAME; NAME* is every name that begins so): any value at each call and nothing else done, the
             benchmark's own reading of nondet(). The arguments of such a call are not
             passed on: the list says the result is any value whatever they are, and that
             the call does nothing to what they point at. For nondet this is the
@@ -472,8 +472,9 @@ def scalar_arrays(text, limit=16, out_of_range="access"):
 
 def pure_input(callee, arguments, listed):
     """Whether a call is a pure input, and what is to be said of it: why not when it is
-    not, and that its arguments are left out when it has some."""
-    if callee not in listed:
+    not, and that its arguments are left out when it has some. A listed name that ends in
+    * stands for every name that begins so (__VERIFIER_nondet_*)."""
+    if callee not in listed and not any(n.endswith("*") and callee.startswith(n[:-1]) for n in listed):
         return False, "not on the list of pure inputs"
     if arguments.strip():
         return True, "on the list of pure inputs, arguments not passed on"
@@ -1000,7 +1001,8 @@ def main():
                     help="one more function without a body that returns any value and does "
                          "nothing else, whatever its arguments, beside nondet (a claim about "
                          "NAME that nothing checks; the arguments are not passed on); only "
-                         "with --nondet=call")
+                         "with --nondet=call. NAME* is every name that begins so: "
+                         "'__VERIFIER_nondet_*' for SV-COMP tasks, whose rules say it of them")
     ap.add_argument("--signed-overflow", choices=["wrap", "stop"], default="wrap",
                     help="wrap: signed arithmetic wraps (-fwrapv), the benchmark's semantics. "
                          "stop: a run ends where a signed add, sub or mul overflows, which C "

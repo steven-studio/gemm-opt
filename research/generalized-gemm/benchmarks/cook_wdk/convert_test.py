@@ -384,5 +384,23 @@ class Recursion(unittest.TestCase):
         self.assertNotIn("%accumulator", text)
 
 
+class PureInputs(unittest.TestCase):
+    def test_a_name(self):
+        self.assertEqual(convert.pure_input("nondet", "", ("nondet",)), (True, ""))
+        self.assertEqual(convert.pure_input("__VERIFIER_nondet_int", "", ("nondet",))[0], False)
+        self.assertEqual(convert.pure_input("READ", "i32 %p", ("nondet", "READ")),
+                         (True, "on the list of pure inputs, arguments not passed on"))
+
+    def test_a_name_that_ends_in_a_star(self):
+        listed = ("nondet", "__VERIFIER_nondet_*")
+        for name in ("__VERIFIER_nondet_int", "__VERIFIER_nondet_uchar", "__VERIFIER_nondet_"):
+            self.assertEqual(convert.pure_input(name, "", listed), (True, ""))
+        for name in ("__VERIFIER_assume", "x__VERIFIER_nondet_int", "__VERIFIER_nondet", "min"):
+            self.assertEqual(convert.pure_input(name, "", listed)[0], False)
+
+    def test_a_star_elsewhere_is_a_letter(self):
+        self.assertEqual(convert.pure_input("ab", "", ("a*b",))[0], False)
+
+
 if __name__ == "__main__":
     unittest.main()
