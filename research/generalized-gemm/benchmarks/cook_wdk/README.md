@@ -380,3 +380,47 @@ unknown (no rank twice, rank search out of queries once). No witness was validat
 
 Tests: `convert_test.py` (class `Calls`; the inliner test is skipped where
 `/usr/lib/llvm-18/bin/opt` is missing) and `test/lit/term_inline_calls.mlir`.
+
+## Small arrays as locals (`--arrays=scalars`, 2026-12-20, base 164b088)
+
+An array stays memory by default (`--arrays=memory`), and with the default the 61 files
+convert to the same bytes as before (`mlir-call-pure/`, compared after this change; with
+`--arrays=scalars` they convert too, and no array of theirs is changed).
+
+`--arrays=scalars` works on the LLVM IR after mem2reg. An array it takes is a local
+`[N x iW]` of `main` or a global `[N x iW]` with a constant initializer, N at most 16,
+whose address goes nowhere but into loads and stores through an index: a call given the
+pointer, a phi or a store of it, or an offset from an offset leaves the array as it was.
+Each element becomes a local. A local array's elements start at fresh arguments of the
+function (C leaves them undefined), a global's at its initializer. An access by a
+constant index in range is a load or a store of that local. An access by another index
+is put behind a test `index <u N`: in range it is a chain of selects over the elements;
+out of range it is
+
+- `--out-of-range=access` (default): the access the program made, on an array kept for
+  it, and then the end of the run. The analysis sees an access it cannot place, as it
+  did before, and the proof stays one under a condition unless the range is shown.
+- `--out-of-range=stop`: the end of the run. This is not the same program: C leaves an
+  access out of range undefined, and here it is taken as a stop, as
+  `--signed-overflow=stop` does for overflow. A proof then says nothing of a run that
+  reads or writes out of range.
+
+Nothing in the analysis or the checker changes. Two more things came with it: where clang
+refuses a file as `gnu89` (two `for (int i ...)` in one function: "redefinition"), it is
+run again as `gnu99`; and `convert()` takes `arrays` and `out_of_range`.
+
+Measured on SV-COMP tasks (outside this repository; sv-benchmarks 7512b3bc, `call` mode,
+`--signed-overflow=stop --calls=inline`, 60 s wall, 4 at a time; the 41 tasks out of time
+convert to the same MLIR as without the option and keep their 900 s BenchExec results):
+on the 557 tasks of the section above, 9 have an array made locals. With
+`--out-of-range=access` the points stay 520 of 949: `loops/eureka_05.i`, refused before
+(a global `int array[5]`), converts and is proven under a condition. With
+`--out-of-range=stop` it is proven: 522. None against the expected answer in either. Of
+the 75 files refused before, that one is the only one refused for a small array. On the
+64 tasks of `Arrays.set` (9 with an array made locals): 0 points before and after in
+both; 46 refused where 53 were (the `gnu99` run), 17 with a call left in a cycle that is
+not a pure input, 1 proven under a condition. What holds those tasks is the call (`__VERIFIER_nondet_*` in a loop)
+and pointers (a phi of a pointer 30, memory read at two widths 8), not the array. No
+witness was validated.
+
+Tests: `convert_test.py` (class `Arrays`) and `test/lit/term_scalar_arrays.mlir`.

@@ -2,13 +2,15 @@
 """C (the WDK termination benchmarks) -> LLVM IR -> MLIR (func, arith, cf, memref).
 
     convert.py --clang-dir DIR --out DIR [--nondet call|oracle] [--pure-input NAME]...
-               [--signed-overflow wrap|stop] [--calls refuse|inline] file.c ...
+               [--signed-overflow wrap|stop] [--calls refuse|inline]
+               [--arrays memory|scalars [--out-of-range access|stop]] file.c ...
 
 One MLIR function @wdk_<name> per C file, from its main(). What the conversion decides:
 
   * Target i386-pc-windows-msvc (long and pointers are 32 bits, as in the drivers the
     programs were cut from; S5933DK1.c itself declares size_t as unsigned int), -std=gnu89
-    (the programs call nondet() without declaring it), -fwrapv (signed overflow wraps: the
+    (the programs call nondet() without declaring it; a file gnu89 does not take is
+    given to gnu99 with an undeclared function still let through), -fwrapv (signed overflow wraps: the
     semantics Falke, Kapur and Sinz state in their footnote 1), -O0 and then mem2reg only.
     --signed-overflow=stop instead (not for this benchmark): no -fwrapv, and after every
     add, sub and mul that clang then marks nsw a branch that ends the run where it
@@ -44,6 +46,13 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     declared noreturn (abort, exit, __assert_fail), or to one defined in one block with
     nothing but locals, stores and calls of which the first is such a call (reach_error).
     What is then not said: that the assertion failed. Only that the run ended there.
+  * --arrays=scalars (not for this benchmark): an array of 16 integers at most that main
+    only reads and writes by index, a local or a global of the file, is that many locals
+    (scalar_arrays). An index that is not a constant is tested: in range, a select over
+    the locals; out of range, the access as it was written, to an array of that size, so
+    that what is said of the program is what was said with the array in memory.
+    --out-of-range=stop instead ends the run there, with no access: another program,
+    as --signed-overflow=stop is.
   * Arrays, address-taken locals, struct fields and globals are memrefs; a pointer is a
     (memref, index) pair followed through getelementptr. Anything else is refused, by name.
 """
@@ -221,6 +230,192 @@ def inline_calls(text, clang_dir):
             continue
         out.append(re.sub(r"\) #\d+$", ")", line) if m else line)
     return "\n".join(before + [header] + out + after) + "\n", ended
+
+
+def scalar_arrays(text, limit=16, out_of_range="access"):
+    """--arrays=scalars, on the module after mem2reg: an array of `limit` integers at most
+    that main() only reads and writes by index (a local `int a[N]`, or a global of the
+    file with its initial values) becomes N locals. Not touched, and left to the emitter:
+    an array whose address goes anywhere else (a call, a phi, a comparison, a store of the
+    pointer, an offset from an offset).
+
+    a[k], k a constant in range, is local k. a[i] is a test 0 <= i < N, then a select over
+    the N locals for a read, and for a write a select between the old and the new value at
+    each local. Where the test fails the access is left as it was written, to an array of
+    N elements that nothing else uses, and main returns: an access out of range is still
+    one, and what the tool says of it is unchanged. The elements of a local array start
+    as parameters (any value), as a local that is read before it is written does.
+    out_of_range="stop" instead: main returns where the test fails, with no access. That
+    is not the same program: it says a run ends at an access out of range, which C leaves
+    undefined, as --signed-overflow=stop says of an overflow.
+    Returns (text, the arrays made scalars, the tests written)."""
+    before, header, body, after = main_body(text)
+    blocks = [(l, merge_switch(i)) for l, i in blocks_of(body)]
+    roots = {}                       # pointer -> (N, element type, initial values or None)
+    for ins in blocks[0][1]:
+        m = re.match(r"^(%[-\w.$]+) = alloca \[(\d+) x (i\d+)\]", ins)
+        if m and 0 < int(m.group(2)) <= limit:
+            roots[m.group(1)] = (int(m.group(2)), m.group(3), None)
+    for m in re.finditer(r"^(@[-\w.$]+) = (?!external)(?:[\w()]+ )*?(?:global|constant) \[(\d+) x (i\d+)\] "
+                         r"(zeroinitializer|\[[^\]]*\])(?:,|$)", text, re.M):
+        n, type_, init = int(m.group(2)), m.group(3), m.group(4)
+        values = [0] * n if init == "zeroinitializer" else \
+            [int(v) for v in re.findall(rf"{type_} (-?\d+)", init)]
+        if 0 < n <= limit and len(values) == n:
+            roots[m.group(1)] = (n, type_, values)
+    if not roots:
+        return text, 0, 0
+    NAME = r"[%@][-\w.$]+"
+    CONST = re.compile(r"getelementptr (?:inbounds )?\(\[(\d+) x (i\d+)\], ptr (@[-\w.$]+), i\d+ 0, (i\d+) (-?\d+)\)")
+    derived = {r: (r, None) for r in roots}     # pointer -> (root, None | (index type, index token))
+    bad = set()
+
+    def gep(ins):
+        """(result, (root, index)) | (result, None) where the root is not followed | None."""
+        s = " ".join(w for w in ins.split() if w != "inbounds")
+        m = re.match(rf"^(%[-\w.$]+) = getelementptr \[(\d+) x (i\d+)\], ptr ({NAME}), i\d+ 0, (i\d+) (\S+)$", s)
+        if m and m.group(4) in derived:
+            root, at = derived[m.group(4)]
+            if at is None and roots[root][:2] == (int(m.group(2)), m.group(3)):
+                return m.group(1), (root, None if m.group(6) == "0" else (m.group(5), m.group(6)))
+            return m.group(1), None
+        m = re.match(rf"^(%[-\w.$]+) = getelementptr (i\d+), ptr ({NAME}), (i\d+) (\S+)$", s)
+        if m and m.group(3) in derived:
+            root, at = derived[m.group(3)]
+            if roots[root][1] == m.group(2) and (at is None or m.group(5) == "0"):
+                return m.group(1), (root, at if m.group(5) == "0" else (m.group(4), m.group(5)))
+            return m.group(1), None
+        return None
+
+    changed = True
+    while changed:                   # a pointer may be printed before the block that makes it
+        changed = False
+        for _, instructions in blocks:
+            for ins in instructions:
+                got = gep(ins)
+                if got and got[1] and got[0] not in derived:
+                    derived[got[0]] = got[1]
+                    changed = True
+
+    def access(ins):
+        """(result or None, type, value or None, pointer text) of a load or a store."""
+        m = re.match(r"^(%[-\w.$]+) = load (?:volatile )?(i\d+), ptr (.+?)(?:, align \d+)?$", ins)
+        if m:
+            return m.group(1), m.group(2), None, m.group(3)
+        m = re.match(r"^store (?:volatile )?(i\d+) (\S+), ptr (.+?)(?:, align \d+)?$", ins)
+        if m:
+            return None, m.group(1), m.group(2), m.group(3)
+        return None
+
+    def place(pointer):
+        """(root, index) for the pointer of a load or a store, None where it is not ours."""
+        m = CONST.fullmatch(pointer)
+        if m and m.group(3) in roots and roots[m.group(3)][:2] == (int(m.group(1)), m.group(2)):
+            return m.group(3), None if m.group(5) == "0" else (m.group(4), m.group(5))
+        return derived.get(pointer)
+
+    for _, instructions in blocks:
+        for ins in instructions:
+            named = set(re.findall(NAME, ins.split(" = ", 1)[-1])) & set(derived)
+            if not named:
+                continue
+            got, acc = gep(ins), access(ins)
+            if got and got[1]:
+                continue
+            if acc and place(acc[3]) and place(acc[3])[0] in roots and roots[place(acc[3])[0]][1] == acc[1] \
+                    and acc[2] not in derived and len(re.findall(NAME, acc[3])) == 1:
+                continue
+            bad |= {derived[n][0] for n in named}
+    good = {r for r in roots if r not in bad}
+    used = {derived[n][0] for _, ins_ in blocks for i in ins_
+            for n in set(re.findall(NAME, i.split(" = ", 1)[-1])) & set(derived)}
+    good &= used
+    if not good:
+        return text, 0, 0
+    tag = {r: ("g_" if r[0] == "@" else "") + re.sub(r"[^\w]", "_", r[1:]) for r in good}
+    ret = re.match(r"^define (?:[\w()]+ )*?(i\d+|void) @main\(", header)
+    leave = "ret void" if not ret or ret.group(1) == "void" else f"ret {ret.group(1)} 0"
+    params, entry_new, serial, tests = [], [], 0, 0
+    for r in sorted(good):
+        n, type_, values = roots[r]
+        entry_new.append(f"%sa.{tag[r]}.mem = alloca [{n} x {type_}]")
+        for k in range(n):
+            entry_new.append(f"%sa.{tag[r]}.{k} = alloca {type_}")
+        for k in range(n):
+            if values is None:
+                params.append(f"{type_} %nd.sa.{tag[r]}.{k}")
+            entry_new.append(f"store {type_} {values[k] if values is not None else f'%nd.sa.{tag[r]}.{k}'}, "
+                             f"ptr %sa.{tag[r]}.{k}")
+    out_blocks, last_piece, tail_blocks = [], {}, []
+    for bi, (label, instructions) in enumerate(blocks):
+        cur_label, cur = label, (list(entry_new) if bi == 0 else [])
+        if bi == 0:                  # the new locals first, then what the entry block had
+            pass
+        for ins in instructions:
+            if re.match(r"^(%[-\w.$]+) = alloca \[", ins) and ins.split(" = ")[0] in good:
+                continue
+            got = gep(ins)
+            if got and got[1] and got[1][0] in good:
+                continue
+            acc = access(ins)
+            at = place(acc[3]) if acc else None
+            if not acc or not at or at[0] not in good:
+                cur.append(ins)
+                continue
+            root, index = at
+            n, type_, _ = roots[root]
+            result, _, value, _ = acc
+            cell = lambda k: f"%sa.{tag[root]}.{k}"
+            constant = 0 if index is None else int(index[1]) if re.match(r"^-?\d+$", index[1]) else None
+            if constant is not None and 0 <= constant < n:
+                cur.append(f"{result} = load {type_}, ptr {cell(constant)}" if result
+                           else f"store {type_} {value}, ptr {cell(constant)}")
+                continue
+            serial += 1
+            tests += 1
+            itype, token = index if index else ("i32", "0")
+            s = f"%sa.t{serial}"
+            inside, outside = f"{label}.sa{serial}", f"{label}.sa{serial}.out"
+            cur.append(f"{s}.in = icmp ult {itype} {token}, {n}")
+            cur.append(f"br i1 {s}.in, label %{inside}, label %{outside}")
+            out_blocks.append((cur_label, cur))
+            there = [f"{s}.p = getelementptr [{n} x {type_}], ptr %sa.{tag[root]}.mem, {itype} 0, {itype} {token}"]
+            there.append(f"{s}.v = load {type_}, ptr {s}.p" if result else f"store {type_} {value}, ptr {s}.p")
+            tail_blocks.append((outside, (there if out_of_range == "access" else []) + [leave]))
+            cur_label, cur = inside, []
+            if constant is not None:  # a constant out of range: this piece is never reached
+                constant = None
+            if result:
+                olds = [f"{s}.l{k}" for k in range(n)]
+                cur += [f"{olds[k]} = load {type_}, ptr {cell(k)}" for k in range(n)]
+                acc_name = olds[0]
+                for k in range(1, n):
+                    cur.append(f"{s}.c{k} = icmp eq {itype} {token}, {k}")
+                    name = result if k == n - 1 else f"{s}.s{k}"
+                    cur.append(f"{name} = select i1 {s}.c{k}, {type_} {olds[k]}, {type_} {acc_name}")
+                    acc_name = name
+                if n == 1:
+                    cur[-1] = f"{result} = load {type_}, ptr {cell(0)}"
+            else:
+                for k in range(n):
+                    cur.append(f"{s}.c{k} = icmp eq {itype} {token}, {k}")
+                    cur.append(f"{s}.l{k} = load {type_}, ptr {cell(k)}")
+                    cur.append(f"{s}.n{k} = select i1 {s}.c{k}, {type_} {value}, {type_} {s}.l{k}")
+                    cur.append(f"store {type_} {s}.n{k}, ptr {cell(k)}")
+        out_blocks.append((cur_label, cur))
+        last_piece[label] = cur_label
+    lines = []
+    for label, instructions in out_blocks + tail_blocks:
+        lines.append(f"{label}:")
+        for ins in instructions:
+            if re.match(r"^%[-\w.$]+ = phi ", ins):   # the edge now leaves the last piece of its block
+                ins = re.sub(r"%([-\w.$]+)(\s*\])", lambda m: "%" + last_piece.get(m.group(1), m.group(1)) + m.group(2), ins)
+            lines.append("  " + ins)
+    if params:
+        m = re.search(r"@main\(([^)]*)\)", header)
+        header = header[:m.start()] + "@main(" + ", ".join(([m.group(1)] if m.group(1).strip() else []) + params) \
+            + ")" + header[m.end():]
+    return "\n".join(before + [header] + lines + after) + "\n", len(good), tests
 
 
 def pure_input(callee, arguments, listed):
@@ -672,14 +867,23 @@ class Emitter:
         return "\n".join(head + constants + self.entry_lines + [text, "}"]) + "\n", len(params)
 
 
-def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap", calls="refuse"):
+def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap", calls="refuse",
+            arrays="memory", out_of_range="access"):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
-    o0 = run([os.path.join(clang_dir, "clang"), "--target=i386-pc-windows-msvc", "-std=gnu89"]
-             + (["-fwrapv"] if overflow == "wrap" else []) +
-             ["-O0", "-Xclang", "-disable-O0-optnone", "-fno-discard-value-names",
-              "-w", "-include", os.path.join(os.path.dirname(os.path.abspath(__file__)), "prelude.h"),
-              "-S", "-emit-llvm", "-o", "-", path])
+    def clang(std):
+        return run([os.path.join(clang_dir, "clang"), "--target=i386-pc-windows-msvc"] + std
+                   + (["-fwrapv"] if overflow == "wrap" else []) +
+                   ["-O0", "-Xclang", "-disable-O0-optnone", "-fno-discard-value-names",
+                    "-w", "-include", os.path.join(os.path.dirname(os.path.abspath(__file__)), "prelude.h"),
+                    "-S", "-emit-llvm", "-o", "-", path])
+    try:
+        o0 = clang(["-std=gnu89"])
+    except Refused:
+        # gnu89 takes `for (int i ...)` twice in a function for a redefinition; gnu99 does
+        # not, and takes an undeclared function as gnu89 does once the error is a warning.
+        # Neither has C11's leave to assume that a loop ends.
+        o0 = clang(["-std=gnu99", "-Wno-error=implicit-function-declaration", "-Wno-error=implicit-int"])
     ended = 0
     if calls == "inline":
         defined = len(functions_of(o0)) - 1
@@ -692,6 +896,16 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
                           input=prepared, capture_output=True, text=True)
     if done.returncode != 0:
         raise Refused("opt: " + done.stderr[:400])
+    if arrays == "scalars":
+        scalars, made, tests = scalar_arrays(done.stdout, 16, out_of_range)
+        if made:
+            notes.append(f"arrays: {made} of 16 elements at most made locals; {tests} accesses by an "
+                         f"index that is not a constant, each behind a test of its range"
+                         + (", out of which the run ends" if out_of_range == "stop" else ""))
+            done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
+                                  input=scalars, capture_output=True, text=True)
+            if done.returncode != 0:
+                raise Refused("opt (after --arrays=scalars): " + done.stderr[:400])
     if keep:
         with open(os.path.join(keep, base + ".ll"), "w") as f:
             f.write(done.stdout)
@@ -738,6 +952,15 @@ def main():
                          "body is put in its place (LLVM's inliner; a recursive function is still "
                          "refused), and a call that ends the run (abort, exit, __assert_fail, and a "
                          "function that only calls one of them) is main's return")
+    ap.add_argument("--arrays", choices=["memory", "scalars"], default="memory",
+                    help="memory: an array is a memref. scalars: an array of 16 integers at most "
+                         "that main only reads and writes by index (a local, or a global of the "
+                         "file) is that many locals; an index that is not a constant is tested, "
+                         "and out of its range the access stays an access out of range")
+    ap.add_argument("--out-of-range", choices=["access", "stop"], default="access",
+                    help="with --arrays=scalars, an index out of its range. access: the access is "
+                         "written as it was, out of range. stop: the run ends there (not the same "
+                         "program: C leaves such a run undefined)")
     ap.add_argument("--keep-ll")
     ap.add_argument("--mlir-opt", help="path of mlir-opt: every converted file is passed through "
                                        "its --mem2reg (see promote)")
@@ -754,13 +977,18 @@ def main():
             base = os.path.splitext(os.path.basename(path))[0]
             try:
                 name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll, listed,
-                                                      a.signed_overflow, a.calls)
+                                                      a.signed_overflow, a.calls, a.arrays,
+                                                      a.out_of_range)
                 made = f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}"
                 made += "".join(f" --pure-input={n}" for n in a.pure_input)
                 if a.signed_overflow != "wrap":
                     made += f" --signed-overflow={a.signed_overflow}"
                 if a.calls != "refuse":
                     made += f" --calls={a.calls}"
+                if a.arrays != "memory":
+                    made += f" --arrays={a.arrays}"
+                    if a.out_of_range != "access":
+                        made += f" --out-of-range={a.out_of_range}"
                 if a.mlir_opt:
                     cells = len(re.findall(r"= memref\.alloca\(", text))
                     promoted = promote(a.mlir_opt, text)
