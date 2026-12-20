@@ -424,3 +424,41 @@ and pointers (a phi of a pointer 30, memory read at two widths 8), not the array
 witness was validated.
 
 Tests: `convert_test.py` (class `Arrays`) and `test/lit/term_scalar_arrays.mlir`.
+
+## A function that calls itself as a loop (`--recursion=loop`, 2026-12-20, on the section above)
+
+A call to a function that calls itself is refused by default (`--recursion=refuse`), and
+with the default the 61 files convert to the same bytes as before.
+
+`--recursion=loop` (with `--calls=inline`) gives each function that calls itself, and no
+other, to LLVM's `mem2reg` and tail call elimination before the calls are inlined. Where
+every call to itself is the last thing the function does (`return sum(n - 1, m + 1)`), or
+is followed only by an operation LLVM carries in an accumulator (`return id(x - 1) + 1`),
+the function comes back a loop with no call to itself, and the inliner puts it in `main`.
+A function that still calls itself (two calls, as `fibo`; a call inside a call, as
+`McCarthy91`; work after the call that is not such an operation) is as before: its call
+stays and the file is refused, unless the inliner drops the call as never reached for the
+constants `main` passes. Functions that call each other are not looked at.
+
+With `--signed-overflow=stop` a function is left as it was where the accumulator goes
+through an operation marked `nsw` (`n + sum(n - 1)` on `int`): LLVM adds up in the other
+order, the partial results are not the program's, and where one of them overflows says
+nothing of where the program does. Unsigned and wrapping arithmetic do not mind the order.
+
+Nothing in the analysis or the checker changes. Trusted here, beside the inliner: LLVM's
+tail call elimination. A loop for a recursion has no stack: a run that C would end by
+running out of stack is here a run like any other.
+
+Measured on SV-COMP tasks (outside this repository; sv-benchmarks 7512b3bc, `call` mode,
+`--signed-overflow=stop --calls=inline --recursion=loop`, 60 s wall, 4 at a time; tasks
+out of time under BenchExec 3.38 at 900 s CPU, 15 GB, the 4-core limit not enforced: 41
+with their results from before, their MLIR being the same, and the one new one run):
+on the 557 tasks, 528 points of 949 where there were 520: of 8 files refused before, 3
+are proven, 2 refuted, 2 have no rank found, 1 has a call left in a cycle. On the 102
+tasks of `Recursive.set`, all refused before: 47 convert, 32 are proven (64 points of
+195), 10 have a call left in a cycle that is not a pure input, 2 no rank, 2 a proof under
+a condition, 1 a rank search out of queries (the new one, at 900 s), 55 are refused. None
+against the expected answer. No witness was validated.
+
+Tests: `convert_test.py` (class `Recursion`; skipped where `/usr/lib/llvm-18/bin/opt` is
+missing) and `test/lit/term_recursion_loop.mlir`.

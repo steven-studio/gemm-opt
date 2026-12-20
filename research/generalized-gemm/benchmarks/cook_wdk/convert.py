@@ -2,7 +2,7 @@
 """C (the WDK termination benchmarks) -> LLVM IR -> MLIR (func, arith, cf, memref).
 
     convert.py --clang-dir DIR --out DIR [--nondet call|oracle] [--pure-input NAME]...
-               [--signed-overflow wrap|stop] [--calls refuse|inline]
+               [--signed-overflow wrap|stop] [--calls refuse|inline [--recursion refuse|loop]]
                [--arrays memory|scalars [--out-of-range access|stop]] file.c ...
 
 One MLIR function @wdk_<name> per C file, from its main(). What the conversion decides:
@@ -46,6 +46,10 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     declared noreturn (abort, exit, __assert_fail), or to one defined in one block with
     nothing but locals, stores and calls of which the first is such a call (reach_error).
     What is then not said: that the assertion failed. Only that the run ended there.
+  * --recursion=loop, with --calls=inline (not for this benchmark): a function that calls
+    itself is first given to LLVM's tail call elimination (loop_recursion). Where that
+    leaves it with no call to itself it is a loop, and is inlined; otherwise its call
+    stays and is refused. Functions that call each other are not looked at.
   * --arrays=scalars (not for this benchmark): an array of 16 integers at most that main
     only reads and writes by index, a local or a global of the file, is that many locals
     (scalar_arrays). An index that is not a constant is tested: in range, a select over
@@ -230,6 +234,54 @@ def inline_calls(text, clang_dir):
             continue
         out.append(re.sub(r"\) #\d+$", ")", line) if m else line)
     return "\n".join(before + [header] + out + after) + "\n", ended
+
+
+def calls_itself(text):
+    """The functions beside main with a call to themselves in their own body."""
+    return {name for name, lines in functions_of(text).items() if name != "main"
+            and any(re.search(r"\bcall [^@]*@" + re.escape(name) + r"\(", l.split(";")[0]) for l in lines)}
+
+
+def loop_recursion(text, clang_dir, overflow="wrap"):
+    """--recursion=loop, before the calls are inlined: a function that calls itself is given
+    to LLVM's tail call elimination (after mem2reg, which it needs), and to nothing else.
+    Where every such call is the last thing the function does, or is followed only by an
+    operation LLVM can carry in an accumulator (n * fact(n - 1)), the function comes back
+    a loop with no call to itself, and the inliner then puts it in main. A function that
+    still calls itself afterwards is as it was for the rest: its call stays, and is refused.
+    No other function is touched (each is optnone while the passes run), so a file with no
+    such function converts as without the option. Functions that call each other are not
+    looked at.
+
+    With --signed-overflow=stop a function is left as it was where LLVM's loop carries an
+    accumulator through an operation marked nsw: n + sum(n - 1) is then added up in the
+    other order, the partial results are not the ones the program computes, and where one
+    of them overflows says nothing of where the program does. (With wrapping arithmetic
+    the order does not matter.)
+    Returns (text, the functions made loops, the functions that still call themselves)."""
+    before_ = calls_itself(text)
+    if not before_:
+        return text, [], []
+
+    def passes(which):
+        def mark(m):
+            return m.group(0) if m.group(2) in which else m.group(1) + " noinline optnone" + m.group(3)
+        marked = re.sub(r"^(define [^@]*@([-\w.$]+)\(.*\))((?: #\d+)? \{)$", mark, text, flags=re.M)
+        done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=function(mem2reg,tailcallelim)",
+                               "-o", "-"], input=marked, capture_output=True, text=True)
+        if done.returncode != 0:
+            raise Refused("opt (tailcallelim): " + done.stderr[:400])
+        out = re.sub(r"^(attributes #\d+ = \{[^}]*?)\boptnone\b ?", r"\1", done.stdout, flags=re.M)
+        return re.sub(r"\b(?:tail|notail) call\b", "call", out)
+
+    out = passes(before_)
+    if overflow == "stop":
+        reordered = {name for name, lines in functions_of(out).items() if name in before_
+                     and any("%accumulator" in l and "nsw" in l.split() for l in lines)}
+        if reordered:
+            out = passes(before_ - reordered) if before_ - reordered else text
+    after_ = calls_itself(out)
+    return out, sorted(before_ - after_), sorted(before_ & after_)
 
 
 def scalar_arrays(text, limit=16, out_of_range="access"):
@@ -868,7 +920,7 @@ class Emitter:
 
 
 def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap", calls="refuse",
-            arrays="memory", out_of_range="access"):
+            arrays="memory", out_of_range="access", recursion="refuse"):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
     def clang(std):
@@ -887,11 +939,18 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
     ended = 0
     if calls == "inline":
         defined = len(functions_of(o0)) - 1
+        looped, still = [], []
+        if recursion == "loop":
+            o0, looped, still = loop_recursion(o0, clang_dir, overflow)
         o0, ended = inline_calls(o0, clang_dir)
     prepared, notes = prepare(o0, nondet, listed)
     if calls == "inline" and (defined or ended):
         notes.append(f"calls: {defined} functions beside main defined in the file, inlined where not "
                      f"recursive; {ended} calls that end the run made a return")
+    if calls == "inline" and recursion == "loop" and (looped or still):
+        notes.append("recursion: " + "; ".join(
+            ([f"{', '.join(looped)} made a loop (LLVM tail call elimination)"] if looped else [])
+            + ([f"{', '.join(still)} still calls itself"] if still else [])))
     done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
                           input=prepared, capture_output=True, text=True)
     if done.returncode != 0:
@@ -952,6 +1011,10 @@ def main():
                          "body is put in its place (LLVM's inliner; a recursive function is still "
                          "refused), and a call that ends the run (abort, exit, __assert_fail, and a "
                          "function that only calls one of them) is main's return")
+    ap.add_argument("--recursion", choices=["refuse", "loop"], default="refuse",
+                    help="with --calls=inline. refuse: a function that calls itself is not inlined, "
+                         "and its call is refused. loop: it is first given to LLVM's tail call "
+                         "elimination; where that leaves no call to itself it is a loop, and inlined")
     ap.add_argument("--arrays", choices=["memory", "scalars"], default="memory",
                     help="memory: an array is a memref. scalars: an array of 16 integers at most "
                          "that main only reads and writes by index (a local, or a global of the "
@@ -978,13 +1041,15 @@ def main():
             try:
                 name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll, listed,
                                                       a.signed_overflow, a.calls, a.arrays,
-                                                      a.out_of_range)
+                                                      a.out_of_range, a.recursion)
                 made = f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}"
                 made += "".join(f" --pure-input={n}" for n in a.pure_input)
                 if a.signed_overflow != "wrap":
                     made += f" --signed-overflow={a.signed_overflow}"
                 if a.calls != "refuse":
                     made += f" --calls={a.calls}"
+                if a.recursion != "refuse":
+                    made += f" --recursion={a.recursion}"
                 if a.arrays != "memory":
                     made += f" --arrays={a.arrays}"
                     if a.out_of_range != "access":
