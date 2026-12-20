@@ -89,5 +89,85 @@ class SignedOverflow(unittest.TestCase):
         self.assertIn("2 add/sub/mul", notes[0])
 
 
+# void reach_error() { __assert_fail(...); }  void check(int c) { if (!c) { reach_error(); abort(); } }
+CALLS = """define dso_local void @reach_error() #0 {
+entry:
+  call void @__assert_fail(ptr noundef null, ptr noundef null, i32 noundef 3, ptr noundef null) #3
+  unreachable
+}
+
+declare void @__assert_fail(ptr noundef, ptr noundef, i32 noundef, ptr noundef) #1
+
+define dso_local void @spin() #0 {
+entry:
+  br label %again
+
+again:
+  br label %again
+}
+
+define dso_local void @spin_then_abort() #0 {
+entry:
+  call void @spin()
+  call void @abort() #3
+  unreachable
+}
+
+define dso_local i32 @main() #0 {
+entry:
+  %call = call i32 @nondet()
+  %tobool = icmp ne i32 %call, 0
+  br i1 %tobool, label %ok, label %bad
+
+bad:
+  call void @reach_error()
+  call void @abort() #3
+  unreachable
+
+ok:
+  ret i32 0
+}
+
+declare void @abort() #2
+declare i32 @nondet(...) #4
+
+attributes #0 = { noinline nounwind }
+attributes #1 = { nocallback noreturn nounwind }
+attributes #2 = { noreturn }
+attributes #3 = { noreturn nounwind }
+attributes #4 = { nounwind }
+"""
+
+
+class Calls(unittest.TestCase):
+    def test_what_ends_the_run(self):
+        enders = convert.run_enders(CALLS)
+        # declared noreturn, and a function that does nothing but call one
+        self.assertEqual(enders, {"abort", "__assert_fail", "reach_error"})
+        # not: a function that may run for ever before it calls abort, a plain declaration, main
+        self.assertNotIn("spin_then_abort", enders)
+        self.assertNotIn("nondet", enders)
+
+    def test_noreturn_is_read_from_the_declaration(self):
+        text = CALLS.replace("attributes #2 = { noreturn }", "attributes #2 = { nounwind }")
+        self.assertNotIn("abort", convert.run_enders(text))
+        self.assertIn("reach_error", convert.run_enders(text))
+
+    def test_functions_of(self):
+        self.assertEqual(sorted(convert.functions_of(CALLS)), ["main", "reach_error", "spin", "spin_then_abort"])
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_inline(self):
+        text, ended = convert.inline_calls(CALLS, "/usr/lib/llvm-18/bin")
+        body = convert.main_body(text)[2]
+        self.assertEqual(ended, 1)
+        bad = next(i for i, l in enumerate(body) if l.startswith("bad:"))
+        # the call that ends the run is main's return, and what followed it is gone
+        self.assertEqual(body[bad + 1].strip(), "ret i32 0")
+        self.assertTrue(body[bad + 2].startswith("ok:"))
+        self.assertFalse(any("unreachable" in l or "@abort" in l for l in body))
+        self.assertFalse(re.search(r"\bnoinline\b", text))
+
+
 if __name__ == "__main__":
     unittest.main()
