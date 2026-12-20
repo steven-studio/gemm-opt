@@ -462,3 +462,40 @@ against the expected answer. No witness was validated.
 
 Tests: `convert_test.py` (class `Recursion`; skipped where `/usr/lib/llvm-18/bin/opt` is
 missing) and `test/lit/term_recursion_loop.mlir`.
+
+## Pure inputs by the beginning of their name (`--pure-input NAME*`, 2026-12-20, on the section above)
+
+`--pure-input` takes a name that ends in `*` for every function without a body whose name
+begins so. The default list is as it was (`nondet`), the 61 files convert to the same
+bytes, and what the checker asks of a pure input is unchanged.
+
+It is for SV-COMP tasks: `--pure-input='__VERIFIER_nondet_*'`. The rules of SV-COMP 2026
+(https://sv-comp.sosy-lab.org/2026/rules.php, "Benchmark Verification Tasks", read
+2026-12-20) say that `__VERIFIER_nondet_X()` "can be assumed to return an arbitrary value
+of the indicated type" with "no side effects", which is what a pure input is here. It
+stays a claim of whoever gives the option: nothing checks that a file's function of that
+name is the one the rules mean (a file that defines it has its body inlined, and is not
+touched by the option). A function that returns a float or a pointer is refused as before.
+
+Measured on SV-COMP tasks (outside this repository; sv-benchmarks 7512b3bc, `call` mode,
+`--signed-overflow=stop --calls=inline --recursion=loop --arrays=scalars
+--pure-input='__VERIFIER_nondet_*'`, 60 s wall, 3 at a time; every task out of time under
+BenchExec 3.38 at 900 s CPU, 15 GB, the 4-core limit not enforced, a run of an earlier
+configuration being taken where the MLIR is the same), points of the 557 tasks, the 64 of
+`Arrays.set`, the 102 of `Recursive.set`:
+
+| | 557 (of 949) | Arrays (of 128) | Recursive (of 195) |
+|---|---|---|---|
+| without any of the three options | 520 | 0 | 0 |
+| `--recursion=loop` alone | 528 | | 64 |
+| all, `--out-of-range=access` | 640 | 0 | 72 |
+| all, `--out-of-range=stop` | 646 | 16 | 72 |
+
+None against the expected answer in any row, and no task with an answer lost it. With
+`access`, of 723 tasks 285 are proven and 142 refuted; unknown: conversion refused 167, no
+rank 51, a proof under a condition 38, rank search out of queries 21, path limit 13, out
+of time at 900 s 4, a type 2. No call is left in a cycle. No witness was validated; the
+rules' page says nothing of undefined behaviour under the termination property, so `stop`
+for overflow and for an index out of range stay this converter's reading.
+
+Tests: `convert_test.py` (class `PureInputs`) and `test/lit/term_verifier_nondet.mlir`.
