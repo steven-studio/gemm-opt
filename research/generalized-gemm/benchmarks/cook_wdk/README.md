@@ -632,3 +632,31 @@ proven, 2 and 2 proven under a condition. Of the MLIR files made before, 142 of 
 `strlen`, `strspn`, `strcspn`) lost a counter nothing read, and are proven as before. Of
 the 202 `MainHeap` tasks of SV-COMP 2026: 210 points (178 before). No witness was
 validated.
+
+## `--allocas=arguments`: a store forwarded through a cell (2026-12-21, on the section above)
+
+Not for this benchmark. `while (*p) { if (*p == old) *p = new; p++; }` writes the memory
+in the loop, so the 0 stored at `s[n-1]` before it was not forwarded: another store is
+on the way. Now, for a store S that a run passes once at most, where every other store
+to the memory that can be passed after S is one that S dominates, a local holds what
+the memory holds at S's offset from S on: S gives it its value, each of those stores
+gives it its own where its offset is S's and leaves it otherwise, and a load that S
+dominates reads it where its offset is S's, and the memory otherwise. The load stays.
+mem2reg makes the local a value. Where a store can be passed after S and also without
+it, nothing is done, as before; a load that was forwarded without a cell still is.
+
+Measured as in the section above (60 s wall, 4 at a time; the answers of the section
+above kept for the tasks without an answer at 60 s):
+
+| | proven | refuted | against the expected answer |
+|---|---|---|---|
+| `Heap-Termination.set`, 218 tasks, before | 108 | 7 | 0 |
+| the same, now | 109 | 7 | 0 |
+| the 887 tasks of the other sets, before | 342 | 143 | 0 |
+| the same, now | 343 | 143 | 0 |
+
+The two are `strreplace-alloca-1` and `array-memsafety/strreplace-alloca-2`. No task
+with an answer lost it. Of the MLIR files, 158 of 163 and 628 of 630 are byte for byte
+the same after the first line; of the 7 others, 2 are the tasks above, 4 (`cstrncat`)
+are proven under a condition as before, and 1 (`count_up_and_down_alloca`) is out of
+time at 60 s as before and had no answer at 900 s. No witness was validated.
