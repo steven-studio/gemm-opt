@@ -33,6 +33,16 @@ struct ImportOptions {
   // refuses such functions rather than choosing one (invariant I1).
   unsigned indexBitWidth = 0;
   bool lowerStructured = false;
+  // false: a call to a function without a body refuses the function (ExternalCall).
+  // true: such a call is modelled when the callee is declared a pure input, and only
+  // then: the declaration carries the unit attribute `gg.pure_input` and nothing else
+  // beyond its name, type and visibility, takes no argument and returns one signless
+  // integer. The call then returns any value, each time it runs, and does nothing else:
+  // it reads and writes no memory (Parameter::Input, StateVar::PendingInput). The
+  // attribute is a claim of whoever wrote the declaration; the importer does not and
+  // cannot check it. Every other external call is refused as before. Only the
+  // termination analysis is written for such a model.
+  bool pureInputCalls = false;
   ImportLimits limits;
 };
 

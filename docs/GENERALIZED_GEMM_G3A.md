@@ -157,7 +157,7 @@ Also unsupported or unknown:
   share a block, so a nest that splits them has no site, and reports none.
 - No proven certificate, any limit, a stopped run and an empty group are Unknown for
   their point or for the whole enumeration, with no partial table. Coverage inherits
-  G2a's: `c_wrap` and `j_step_wrap` have no certificate, so they are not enumerated.
+  G2a's: `j_step_wrap` has no certificate, so it is not enumerated (nor had `c_wrap`, before G2b P1).
 - A supported program with an unauthorized separation assumption in its proof is
   Unknown until it is authorized. Houdini can keep an invariant nobody needed whose
   consecution reads memory, which adds this premise to a proof that does not need it:

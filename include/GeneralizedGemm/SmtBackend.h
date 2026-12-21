@@ -27,7 +27,8 @@ struct SmtLimits {
 struct SmtResponse {
   SmtAnswer answer = SmtAnswer::Unknown;
   std::string detail;
-  // Only when asked for and Sat. Constants the solver assigned, in decimal.
+  // Only when asked for and Sat. Constants the solver assigned, in decimal; a Real
+  // constant as numerator/denominator ("-3/2", "4/1").
   std::map<std::string, std::string> model;
 };
 

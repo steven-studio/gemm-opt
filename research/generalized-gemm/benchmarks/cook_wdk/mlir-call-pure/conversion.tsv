@@ -1,0 +1,62 @@
+file	function	status	parameters	notes
+S5933DK1	wdk_S5933DK1	converted	1	
+TpiParam	wdk_TpiParam	converted	2	
+allocsup.1	wdk_allocsup_1	converted	1	
+allocsup	wdk_allocsup	converted	4	nondet() in a cycle: pure input call; nondet() in a cycle: pure input call
+buspdo	wdk_buspdo	converted	1	
+cachesup	wdk_cachesup	converted	0	
+cddata	wdk_cddata	converted	1	
+comm	wdk_comm	converted	0	nondet() in a cycle: pure input call
+common.cpp	wdk_common_cpp	converted	0	READ_PORT_UCHAR() in a cycle: external call (not on the list of pure inputs)
+cseries	wdk_cseries	converted	0	
+csynth.cpp	wdk_csynth_cpp	converted	2	
+csynth2.cpp	wdk_csynth2_cpp	converted	2	nondet() in a cycle: pure input call
+cvsndrcv	wdk_cvsndrcv	converted	1	nondet() in a cycle: pure input call; nondet() in a cycle: pure input call
+detect	wdk_detect	converted	1	
+dump	wdk_dump	converted	5	
+easup	wdk_easup	converted	1	nondet() in a cycle: pure input call; nondet() in a cycle: pure input call
+ecdisp	wdk_ecdisp	converted	3	min() in a cycle: external call (not on the list of pure inputs)
+eeprom	wdk_eeprom	converted	1	nondet() in a cycle: pure input call
+eeprom2	wdk_eeprom2	converted	3	
+filter.cpp	wdk_filter_cpp	converted	1	
+firefly.cpp	wdk_firefly_cpp	converted	0	
+gart	wdk_gart	converted	1	nondet() in a cycle: pure input call; nondet() in a cycle: pure input call
+gsm610	wdk_gsm610	converted	0	
+gsm6102	wdk_gsm6102	converted	1	
+gsm6103	wdk_gsm6103	converted	1	
+hw_ccmp	wdk_hw_ccmp	converted	1	
+hwsim.cpp	wdk_hwsim_cpp	converted	3	nondet() in a cycle: pure input call; nondet() in a cycle: pure input call
+imaadpcm	wdk_imaadpcm	converted	1	
+image.cpp	wdk_image_cpp	converted	2	
+init	wdk_init	converted	1	
+intrface	wdk_intrface	converted	1	
+io	wdk_io	converted	1	
+ioctl	wdk_ioctl	converted	4	an uninitialised pointer read as an integer: parameter %ptr1
+isochapi	wdk_isochapi	converted	1	nondet() in a cycle: pure input call; nondet() in a cycle: pure input call; nondet() in a cycle: pure input call; nondet() in a cycle: pure input call; nondet() in a cycle: pure input call
+midatlas	wdk_midatlas	converted	1	
+miniport.cpp	wdk_miniport_cpp	converted	1	
+miniport2.cpp	wdk_miniport2_cpp	converted	0	nondet() in a cycle: pure input call
+moudep	wdk_moudep	converted	1	nondet() in a cycle: pure input call
+mp_dbg	wdk_mp_dbg	converted	1	
+mp_util	wdk_mp_util	converted	3	mem2reg: 1 of 1 memref.alloca promoted
+mpu.cpp	wdk_mpu_cpp	converted	2	nondet() in a cycle: pure input call; nondet() in a cycle: pure input call
+namelookup	wdk_namelookup	converted	2	nondet() in a cycle: pure input call; nondet() outside every cycle: parameter %nd.nondet2
+namesup	wdk_namesup	converted	1	
+namesup2	wdk_namesup2	converted	1	
+nic_init	wdk_nic_init	converted	0	
+notify.1	wdk_notify_1	converted	2	
+notify	wdk_notify	converted	1	
+physet	wdk_physet	converted	0	
+queue	wdk_queue	converted	1	nondet() in a cycle: pure input call
+rtstream.cpp	wdk_rtstream_cpp	converted	0	nondet() in a cycle: pure input call
+settings	wdk_settings	converted	1	
+smbxchng	wdk_smbxchng	converted	2	
+st_aplst	wdk_st_aplst	converted	1	
+st_misc	wdk_st_misc	converted	0	nondet() in a cycle: pure input call; mem2reg: not applied, a cell is read before it is written
+swap.cpp	wdk_swap_cpp	converted	2	
+testapp	wdk_testapp	converted	1	nondet() outside every cycle: parameter %nd.nondet1; mem2reg: 1 of 1 memref.alloca promoted
+voice.cpp	wdk_voice_cpp	converted	1	nondet() in a cycle: pure input call
+wavepcistream.cpp	wdk_wavepcistream_cpp	converted	3	
+wavepcistream2.cpp	wdk_wavepcistream2_cpp	converted	2	
+wavepcistream3.cpp	wdk_wavepcistream3_cpp	converted	2	nondet() in a cycle: pure input call
+write	wdk_write	converted	1	

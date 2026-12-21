@@ -1,0 +1,501 @@
+# The 61 Windows-driver termination benchmarks (Cook et al.), as MLIR
+
+What is here, and where it came from (all fetched 2026-12-17):
+
+- `src/` is **not in this repository**: `python3 fetch.py` downloads it. The 61 C programs
+  of Cook, Kroening, Rümmer, Wintersteiger, "Ranking function synthesis for bit-vector
+  relations" (TACAS 2010, LNCS 6015, pp. 236-250; Formal Methods in System Design 43(1),
+  2013, Sect. 6.3) are taken unchanged from `test/tacas10-bitvectors/` of
+  https://github.com/mmjb/T2 at commit `10f137385078750799e28bbb441d2cdca00cb40e`;
+  `sources.sha256` records each file. The page the papers name
+  (http://www.cprover.org/termination/ranking/index.shtml) answers 404. Why they are left
+  out: `LICENSE.txt` of T2 gives its MIT licence to "all non-DLL files below src/", the
+  benchmarks are under `test/`, they carry no notice of their own, and they were cut from
+  Windows Driver Kit sources. The MLIR made from them (`mlir-*/*.mlir`) is left out for the
+  same reason; `convert.py` makes it again.
+- `labels.tsv`: 51 terminating, 10 not. The papers give the counts and no list. The list here
+  is a set difference: the archive of
+  https://aprove.informatik.rwth-aachen.de/eval/Bitvectors/ (`c.zip`, sha256 `1e32fbef…3c3b`)
+  holds 51 of the 61 and its page says the non-terminating examples were left out. 40 of those
+  51 are the T2 files but for white space; the other 11 differ in how `assume` is written (and
+  three have it commented out).
+- `convert.py`, `prelude.h`: C -> LLVM IR (clang 18, `i386-pc-windows-msvc`, `-fwrapv`, `-O0`
+  then `mem2reg`) -> MLIR. The choices are in the comment at the top of `convert.py`.
+  `mlir-call/` and `mlir-oracle/` are its output (only `conversion.tsv`, which says what was
+  done to every program, is kept in git). All 122 files passed `mlir-opt`. The conversion was read by hand on a few
+  programs and has not been tested against an execution of the C.
+- `run.py`: the batch run. `results-call/`, `results-oracle/`: `results.tsv`, `summary.txt`
+  (60 s per program, one program at a time, default budgets of the report tool, commit
+  7f9d547). `raw/` (the JSON reports) is not kept in git.
+
+The two modes differ in one thing: a call to a function with no body (`nondet()`, 
+`READ_PORT_UCHAR()`, `min()` in ecdisp.c) inside a loop.
+
+- `call`: an external call, as written. Until 2026-12-18 the analysis refused every
+  external call, and `results-call/`, `results-call-m2r/` are what the tool answered then.
+  Since then the converter declares `nondet()` a pure input and the analysis models it:
+  see "Pure input calls" below.
+- `oracle`: a read of an unknown array of 2^32 elements at a 32-bit counter. It lets the rest
+  of the analysis be measured, and it is an approximation: the values repeat after 2^32
+  calls, so a proof under it is not a proof for every sequence of values, and a
+  non-terminating run that needs chosen values is never an exact repetition.
+
+## Loop variables left in memory (`--mlir-opt`)
+
+Two terminating programs were UNKNOWN in both modes because the variable their loop turns
+on is a memory cell in the converted program, and the analysis proposes no rank over a
+value that is only ever in memory:
+
+- testapp.c: the counter `G_ReadLen` is a global. LLVM's `mem2reg` promotes `alloca`s only,
+  and the converter writes the global as a `memref.alloca` of one element (the program is
+  one function).
+- mp_util.c: `FlagsObj` is a local, first read through `(volatile ULONG *)`. That read is a
+  `load volatile` in the IR, and `mem2reg` promotes no `alloca` with a volatile load or
+  store. The converter writes the read as a plain load: the object itself is not declared
+  volatile.
+
+`convert.py --mlir-opt <path of mlir-opt>` passes every converted file through
+`mlir-opt --mem2reg`, which makes a one-element `memref.alloca` that is only loaded and
+stored into block arguments. Nothing of the report tool changes. A file with a cell that
+is read before it is written is left as it was (st_misc.c: mem2reg would make the read
+`ub.poison`, which the tool refuses). Of the 61, testapp and mp_util are promoted; the
+other 58 have no such cell. `mlir-call-m2r/`, `mlir-oracle-m2r/`, `results-call-m2r/` and
+`results-oracle-m2r/` are the output and the runs (commit f5678c9, same limits). Against a
+run of the unpromoted files with the same binary, the only verdicts that differ are those
+two, UNKNOWN to PROVEN_TERMINATING, in both modes:
+
+| mode | 51 terminating, before | after | 10 non-terminating, before and after |
+|---|---|---|---|
+| `call` | 29 proven, 3 if-defined, 19 unknown | 31 proven, 3 if-defined, 17 unknown | 5 refuted, 5 unknown |
+| `oracle` | 44 proven, 4 if-defined, 2 unknown, 1 timeout | 46 proven, 4 if-defined, 1 timeout | 5 refuted, 5 unknown |
+
+This rests on the `--mem2reg` of the MLIR this was run with (llvm-project 40546308d471),
+which promotes a memref of one element; other versions were not looked at.
+
+`replay.py` gives every recorded proof obligation of a set of `.mlir` files to the Z3
+library outside the analyzer and compares the answers, as `test/fuzz/replay_obligations.py`
+does for its catalogue.
+
+## Pure input calls (`call` mode, 2026-12-18)
+
+What the 61 programs call that has no body (clang 18, the -O0 IR of each `main`):
+
+| function | call sites | result | arguments | where | attributes of the LLVM declaration |
+|---|---|---|---|---|---|
+| `nondet` | 30 in 20 files | i32 (27), i64 (2), i16 (1) | none | 28 in a cycle, 2 outside | none |
+| `min` | 1 (ecdisp.c:21) | i32 | 2 integers | in a cycle | none |
+| `READ_PORT_UCHAR` | 1 (common.cpp.c:20) | i8 | 1 pointer | in a cycle | none |
+
+No declaration and no call site carries a memory attribute (`memory(none)`, `readnone`):
+the sources declare `int nondet();` or nothing. What a function is can therefore not be
+read from the IR, and is said by a list, in `convert.py`:
+
+- **A pure input**: the name is on the list (`nondet`; `--pure-input NAME` adds one) and
+  the call passes no argument (since 2026-12-19 a listed name is a pure input with
+  arguments as well: "A device read given as a pure input", below). In a cycle and with `--nondet=call` the call is written
+  to a declaration with the attribute `gg.pure_input`, which the termination analysis
+  reads as: any value at each call, and nothing else done
+  (`docs/GENERALIZED_GEMM_G2A.md`, "Pure input calls"). This is the benchmark's reading
+  of `nondet()`.
+- **Anything else** is declared without the attribute and the analysis refuses the
+  function, as before: `min(a, b)` is a function of its arguments, and
+  `READ_PORT_UCHAR(port)` reads a device; nothing in the benchmark says what either
+  may do. `conversion.tsv` says which rule each call fell under and why.
+
+The rule is on the function's name and the shape of the call, the same for every file;
+no file or benchmark is named anywhere. `--nondet=oracle` is as it was (its output is
+byte for byte that of `mlir-oracle-m2r/`), and so is a call outside every cycle (a
+parameter). The files are passed through `mlir-opt --mem2reg` as above, which keeps the
+attribute; st_misc is again the one file left unpromoted.
+
+`mlir-call-pure/` and `results-call-pure/`: this conversion and its run (60 s per
+program, one at a time, default budgets). Before: `results-call-m2r/`; the binary of this
+change on those inputs gives the same 61 reports but for the path in the fingerprint.
+
+| | 51 terminating | 10 non-terminating |
+|---|---|---|
+| before | 31 proven, 3 if-defined, 17 unknown | 5 refuted, 5 unknown |
+| after | 45 proven, 4 if-defined, 1 unknown, 1 timeout | 7 refuted, 3 unknown |
+
+The 18 that changed, all from UNKNOWN (`ExternalCall`):
+
+- to PROVEN_TERMINATING (14): allocsup, comm, csynth2.cpp, easup, eeprom, gart,
+  hwsim.cpp, isochapi, miniport2.cpp, moudep, mpu.cpp, namelookup, queue, rtstream.cpp;
+- to PROVEN_TERMINATING_IF_DEFINED (1): st_misc (two struct fields nothing initialises);
+- to REFUTED_NONTERMINATING (2): voice.cpp and wavepcistream3.cpp, both labelled
+  non-terminating; the replayed run has `nondet()` return one value at every call;
+- to TIMEOUT (1): cvsndrcv, which is labelled terminating and is not proven (the
+  `oracle` mode times out on it as well).
+
+Still UNKNOWN: common.cpp (`READ_PORT_UCHAR`) and ecdisp (`min`), not pure inputs;
+filter.cpp and settings, no rank and no replayed cycle, as before. No verdict is against
+a label. The verdicts are those of the `oracle` mode on the same programs but for
+three: voice.cpp and wavepcistream3.cpp, which the oracle leaves UNKNOWN, and common.cpp,
+which the oracle proves because it replaces `READ_PORT_UCHAR` too.
+
+Replay (`replay.py --wall 120` over `mlir-call-pure/*.mlir`, the proofs given again to
+the Z3 library outside the checker): 49 proofs, 920 obligations replayed, 0 mismatches;
+cvsndrcv gives no report within 120 s and is not replayed.
+
+To run again:
+
+    python3 fetch.py
+    python3 convert.py --clang-dir /usr/lib/llvm-18/bin --out mlir-call-pure --nondet call \
+        --mlir-opt <llvm build>/bin/mlir-opt src/*.c
+    python3 run.py --driver <build>/generalized-gemm-termination-report --mlir mlir-call-pure \
+        --out results-call-pure --wall 60 --jobs 1
+
+## A rank per cut (2026-12-18, base 553ac2a)
+
+`results-call-p2/` and `results-oracle-p2/`: the same inputs (`mlir-call-pure/`,
+`mlir-oracle-m2r/`), the same command and limits (60 s per program, one at a time, default
+budgets), with the search for a rank of its own at each cut of an SCC and the relations
+between the cuts' variables (`docs/GENERALIZED_GEMM_G2A.md`, "A rank per cut"). Before:
+`results-call-pure/` and `results-oracle-m2r/`.
+
+| mode | | proven | if-defined | refuted | unknown | timeout | wall |
+|---|---|---|---|---|---|---|---|
+| `call` | before | 45 | 4 | 7 | 4 | 1 | 173 s |
+| `call` | after | 46 | 4 | 7 | 4 | 0 | 112 s |
+| `oracle` | before | 46 | 4 | 5 | 5 | 1 | 207 s |
+| `oracle` | after | 47 | 4 | 5 | 5 | 0 | 162 s |
+
+One verdict changes, in both modes: cvsndrcv, TIMEOUT to PROVEN_TERMINATING, with the
+origin `T5 linear per cut, Farkas`. No verdict is against a label. cvsndrcv, `call` mode,
+with no limit on the wall time:
+
+| | time | proposer queries | of them undecided | verdict |
+|---|---|---|---|---|
+| before | 119.5 s | 1696 | 17, in 58.4 s | UNKNOWN (no rank for the SCC at L1) |
+| after | 3.2 s | 200 | 0 | PROVEN_TERMINATING |
+
+In the `oracle` mode it is proven in 10.4 s (174 proposer queries, 2 undecided in 8.2 s).
+
+The other rows that are not as before, verdicts unchanged:
+
+- dump (REFUTED_NONTERMINATING, both modes): 173 to 194 queries, 28 to 29 invariants,
+  13.8 s to 8.6 s; the replayed cycle is another one (period 208, before 769).
+- ecdisp (`oracle` mode, UNKNOWN, no rank for the SCC at L3): 654 to 678 queries,
+  25.6 s to 36.6 s. The new search is tried on its two-cut SCC and finds nothing; this is
+  its cost where it does not help.
+
+Replay (`replay.py --wall 120`): `call` 50 proofs, 959 obligations replayed, 0 mismatches;
+`oracle` 51 proofs, 1052 obligations replayed, 0 mismatches; no program without a report.
+
+`test/lit/term_cook_wdk.mlir` holds six small loops, one per cause of failure found on the
+benchmark and one with the external function declared a pure input, and is run a second
+time after `mlir-opt --mem2reg`, where the loop with its counter in a cell is proven. The
+loop after cvsndrcv.c is proven since the rank per cut; `test/lit/term_per_cut_rank.mlir`
+holds its variants. All are written by hand after testapp.c, cvsndrcv.c, filter.cpp.c and
+voice.cpp.c; none is the output of `convert.py` on a benchmark file.
+
+## A recurrent set (2026-12-19, base 59379cb)
+
+`results-call-p3/` and `results-oracle-p3/`: the same inputs, command and limits as
+`results-call-p2/` and `results-oracle-p2/`, with the search for a recurrent set where the
+replay settles nothing (`docs/GENERALIZED_GEMM_G2A.md`, "A recurrent set"). A refutation of
+this kind is accepted by `verifyNonterminationWitness` on the obligations N0 to N4 only.
+
+| mode | | proven | if-defined | refuted | unknown | timeout | wall |
+|---|---|---|---|---|---|---|---|
+| `call` | before | 46 | 4 | 7 | 4 | 0 | 112 s |
+| `call` | after | 46 | 4 | 9 | 2 | 0 | 110 s |
+| `oracle` | before | 47 | 4 | 5 | 5 | 0 | 162 s |
+| `oracle` | after | 47 | 4 | 10 | 0 | 0 | 164 s |
+
+The rows that change, all from UNKNOWN (no rank) to REFUTED_NONTERMINATING, all labelled
+nonterminating; no other row's verdict changes and none is against a label:
+
+| program | mode | before | after | set at | entry | queries |
+|---|---|---|---|---|---|---|
+| filter.cpp | `call` | 0.59 s | 0.69 s | L1 | parameters 1 | 97 to 111 |
+| filter.cpp | `oracle` | 0.58 s | 0.63 s | L1 | parameters 1 | 97 to 111 |
+| settings | `call` | 5.97 s | 5.90 s | L1 | parameters 4294967288 | 66 to 78 |
+| settings | `oracle` | 5.84 s | 5.96 s | L1 | parameters 4294967288 | 66 to 78 |
+| ecdisp | `oracle` | 36.61 s | 37.20 s | L1 L3 | parameters 1 2147483647 2147483647, fill 0 | 678 to 744 |
+| voice.cpp | `oracle` | 1.60 s | 1.68 s | L5 | parameters 3675417567, fill 0 | 128 to 156 |
+| wavepcistream3.cpp | `oracle` | 10.38 s | 10.54 s | L5 | parameters 0 2147483647, fill 0 | 145 to 241 |
+
+The times are of one run each. What the replay could not do: in filter.cpp and settings
+the cycle is longer than the fuel (2^18 steps); in ecdisp no entry is built, the memory
+being larger than the cells a replay may hold (2^16).
+
+The two that stay UNKNOWN, `call` mode only, are not loops the analysis reads: common.cpp
+(`unsupported: ExternalCall: external_READ_PORT_UCHAR_i8`, labelled terminating) and
+ecdisp (`unsupported: ExternalCall: external_min_i32`, labelled nonterminating).
+
+Replay (`replay.py --wall 120`, which also requires every N record of a recurrent set
+discharged): `call` 50 proofs, 973 obligations replayed, 0 mismatches, 2 recurrent sets;
+`oracle` 51 proofs, 1097 obligations replayed, 0 mismatches, 5 recurrent sets; no program
+without a report.
+
+In `test/lit/term_cook_wdk.mlir` the loop after filter.cpp.c is now refuted;
+`test/lit/term_recurrent_set.mlir` holds loops of the three shapes (a step of four as in
+filter.cpp, of eight as in settings, a memory too large to replay as in ecdisp), written
+by hand.
+
+## A device read given as a pure input (2026-12-19, base a2abdfe)
+
+`convert.py --pure-input NAME` now holds for a call with arguments too: the call is written
+to a declaration with `gg.pure_input` and its arguments are not passed on. This is a claim
+about NAME by whoever gives the option, which nothing checks: the result is any value at
+each call whatever the arguments, and the call does nothing else, to what they point at
+included. `conversion.tsv` says of each such call `arguments not passed on`, and the first
+line of the file names the option. Without the option the output is byte for byte that of
+`mlir-call-pure/` (the 61 files and `conversion.tsv` compared). The analysis is not
+changed: it reads a declaration without arguments, as before.
+
+`mlir-call-port/` and `results-call-port/`: `--pure-input READ_PORT_UCHAR`, the same
+command and limits otherwise. One file differs from `mlir-call-pure/`, common.cpp, in the
+declaration and the call of `READ_PORT_UCHAR` (common.cpp.c:20, a read of a device port in
+the loop's condition). Before: `results-call-p3/`.
+
+| | proven | if-defined | refuted | unknown | wall |
+|---|---|---|---|---|---|
+| before | 46 | 4 | 9 | 2 | 110 s |
+| after | 47 | 4 | 9 | 1 | 111 s |
+
+One row changes: common.cpp, labelled terminating, from UNKNOWN (`unsupported:
+ExternalCall: external_READ_PORT_UCHAR_i8`, 0.00 s) to PROVEN_TERMINATING (0.14 s, 30
+queries, origin `T1 guard distance`), as in the `oracle` mode. No verdict is against a
+label. Replay (`replay.py --wall 120`): 51 proofs, 986 obligations replayed, 0 mismatches,
+2 recurrent sets, no program without a report.
+
+The proof of common.cpp holds under the claim above and is not a proof about the device.
+`min` (ecdisp.c:21) is not given as a pure input: its result is a function of its
+arguments. ecdisp stays UNKNOWN in this mode.
+
+    python3 convert.py --clang-dir /usr/lib/llvm-18/bin --out mlir-call-port --nondet call \
+        --pure-input READ_PORT_UCHAR --mlir-opt <llvm build>/bin/mlir-opt src/*.c
+    python3 run.py --driver <build>/generalized-gemm-termination-report --mlir mlir-call-port \
+        --out results-call-port --wall 60 --jobs 1
+
+## A short replay before the search (2026-12-19, base 1dc73cc)
+
+`results-call-p5/` and `results-oracle-p5/`: the inputs of `results-call-p3/` and
+`results-oracle-p3/` (`mlir-call-pure/`, `mlir-oracle-m2r/`), the same command and limits,
+with the boundary entries replayed for a few steps before any search for a proof
+(`docs/GENERALIZED_GEMM_G2A.md`, "A short replay before the search").
+
+| mode | | proven | if-defined | refuted | unknown | wall |
+|---|---|---|---|---|---|---|
+| `call` | before | 46 | 4 | 9 | 2 | 110 s |
+| `call` | after | 46 | 4 | 9 | 2 | 38 s |
+| `oracle` | before | 47 | 4 | 10 | 0 | 164 s |
+| `oracle` | after | 47 | 4 | 10 | 0 | 104 s |
+
+No verdict changes. The rows that are not as before are refutations by replay, now made
+without a query of the proposer (the times are of one run each):
+
+| program | modes | before | after | proposer queries before |
+|---|---|---|---|---|
+| wavepcistream.cpp | both | 50.5 s | 0.01 s | 305 |
+| dump | both | 8.4 s, 8.6 s | 0.01 s | 194 |
+| wavepcistream3.cpp | `call` | 6.5 s | 0.01 s | 82 |
+| voice.cpp | `call` | 6.1 s | 0.01 s | 56 |
+| notify.1 | both | 0.7 s | 0.01 s | 45 |
+| wavepcistream2.cpp | both | 0.5 s | 0.01 s | 58 |
+| midatlas | both | 0.3 s | 0.01 s | 74 |
+
+The replayed cycle of dump, notify.1, wavepcistream.cpp and wavepcistream2.cpp is another
+one than before (dump: period 4, before 208): the entry is a boundary value. The
+refutations by a recurrent set (filter.cpp, settings; ecdisp, voice.cpp and
+wavepcistream3.cpp in the `oracle` mode) are as before, after the search.
+
+Replay (`replay.py --wall 120`): `call` 50 proofs, 973 obligations replayed, 0 mismatches,
+2 recurrent sets; `oracle` 51 proofs, 1097 obligations replayed, 0 mismatches, 5 recurrent
+sets; no program without a report.
+
+## Signed overflow that ends the run (`--signed-overflow=stop`, 2026-12-19, base 7ee8af2)
+
+The benchmark is converted with `-fwrapv`: signed arithmetic wraps, the semantics its
+authors state, and that stays the default (`--signed-overflow=wrap`). With the default the
+61 files convert to the same bytes as before (`mlir-call-pure/`, compared after this
+change).
+
+`--signed-overflow=stop` is for C programs whose expected answer is given for the runs on
+which no signed overflow happens (C leaves the others undefined). clang is run without
+`-fwrapv`, marks the signed add, sub and mul `nsw`, and after each of them convert.py
+writes a test and a branch to a block that returns:
+
+| operation | overflowed when |
+|---|---|
+| `r = a + b` | `((a ^ r) & (b ^ r)) < 0` |
+| `r = a - b` | `((a ^ b) & (a ^ r)) < 0` |
+| `r = a * b` | the product of the sign extensions at twice the width is not the sign extension of `r` |
+
+Nothing in the analysis or the checker changes: they are given another program. What a
+verdict then says: PROVEN_TERMINATING, that every run ends or overflows; a refutation, that
+a run goes on for ever with no such overflow. Not covered: `INT_MIN / -1`, division by
+zero, shifts, conversions. `nsw` on any other operation is refused.
+
+Why (measured on SV-COMP termination tasks, outside this repository; sv-benchmarks
+7512b3bc, 60 s wall, `call` mode): with `wrap`, 6 of 361 tasks were refuted against the
+expected answer (`termination-nla`: `dijkstra2`..`6-both-t.c`, `sqrt1-both-t.c`), each by a
+run through a signed overflow (run natively on the reported entry with
+`-fsanitize=signed-integer-overflow`: `2147483647 + 1` and `46341 * 46341`). With `stop`:
+no answer against the expected one; 73 of the 74 refutations that agreed with the expected
+answer are refuted again and one runs out of time; 17 tasks more are proven and 6 fewer
+(time, and one with no rank found); 38 run out of time where 27 did.
+
+Tests: `convert_test.py` (ctest `generalized-gemm-convert-signed-overflow`, on LLVM IR
+written in the test, no clang needed) and `test/lit/term_signed_overflow.mlir`.
+
+## Calls to functions the file defines (`--calls=inline`, 2026-12-20, base 367502c)
+
+The benchmark's programs define `main` only, and a call to a function the file defines is
+refused; that stays the default (`--calls=refuse`). With the default the 61 files convert
+to the same bytes as before (`mlir-call-pure/`, compared after this change).
+
+`--calls=inline` is for C programs with helper functions, and with the assertion functions
+SV-COMP tasks carry (`reach_error`, `__VERIFIER_assert`). On the `-O0` LLVM IR, before
+anything else:
+
+1. `noinline` is taken off, and LLVM's inliner (`opt -passes=cgscc(inline)`, with a
+   threshold nothing reaches) puts each body in place of its call. A recursive function is
+   not inlined, its call stays, and the file is refused as before.
+2. A call in `main` that ends the run becomes `main`'s return, and the rest of its block is
+   dropped. Such a call is one to a function declared `noreturn` (`abort`, `exit`,
+   `__assert_fail`), or to a function defined in one block with nothing in it but locals,
+   stores, loads and calls, of which the first is such a call
+   (`void reach_error() { __assert_fail(...); }`), found to a fixpoint.
+
+Nothing in the analysis or the checker changes: they are given another program. A failed
+assertion is a run that ends, which is all termination asks; that it failed is not kept.
+Trusted here, as clang and mem2reg already are: LLVM's inliner, and the `noreturn` on a
+declaration (a function so declared that did return would make the answer wrong).
+
+Measured on SV-COMP termination tasks (outside this repository; sv-benchmarks 7512b3bc,
+`call` mode, `--signed-overflow=stop --calls=inline`, 60 s wall, 3 at a time): of 557
+tasks (`BitVectors-Termination`, `ControlFlow-Termination`, and `Loops`, `BitVectors`,
+`ControlFlow` of the Other sub-category) 211 are proven, 90 refuted, none against the
+expected answer, 256 unknown: 512 points of 949. On the 361 of the first two sets, 364
+points where `stop` alone had 345, and no task with an answer lost it; on the other 196,
+148 points where every file was refused before. Unknown: a call left in a cycle that is
+not a pure input 98 (`__VERIFIER_nondet_*` in a loop: not on the list, and not added
+here), conversion refused 75, out of time 41, no rank 23, path limit 11, a proof under a
+condition 6, a type 2. The 3 tasks out of time that were not so without inlining, run
+again under BenchExec 3.38 (900 s CPU, 15 GB; the 4-core limit not enforced): all three
+unknown (no rank twice, rank search out of queries once). No witness was validated.
+
+Tests: `convert_test.py` (class `Calls`; the inliner test is skipped where
+`/usr/lib/llvm-18/bin/opt` is missing) and `test/lit/term_inline_calls.mlir`.
+
+## Small arrays as locals (`--arrays=scalars`, 2026-12-20, base 164b088)
+
+An array stays memory by default (`--arrays=memory`), and with the default the 61 files
+convert to the same bytes as before (`mlir-call-pure/`, compared after this change; with
+`--arrays=scalars` they convert too, and no array of theirs is changed).
+
+`--arrays=scalars` works on the LLVM IR after mem2reg. An array it takes is a local
+`[N x iW]` of `main` or a global `[N x iW]` with a constant initializer, N at most 16,
+whose address goes nowhere but into loads and stores through an index: a call given the
+pointer, a phi or a store of it, or an offset from an offset leaves the array as it was.
+Each element becomes a local. A local array's elements start at fresh arguments of the
+function (C leaves them undefined), a global's at its initializer. An access by a
+constant index in range is a load or a store of that local. An access by another index
+is put behind a test `index <u N`: in range it is a chain of selects over the elements;
+out of range it is
+
+- `--out-of-range=access` (default): the access the program made, on an array kept for
+  it, and then the end of the run. The analysis sees an access it cannot place, as it
+  did before, and the proof stays one under a condition unless the range is shown.
+- `--out-of-range=stop`: the end of the run. This is not the same program: C leaves an
+  access out of range undefined, and here it is taken as a stop, as
+  `--signed-overflow=stop` does for overflow. A proof then says nothing of a run that
+  reads or writes out of range.
+
+Nothing in the analysis or the checker changes. Two more things came with it: where clang
+refuses a file as `gnu89` (two `for (int i ...)` in one function: "redefinition"), it is
+run again as `gnu99`; and `convert()` takes `arrays` and `out_of_range`.
+
+Measured on SV-COMP tasks (outside this repository; sv-benchmarks 7512b3bc, `call` mode,
+`--signed-overflow=stop --calls=inline`, 60 s wall, 4 at a time; the 41 tasks out of time
+convert to the same MLIR as without the option and keep their 900 s BenchExec results):
+on the 557 tasks of the section above, 9 have an array made locals. With
+`--out-of-range=access` the points stay 520 of 949: `loops/eureka_05.i`, refused before
+(a global `int array[5]`), converts and is proven under a condition. With
+`--out-of-range=stop` it is proven: 522. None against the expected answer in either. Of
+the 75 files refused before, that one is the only one refused for a small array. On the
+64 tasks of `Arrays.set` (9 with an array made locals): 0 points before and after in
+both; 46 refused where 53 were (the `gnu99` run), 17 with a call left in a cycle that is
+not a pure input, 1 proven under a condition. What holds those tasks is the call (`__VERIFIER_nondet_*` in a loop)
+and pointers (a phi of a pointer 30, memory read at two widths 8), not the array. No
+witness was validated.
+
+Tests: `convert_test.py` (class `Arrays`) and `test/lit/term_scalar_arrays.mlir`.
+
+## A function that calls itself as a loop (`--recursion=loop`, 2026-12-20, on the section above)
+
+A call to a function that calls itself is refused by default (`--recursion=refuse`), and
+with the default the 61 files convert to the same bytes as before.
+
+`--recursion=loop` (with `--calls=inline`) gives each function that calls itself, and no
+other, to LLVM's `mem2reg` and tail call elimination before the calls are inlined. Where
+every call to itself is the last thing the function does (`return sum(n - 1, m + 1)`), or
+is followed only by an operation LLVM carries in an accumulator (`return id(x - 1) + 1`),
+the function comes back a loop with no call to itself, and the inliner puts it in `main`.
+A function that still calls itself (two calls, as `fibo`; a call inside a call, as
+`McCarthy91`; work after the call that is not such an operation) is as before: its call
+stays and the file is refused, unless the inliner drops the call as never reached for the
+constants `main` passes. Functions that call each other are not looked at.
+
+With `--signed-overflow=stop` a function is left as it was where the accumulator goes
+through an operation marked `nsw` (`n + sum(n - 1)` on `int`): LLVM adds up in the other
+order, the partial results are not the program's, and where one of them overflows says
+nothing of where the program does. Unsigned and wrapping arithmetic do not mind the order.
+
+Nothing in the analysis or the checker changes. Trusted here, beside the inliner: LLVM's
+tail call elimination. A loop for a recursion has no stack: a run that C would end by
+running out of stack is here a run like any other.
+
+Measured on SV-COMP tasks (outside this repository; sv-benchmarks 7512b3bc, `call` mode,
+`--signed-overflow=stop --calls=inline --recursion=loop`, 60 s wall, 4 at a time; tasks
+out of time under BenchExec 3.38 at 900 s CPU, 15 GB, the 4-core limit not enforced: 41
+with their results from before, their MLIR being the same, and the one new one run):
+on the 557 tasks, 528 points of 949 where there were 520: of 8 files refused before, 3
+are proven, 2 refuted, 2 have no rank found, 1 has a call left in a cycle. On the 102
+tasks of `Recursive.set`, all refused before: 47 convert, 32 are proven (64 points of
+195), 10 have a call left in a cycle that is not a pure input, 2 no rank, 2 a proof under
+a condition, 1 a rank search out of queries (the new one, at 900 s), 55 are refused. None
+against the expected answer. No witness was validated.
+
+Tests: `convert_test.py` (class `Recursion`; skipped where `/usr/lib/llvm-18/bin/opt` is
+missing) and `test/lit/term_recursion_loop.mlir`.
+
+## Pure inputs by the beginning of their name (`--pure-input NAME*`, 2026-12-20, on the section above)
+
+`--pure-input` takes a name that ends in `*` for every function without a body whose name
+begins so. The default list is as it was (`nondet`), the 61 files convert to the same
+bytes, and what the checker asks of a pure input is unchanged.
+
+It is for SV-COMP tasks: `--pure-input='__VERIFIER_nondet_*'`. The rules of SV-COMP 2026
+(https://sv-comp.sosy-lab.org/2026/rules.php, "Benchmark Verification Tasks", read
+2026-12-20) say that `__VERIFIER_nondet_X()` "can be assumed to return an arbitrary value
+of the indicated type" with "no side effects", which is what a pure input is here. It
+stays a claim of whoever gives the option: nothing checks that a file's function of that
+name is the one the rules mean (a file that defines it has its body inlined, and is not
+touched by the option). A function that returns a float or a pointer is refused as before.
+
+Measured on SV-COMP tasks (outside this repository; sv-benchmarks 7512b3bc, `call` mode,
+`--signed-overflow=stop --calls=inline --recursion=loop --arrays=scalars
+--pure-input='__VERIFIER_nondet_*'`, 60 s wall, 3 at a time; every task out of time under
+BenchExec 3.38 at 900 s CPU, 15 GB, the 4-core limit not enforced, a run of an earlier
+configuration being taken where the MLIR is the same), points of the 557 tasks, the 64 of
+`Arrays.set`, the 102 of `Recursive.set`:
+
+| | 557 (of 949) | Arrays (of 128) | Recursive (of 195) |
+|---|---|---|---|
+| without any of the three options | 520 | 0 | 0 |
+| `--recursion=loop` alone | 528 | | 64 |
+| all, `--out-of-range=access` | 640 | 0 | 72 |
+| all, `--out-of-range=stop` | 646 | 16 | 72 |
+
+None against the expected answer in any row, and no task with an answer lost it. With
+`access`, of 723 tasks 285 are proven and 142 refuted; unknown: conversion refused 167, no
+rank 51, a proof under a condition 38, rank search out of queries 21, path limit 13, out
+of time at 900 s 4, a type 2. No call is left in a cycle. No witness was validated; the
+rules' page says nothing of undefined behaviour under the termination property, so `stop`
+for overflow and for an index out of range stay this converter's reading.
+
+Tests: `convert_test.py` (class `PureInputs`) and `test/lit/term_verifier_nondet.mlir`.

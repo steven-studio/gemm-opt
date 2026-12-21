@@ -17,6 +17,10 @@ With --env and --flag the same is run under a switch, and --raw names the direct
 
   python3 run_nonunit.py --driver <...> --env GG_TERM_INV_CEGIS=1 --raw raw_inv_cegis \
       --out results_inv_cegis
+
+The invariant CEGIS is on by default now, so a run without --env has it (only where no rank
+is found); --env GG_TERM_INV_CEGIS=0 gives the run without it. The results kept beside this
+file were made before that, when it was off unless GG_TERM_INV_CEGIS was set.
 """
 import argparse, collections, hashlib, json, os, re, subprocess, sys, time
 

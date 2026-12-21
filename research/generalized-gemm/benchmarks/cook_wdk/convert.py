@@ -1,0 +1,1085 @@
+#!/usr/bin/env python3
+"""C (the WDK termination benchmarks) -> LLVM IR -> MLIR (func, arith, cf, memref).
+
+    convert.py --clang-dir DIR --out DIR [--nondet call|oracle] [--pure-input NAME]...
+               [--signed-overflow wrap|stop] [--calls refuse|inline [--recursion refuse|loop]]
+               [--arrays memory|scalars [--out-of-range access|stop]] file.c ...
+
+One MLIR function @wdk_<name> per C file, from its main(). What the conversion decides:
+
+  * Target i386-pc-windows-msvc (long and pointers are 32 bits, as in the drivers the
+    programs were cut from; S5933DK1.c itself declares size_t as unsigned int), -std=gnu89
+    (the programs call nondet() without declaring it; a file gnu89 does not take is
+    given to gnu99 with an undeclared function still let through), -fwrapv (signed overflow wraps: the
+    semantics Falke, Kapur and Sinz state in their footnote 1), -O0 and then mem2reg only.
+    --signed-overflow=stop instead (not for this benchmark): no -fwrapv, and after every
+    add, sub and mul that clang then marks nsw a branch that ends the run where it
+    overflowed. C leaves such a run undefined; what is said of the program is then said of
+    its runs with no such overflow. Division, shifts and conversions are not looked at.
+  * A local that is read before it is written ("// nondet" in the sources) is one function
+    parameter: every scalar local gets a parameter stored into it at entry, and mem2reg
+    leaves the parameter where no assignment came first.
+  * assume(c) is `if (!c) return 0;` (prelude.h): a run on which c is false ends at once.
+  * A call to a function that has no body (nondet(), READ_PORT_UCHAR()) returns any value:
+      - at a place the program passes once at most (no cycle): one more parameter, exactly;
+      - in a cycle, --nondet=call: a call to an external MLIR function, as written. The
+        declaration says what the function is, by one rule on its name and its call
+        (pure_input below), the same for every file:
+          * `gg.pure_input` where the name is on the list of pure inputs (nondet, and
+            every --pure-input NAME; NAME* is every name that begins so): any value at each call and nothing else done, the
+            benchmark's own reading of nondet(). The arguments of such a call are not
+            passed on: the list says the result is any value whatever they are, and that
+            the call does nothing to what they point at. For nondet this is the
+            benchmark's; for a NAME it is the claim of whoever gives --pure-input, and
+            conversion.tsv says where arguments were left out;
+          * no attribute otherwise: min(a, b) is a function of its arguments and
+            READ_PORT_UCHAR(port) reads a device, and nothing here says what either may
+            do. The arguments are not passed on: such a call is refused by the analysis
+            either way;
+      - in a cycle, --nondet=oracle: memref.load of an unknown array of 2^32 elements at a
+        32-bit counter that the call increments: never out of bounds, and the values come
+        round again after 2^32 calls (an approximation: see README.md).
+  * A call to a function the file defines is refused (--calls=refuse, the default: the
+    benchmark has none). --calls=inline (not for this benchmark): LLVM's inliner puts the
+    body in place of the call before anything else is done (a recursive function stays a
+    call, and is refused), and a call that ends the run is main's return: to a function
+    declared noreturn (abort, exit, __assert_fail), or to one defined in one block with
+    nothing but locals, stores and calls of which the first is such a call (reach_error).
+    What is then not said: that the assertion failed. Only that the run ended there.
+  * --recursion=loop, with --calls=inline (not for this benchmark): a function that calls
+    itself is first given to LLVM's tail call elimination (loop_recursion). Where that
+    leaves it with no call to itself it is a loop, and is inlined; otherwise its call
+    stays and is refused. Functions that call each other are not looked at.
+  * --arrays=scalars (not for this benchmark): an array of 16 integers at most that main
+    only reads and writes by index, a local or a global of the file, is that many locals
+    (scalar_arrays). An index that is not a constant is tested: in range, a select over
+    the locals; out of range, the access as it was written, to an array of that size, so
+    that what is said of the program is what was said with the array in memory.
+    --out-of-range=stop instead ends the run there, with no access: another program,
+    as --signed-overflow=stop is.
+  * Arrays, address-taken locals, struct fields and globals are memrefs; a pointer is a
+    (memref, index) pair followed through getelementptr. Anything else is refused, by name.
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+
+
+class Refused(Exception):
+    pass
+
+
+INT = re.compile(r"^i(\d+)$")
+BINARY = {"add": "addi", "sub": "subi", "mul": "muli", "and": "andi", "or": "ori",
+          "xor": "xori", "shl": "shli", "lshr": "shrui", "ashr": "shrsi", "udiv": "divui",
+          "sdiv": "divsi", "urem": "remui", "srem": "remsi"}
+CASTS = {"zext": "extui", "sext": "extsi", "trunc": "trunci"}
+ORACLE = 1 << 32
+# Functions without a body that return any value and do nothing else, whatever their
+# arguments, by name. nondet is the benchmark's (Cook et al. write nondet() for an unknown
+# value); --pure-input adds to it.
+PURE_INPUTS = ("nondet",)
+FLAGS = {"nsw", "nuw", "exact", "inbounds", "disjoint", "nneg", "volatile", "noundef",
+         "zeroext", "signext", "dso_local", "samesign"}
+
+
+def run(cmd):
+    done = subprocess.run(cmd, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Refused("command failed: " + " ".join(cmd) + "\n" + done.stderr[:400])
+    return done.stdout
+
+
+def main_body(text):
+    """(lines before, header, body lines, lines after) of @main."""
+    lines = text.split("\n")
+    start = next((i for i, l in enumerate(lines) if re.match(r"define .*@main\(", l)), None)
+    if start is None:
+        raise Refused("no main()")
+    end = next(i for i in range(start, len(lines)) if lines[i] == "}")
+    return lines[:start], lines[start], lines[start + 1:end], lines[end:]
+
+
+def blocks_of(body):
+    """[(label, [instruction lines])], the entry block first under the name 'entry'."""
+    out, label, cur = [], "entry", []
+    for line in body:
+        m = re.match(r"^([-\w.$]+):", line)
+        if m:
+            if cur or out or m.group(1) != "entry":
+                out.append((label, cur))
+            label, cur = m.group(1), []
+            continue
+        s = line.split(";")[0].strip()
+        if s:
+            cur.append(s)
+    out.append((label, cur))
+    if out and out[0][0] == "entry" and not out[0][1] and len(out) > 1 and out[1][0] == "entry":
+        out.pop(0)
+    return out
+
+
+def successors(instructions):
+    last = instructions[-1]
+    if last.startswith("switch"):
+        joined = " ".join(instructions[instructions.index(last):])
+        return re.findall(r"label %([-\w.$]+)", joined)
+    return re.findall(r"label %([-\w.$]+)", last)
+
+
+def merge_switch(instructions):
+    """A switch is printed over several lines: one instruction."""
+    out, i = [], 0
+    while i < len(instructions):
+        if instructions[i].startswith("switch") and not instructions[i].rstrip().endswith("]"):
+            j = i
+            while not instructions[j].rstrip().endswith("]"):
+                j += 1
+            out.append(" ".join(instructions[i:j + 1]))
+            i = j + 1
+        else:
+            out.append(instructions[i])
+            i += 1
+    return out
+
+
+def in_cycle(blocks):
+    succ = {label: successors(ins) for label, ins in blocks}
+    cyclic = set()
+    for label in succ:
+        seen, stack = set(), list(succ[label])
+        while stack:
+            b = stack.pop()
+            if b == label:
+                cyclic.add(label)
+                break
+            if b not in seen:
+                seen.add(b)
+                stack.extend(succ.get(b, []))
+    return cyclic
+
+
+def functions_of(text):
+    """name -> the lines of its body, for every function the module defines."""
+    found = {}
+    for m in re.finditer(r"^define [^@]*@([-\w.$]+)\(.*?\{\n(.*?)^\}", text, re.M | re.S):
+        found[m.group(1)] = [l.strip() for l in m.group(2).splitlines() if l.strip()]
+    return found
+
+
+def run_enders(text):
+    """The functions a call to which ends the run (--calls=inline): those declared noreturn
+    (abort, exit, __assert_fail), and those defined with nothing in them but locals, stores
+    and calls of which one is to such a function (reach_error() { __assert_fail(...); })."""
+    groups = {m.group(1) for m in re.finditer(r"^attributes (#\d+) = \{[^}]*\bnoreturn\b", text, re.M)}
+    enders = set()
+    for m in re.finditer(r"^declare [^@]*@([-\w.$]+)\(.*\)(.*)$", text, re.M):
+        if "noreturn" in m.group(2).split() or groups & set(m.group(2).split()):
+            enders.add(m.group(1))
+    bodies = functions_of(text)
+    changed = True
+    while changed:
+        changed = False
+        for name, lines in bodies.items():
+            if name in enders or name == "main":
+                continue
+            calls, plain = [], True
+            for line in lines:
+                line = line.split(";")[0].strip()
+                m = re.match(r"^(?:%[-\w.$]+ = )?(?:tail |notail |musttail )?call [^@]*@([-\w.$]+)\(", line)
+                if m:
+                    calls.append(m.group(1))
+                elif not (re.match(r"^[-\w.$]+:$", line) or " = alloca " in line or line.startswith("store ")
+                          or " = load " in line or line == "unreachable" or not line):
+                    plain = False
+            # one block, and the first call that is not to a function with no body is an ender
+            if plain and sum(1 for l in lines if re.match(r"^[-\w.$]+:", l)) <= 1 and calls and calls[0] in enders:
+                enders.add(name)
+                changed = True
+    return enders
+
+
+def inline_calls(text, clang_dir):
+    """--calls=inline: every call to a function the file defines is replaced by its body,
+    by LLVM's inliner, where the function is not recursive. A call that ends the run
+    (run_enders) becomes main's return, and what follows it in the block is dropped."""
+    text = re.sub(r"^(attributes #\d+ = \{[^}]*?)\bnoinline\b ?", r"\1", text, flags=re.M)
+    done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=cgscc(inline)",
+                           "-inline-threshold=100000000", "-o", "-"], input=text, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Refused("opt (inline): " + done.stderr[:400])
+    text = done.stdout
+    enders = run_enders(text)
+    before, header, body, after = main_body(text)
+    ret = re.match(r"^define (?:[\w()]+ )*?(i\d+|void) @main\(", header)
+    if not ret:
+        raise Refused("main returns neither an integer nor void")
+    leave = "ret void" if ret.group(1) == "void" else f"ret {ret.group(1)} 0"
+    out, skip, ended = [], False, 0
+    for line in body:
+        stripped = line.split(";")[0].strip()
+        if re.match(r"^[-\w.$]+:", stripped):
+            skip = False
+        if skip:
+            continue
+        m = re.match(r"^(?:%[-\w.$]+ = )?(?:tail |notail |musttail )?call (.*?)@([-\w.$]+)\((.*)\)(?: #\d+)?$", stripped)
+        if m and m.group(2) in enders:
+            out.append("  " + leave)
+            skip = True
+            ended += 1
+            continue
+        if m and m.group(2).startswith("llvm.lifetime."):
+            continue
+        out.append(re.sub(r"\) #\d+$", ")", line) if m else line)
+    return "\n".join(before + [header] + out + after) + "\n", ended
+
+
+def calls_itself(text):
+    """The functions beside main with a call to themselves in their own body."""
+    return {name for name, lines in functions_of(text).items() if name != "main"
+            and any(re.search(r"\bcall [^@]*@" + re.escape(name) + r"\(", l.split(";")[0]) for l in lines)}
+
+
+def loop_recursion(text, clang_dir, overflow="wrap"):
+    """--recursion=loop, before the calls are inlined: a function that calls itself is given
+    to LLVM's tail call elimination (after mem2reg, which it needs), and to nothing else.
+    Where every such call is the last thing the function does, or is followed only by an
+    operation LLVM can carry in an accumulator (n * fact(n - 1)), the function comes back
+    a loop with no call to itself, and the inliner then puts it in main. A function that
+    still calls itself afterwards is as it was for the rest: its call stays, and is refused.
+    No other function is touched (each is optnone while the passes run), so a file with no
+    such function converts as without the option. Functions that call each other are not
+    looked at.
+
+    With --signed-overflow=stop a function is left as it was where LLVM's loop carries an
+    accumulator through an operation marked nsw: n + sum(n - 1) is then added up in the
+    other order, the partial results are not the ones the program computes, and where one
+    of them overflows says nothing of where the program does. (With wrapping arithmetic
+    the order does not matter.)
+    Returns (text, the functions made loops, the functions that still call themselves)."""
+    before_ = calls_itself(text)
+    if not before_:
+        return text, [], []
+
+    def passes(which):
+        def mark(m):
+            return m.group(0) if m.group(2) in which else m.group(1) + " noinline optnone" + m.group(3)
+        marked = re.sub(r"^(define [^@]*@([-\w.$]+)\(.*\))((?: #\d+)? \{)$", mark, text, flags=re.M)
+        done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=function(mem2reg,tailcallelim)",
+                               "-o", "-"], input=marked, capture_output=True, text=True)
+        if done.returncode != 0:
+            raise Refused("opt (tailcallelim): " + done.stderr[:400])
+        out = re.sub(r"^(attributes #\d+ = \{[^}]*?)\boptnone\b ?", r"\1", done.stdout, flags=re.M)
+        return re.sub(r"\b(?:tail|notail) call\b", "call", out)
+
+    out = passes(before_)
+    if overflow == "stop":
+        reordered = {name for name, lines in functions_of(out).items() if name in before_
+                     and any("%accumulator" in l and "nsw" in l.split() for l in lines)}
+        if reordered:
+            out = passes(before_ - reordered) if before_ - reordered else text
+    after_ = calls_itself(out)
+    return out, sorted(before_ - after_), sorted(before_ & after_)
+
+
+def scalar_arrays(text, limit=16, out_of_range="access"):
+    """--arrays=scalars, on the module after mem2reg: an array of `limit` integers at most
+    that main() only reads and writes by index (a local `int a[N]`, or a global of the
+    file with its initial values) becomes N locals. Not touched, and left to the emitter:
+    an array whose address goes anywhere else (a call, a phi, a comparison, a store of the
+    pointer, an offset from an offset).
+
+    a[k], k a constant in range, is local k. a[i] is a test 0 <= i < N, then a select over
+    the N locals for a read, and for a write a select between the old and the new value at
+    each local. Where the test fails the access is left as it was written, to an array of
+    N elements that nothing else uses, and main returns: an access out of range is still
+    one, and what the tool says of it is unchanged. The elements of a local array start
+    as parameters (any value), as a local that is read before it is written does.
+    out_of_range="stop" instead: main returns where the test fails, with no access. That
+    is not the same program: it says a run ends at an access out of range, which C leaves
+    undefined, as --signed-overflow=stop says of an overflow.
+    Returns (text, the arrays made scalars, the tests written)."""
+    before, header, body, after = main_body(text)
+    blocks = [(l, merge_switch(i)) for l, i in blocks_of(body)]
+    roots = {}                       # pointer -> (N, element type, initial values or None)
+    for ins in blocks[0][1]:
+        m = re.match(r"^(%[-\w.$]+) = alloca \[(\d+) x (i\d+)\]", ins)
+        if m and 0 < int(m.group(2)) <= limit:
+            roots[m.group(1)] = (int(m.group(2)), m.group(3), None)
+    for m in re.finditer(r"^(@[-\w.$]+) = (?!external)(?:[\w()]+ )*?(?:global|constant) \[(\d+) x (i\d+)\] "
+                         r"(zeroinitializer|\[[^\]]*\])(?:,|$)", text, re.M):
+        n, type_, init = int(m.group(2)), m.group(3), m.group(4)
+        values = [0] * n if init == "zeroinitializer" else \
+            [int(v) for v in re.findall(rf"{type_} (-?\d+)", init)]
+        if 0 < n <= limit and len(values) == n:
+            roots[m.group(1)] = (n, type_, values)
+    if not roots:
+        return text, 0, 0
+    NAME = r"[%@][-\w.$]+"
+    CONST = re.compile(r"getelementptr (?:inbounds )?\(\[(\d+) x (i\d+)\], ptr (@[-\w.$]+), i\d+ 0, (i\d+) (-?\d+)\)")
+    derived = {r: (r, None) for r in roots}     # pointer -> (root, None | (index type, index token))
+    bad = set()
+
+    def gep(ins):
+        """(result, (root, index)) | (result, None) where the root is not followed | None."""
+        s = " ".join(w for w in ins.split() if w != "inbounds")
+        m = re.match(rf"^(%[-\w.$]+) = getelementptr \[(\d+) x (i\d+)\], ptr ({NAME}), i\d+ 0, (i\d+) (\S+)$", s)
+        if m and m.group(4) in derived:
+            root, at = derived[m.group(4)]
+            if at is None and roots[root][:2] == (int(m.group(2)), m.group(3)):
+                return m.group(1), (root, None if m.group(6) == "0" else (m.group(5), m.group(6)))
+            return m.group(1), None
+        m = re.match(rf"^(%[-\w.$]+) = getelementptr (i\d+), ptr ({NAME}), (i\d+) (\S+)$", s)
+        if m and m.group(3) in derived:
+            root, at = derived[m.group(3)]
+            if roots[root][1] == m.group(2) and (at is None or m.group(5) == "0"):
+                return m.group(1), (root, at if m.group(5) == "0" else (m.group(4), m.group(5)))
+            return m.group(1), None
+        return None
+
+    changed = True
+    while changed:                   # a pointer may be printed before the block that makes it
+        changed = False
+        for _, instructions in blocks:
+            for ins in instructions:
+                got = gep(ins)
+                if got and got[1] and got[0] not in derived:
+                    derived[got[0]] = got[1]
+                    changed = True
+
+    def access(ins):
+        """(result or None, type, value or None, pointer text) of a load or a store."""
+        m = re.match(r"^(%[-\w.$]+) = load (?:volatile )?(i\d+), ptr (.+?)(?:, align \d+)?$", ins)
+        if m:
+            return m.group(1), m.group(2), None, m.group(3)
+        m = re.match(r"^store (?:volatile )?(i\d+) (\S+), ptr (.+?)(?:, align \d+)?$", ins)
+        if m:
+            return None, m.group(1), m.group(2), m.group(3)
+        return None
+
+    def place(pointer):
+        """(root, index) for the pointer of a load or a store, None where it is not ours."""
+        m = CONST.fullmatch(pointer)
+        if m and m.group(3) in roots and roots[m.group(3)][:2] == (int(m.group(1)), m.group(2)):
+            return m.group(3), None if m.group(5) == "0" else (m.group(4), m.group(5))
+        return derived.get(pointer)
+
+    for _, instructions in blocks:
+        for ins in instructions:
+            named = set(re.findall(NAME, ins.split(" = ", 1)[-1])) & set(derived)
+            if not named:
+                continue
+            got, acc = gep(ins), access(ins)
+            if got and got[1]:
+                continue
+            if acc and place(acc[3]) and place(acc[3])[0] in roots and roots[place(acc[3])[0]][1] == acc[1] \
+                    and acc[2] not in derived and len(re.findall(NAME, acc[3])) == 1:
+                continue
+            bad |= {derived[n][0] for n in named}
+    good = {r for r in roots if r not in bad}
+    used = {derived[n][0] for _, ins_ in blocks for i in ins_
+            for n in set(re.findall(NAME, i.split(" = ", 1)[-1])) & set(derived)}
+    good &= used
+    if not good:
+        return text, 0, 0
+    tag = {r: ("g_" if r[0] == "@" else "") + re.sub(r"[^\w]", "_", r[1:]) for r in good}
+    ret = re.match(r"^define (?:[\w()]+ )*?(i\d+|void) @main\(", header)
+    leave = "ret void" if not ret or ret.group(1) == "void" else f"ret {ret.group(1)} 0"
+    params, entry_new, serial, tests = [], [], 0, 0
+    for r in sorted(good):
+        n, type_, values = roots[r]
+        entry_new.append(f"%sa.{tag[r]}.mem = alloca [{n} x {type_}]")
+        for k in range(n):
+            entry_new.append(f"%sa.{tag[r]}.{k} = alloca {type_}")
+        for k in range(n):
+            if values is None:
+                params.append(f"{type_} %nd.sa.{tag[r]}.{k}")
+            entry_new.append(f"store {type_} {values[k] if values is not None else f'%nd.sa.{tag[r]}.{k}'}, "
+                             f"ptr %sa.{tag[r]}.{k}")
+    out_blocks, last_piece, tail_blocks = [], {}, []
+    for bi, (label, instructions) in enumerate(blocks):
+        cur_label, cur = label, (list(entry_new) if bi == 0 else [])
+        if bi == 0:                  # the new locals first, then what the entry block had
+            pass
+        for ins in instructions:
+            if re.match(r"^(%[-\w.$]+) = alloca \[", ins) and ins.split(" = ")[0] in good:
+                continue
+            got = gep(ins)
+            if got and got[1] and got[1][0] in good:
+                continue
+            acc = access(ins)
+            at = place(acc[3]) if acc else None
+            if not acc or not at or at[0] not in good:
+                cur.append(ins)
+                continue
+            root, index = at
+            n, type_, _ = roots[root]
+            result, _, value, _ = acc
+            cell = lambda k: f"%sa.{tag[root]}.{k}"
+            constant = 0 if index is None else int(index[1]) if re.match(r"^-?\d+$", index[1]) else None
+            if constant is not None and 0 <= constant < n:
+                cur.append(f"{result} = load {type_}, ptr {cell(constant)}" if result
+                           else f"store {type_} {value}, ptr {cell(constant)}")
+                continue
+            serial += 1
+            tests += 1
+            itype, token = index if index else ("i32", "0")
+            s = f"%sa.t{serial}"
+            inside, outside = f"{label}.sa{serial}", f"{label}.sa{serial}.out"
+            cur.append(f"{s}.in = icmp ult {itype} {token}, {n}")
+            cur.append(f"br i1 {s}.in, label %{inside}, label %{outside}")
+            out_blocks.append((cur_label, cur))
+            there = [f"{s}.p = getelementptr [{n} x {type_}], ptr %sa.{tag[root]}.mem, {itype} 0, {itype} {token}"]
+            there.append(f"{s}.v = load {type_}, ptr {s}.p" if result else f"store {type_} {value}, ptr {s}.p")
+            tail_blocks.append((outside, (there if out_of_range == "access" else []) + [leave]))
+            cur_label, cur = inside, []
+            if constant is not None:  # a constant out of range: this piece is never reached
+                constant = None
+            if result:
+                olds = [f"{s}.l{k}" for k in range(n)]
+                cur += [f"{olds[k]} = load {type_}, ptr {cell(k)}" for k in range(n)]
+                acc_name = olds[0]
+                for k in range(1, n):
+                    cur.append(f"{s}.c{k} = icmp eq {itype} {token}, {k}")
+                    name = result if k == n - 1 else f"{s}.s{k}"
+                    cur.append(f"{name} = select i1 {s}.c{k}, {type_} {olds[k]}, {type_} {acc_name}")
+                    acc_name = name
+                if n == 1:
+                    cur[-1] = f"{result} = load {type_}, ptr {cell(0)}"
+            else:
+                for k in range(n):
+                    cur.append(f"{s}.c{k} = icmp eq {itype} {token}, {k}")
+                    cur.append(f"{s}.l{k} = load {type_}, ptr {cell(k)}")
+                    cur.append(f"{s}.n{k} = select i1 {s}.c{k}, {type_} {value}, {type_} {s}.l{k}")
+                    cur.append(f"store {type_} {s}.n{k}, ptr {cell(k)}")
+        out_blocks.append((cur_label, cur))
+        last_piece[label] = cur_label
+    lines = []
+    for label, instructions in out_blocks + tail_blocks:
+        lines.append(f"{label}:")
+        for ins in instructions:
+            if re.match(r"^%[-\w.$]+ = phi ", ins):   # the edge now leaves the last piece of its block
+                ins = re.sub(r"%([-\w.$]+)(\s*\])", lambda m: "%" + last_piece.get(m.group(1), m.group(1)) + m.group(2), ins)
+            lines.append("  " + ins)
+    if params:
+        m = re.search(r"@main\(([^)]*)\)", header)
+        header = header[:m.start()] + "@main(" + ", ".join(([m.group(1)] if m.group(1).strip() else []) + params) \
+            + ")" + header[m.end():]
+    return "\n".join(before + [header] + lines + after) + "\n", len(good), tests
+
+
+def pure_input(callee, arguments, listed):
+    """Whether a call is a pure input, and what is to be said of it: why not when it is
+    not, and that its arguments are left out when it has some. A listed name that ends in
+    * stands for every name that begins so (__VERIFIER_nondet_*)."""
+    if callee not in listed and not any(n.endswith("*") and callee.startswith(n[:-1]) for n in listed):
+        return False, "not on the list of pure inputs"
+    if arguments.strip():
+        return True, "on the list of pure inputs, arguments not passed on"
+    return True, ""
+
+
+def prepare(text, nondet, listed=PURE_INPUTS):
+    """The -O0 module with main()'s nondeterminism made explicit (see the module comment)."""
+    declared = set(re.findall(r"^declare [^@]*@([-\w.$]+)\(", text, re.M))
+    before, header, body, after = main_body(text)
+    blocks = [(l, merge_switch(i)) for l, i in blocks_of(body)]
+    cyclic = in_cycle(blocks)
+    params, entry_allocas, entry_stores, notes = [], [], [], []
+    uses_oracle = False
+    out_blocks = []
+    serial = 0
+    for label, instructions in blocks:
+        new = []
+        for ins in instructions:
+            m = re.match(r"^(%[-\w.$]+) = alloca (i\d+), align (\d+)$", ins)
+            if m and label == "entry":
+                new.append(ins)
+                if m.group(1) != "%retval":
+                    name = "%nd." + m.group(1)[1:]
+                    params.append((m.group(2), name))
+                    entry_stores.append(f"store {m.group(2)} {name}, ptr {m.group(1)}, align {m.group(3)}")
+                continue
+            m = re.match(r"^(?:(%[-\w.$]+) = )?call (.*?)@([-\w.$]+)\((.*)\)$", ins)
+            if m and m.group(3) in declared:
+                result, ret, callee = m.group(1), m.group(2), m.group(3)
+                ret = " ".join(w for w in ret.replace("(...)", "").split() if w not in FLAGS)
+                if ret == "void" or result is None:
+                    notes.append(f"call to {callee} with no result dropped")
+                    continue
+                if not INT.match(ret):
+                    raise Refused(f"call to {callee} returns {ret}")
+                serial += 1
+                if label not in cyclic:
+                    cell, name = f"%nd.cell{serial}", f"%nd.{callee}{serial}"
+                    entry_allocas.append(f"{cell} = alloca {ret}, align 4")
+                    entry_stores.append(f"store {ret} {name}, ptr {cell}, align 4")
+                    params.append((ret, name))
+                    new.append(f"{result} = load {ret}, ptr {cell}, align 4")
+                    notes.append(f"{callee}() outside every cycle: parameter {name}")
+                elif nondet == "oracle":
+                    uses_oracle = True
+                    new.append(f"%nd.k{serial} = load i32, ptr %nd.counter, align 4")
+                    new.append(f"%nd.kn{serial} = add i32 %nd.k{serial}, 1")
+                    new.append(f"store i32 %nd.kn{serial}, ptr %nd.counter, align 4")
+                    new.append(f"{result} = call {ret} @__oracle(i32 %nd.k{serial})")
+                    notes.append(f"{callee}() in a cycle: oracle read")
+                else:
+                    pure, why = pure_input(callee, m.group(4), listed)
+                    if pure:
+                        new.append(f"{result} = call {ret} @__input_{callee}()")
+                        notes.append(f"{callee}() in a cycle: pure input call" + (f" ({why})" if why else ""))
+                    else:
+                        new.append(f"{result} = call {ret} @__external_{callee}()")
+                        notes.append(f"{callee}() in a cycle: external call ({why})")
+                continue
+            new.append(ins)
+        out_blocks.append((label, new))
+    if uses_oracle:
+        entry_allocas.append("%nd.counter = alloca i32, align 4")
+        entry_stores.append("store i32 0, ptr %nd.counter, align 4")
+    label, entry = out_blocks[0]
+    k = 0
+    while k < len(entry) and " = alloca " in entry[k]:
+        k += 1
+    out_blocks[0] = (label, entry_allocas + entry[:k] + entry_stores + entry[k:])
+    header = re.sub(r"@main\(\)", "@main(" + ", ".join(f"{t} {n}" for t, n in params) + ")", header)
+    lines = []
+    for i, (label, instructions) in enumerate(out_blocks):
+        lines.append(f"{label}:")
+        lines += ["  " + ins for ins in instructions]
+    helper = ["declare i32 @__oracle(i32)"]
+    text = "\n".join(before + [header] + lines + after + helper) + "\n"
+    # The helpers are called at more than one type; opaque declarations do not matter to
+    # mem2reg, so the calls are hidden from the verifier as inline asm would be: instead
+    # each (name, type) gets its own declaration.
+    decls = set()
+
+    def retype(m):
+        name = f"{m.group(2)}.{m.group(1)}"
+        decls.add((m.group(1), name, bool(m.group(3))))
+        return f"call {m.group(1)} @{name}({m.group(3)})"
+
+    text = re.sub(r"call (i\d+) @(__oracle|__external_[-\w.$]+|__input_[-\w.$]+)\(([^)]*)\)", retype, text)
+    text = text.replace("declare i32 @__oracle(i32)\n", "")
+    for ret, name, args in sorted(decls):
+        text += f"declare {ret} @{name}({'i32' if args else ''})\n"
+    return text, notes
+
+
+class Emitter:
+    def __init__(self, name, text, notes, overflow="wrap"):
+        self.name, self.notes = name, notes
+        self.overflow, self.stops = overflow, 0
+        self.globals = {}
+        for m in re.finditer(r"^@([-\w.$]+) = .*?global (i\d+) (\S+),", text, re.M):
+            self.globals["@" + m.group(1)] = (m.group(2), m.group(3))
+        self.structs = dict(re.findall(r"^(%[-\w.$]+) = type \{(.*)\}", text, re.M))
+        _, header, body, _ = main_body(text)
+        self.params = re.findall(r"(i\d+) (?:noundef )?(%[-\w.$]+)", header[header.index("@main("):])
+        self.blocks = [(l, merge_switch(i)) for l, i in blocks_of(body)]
+        self.constants = {}   # (type, value) -> name
+        self.roots = {}       # key -> (name, extent, element type)
+        self.pointers = {}    # ssa pointer -> (root key, index operand or None)
+        self.types = {}       # ssa name -> type
+        self.entry_lines = []
+        self.externals = set()
+        self.extra_params = []
+        self.used = set()
+        self.fresh = 0
+
+    def v(self, name):
+        text = "%" + re.sub(r"[^\w]", "_", name[1:])
+        if re.match(r"^%\d", text):
+            text = "%v" + text[1:]
+        self.used.add(text)
+        return text
+
+    def block(self, label):
+        return "^b_" + re.sub(r"[^\w]", "_", label)
+
+    def constant(self, type_, value):
+        key = (type_, value)
+        if key not in self.constants:
+            tag = re.sub(r"[^\w]", "m", str(value))
+            self.constants[key] = f"%c_{type_}_{tag}"
+        return self.constants[key]
+
+    def operand(self, type_, token):
+        token = token.strip()
+        if token.startswith("%"):
+            return self.v(token)
+        if type_ == "index":
+            return self.constant("index", int(token))
+        if token in ("true", "false"):
+            return self.constant("i1", token)
+        if token in ("undef", "poison"):
+            self.fresh += 1
+            name = f"%undef{self.fresh}"
+            self.extra_params.append((type_, name))
+            self.notes.append(f"undef of type {type_}: parameter {name}")
+            self.used.add(name)
+            return name
+        if re.match(r"^-?\d+$", token):
+            if type_ == "i1":
+                return self.constant("i1", "true" if int(token) & 1 else "false")
+            return self.constant(type_, int(token))
+        raise Refused(f"operand {token!r} of type {type_}")
+
+    def root(self, key, extent, element):
+        if key not in self.roots:
+            name = "%m_" + re.sub(r"[^\w]", "_", key)
+            self.roots[key] = (name, extent, element)
+            self.entry_lines.append(f"  {name} = memref.alloca() : memref<{extent}x{element}>")
+        elif self.roots[key][2] != element:
+            raise Refused(f"memory {key} read at {element} and at {self.roots[key][2]}")
+        return self.roots[key]
+
+    def index(self, out, operand_type, token):
+        """An `index` value for an integer operand of a getelementptr."""
+        token = token.strip()
+        if not token.startswith("%"):
+            return self.constant("index", int(token))
+        self.fresh += 1
+        name = f"%ix{self.fresh}"
+        out.append(f"  {name} = arith.index_cast {self.v(token)} : {operand_type} to index")
+        return name
+
+    def address(self, out, pointer, element):
+        """(memref name, memref type, index value) for a load or a store through `pointer`."""
+        if pointer in self.globals:
+            type_, init = self.globals[pointer]
+            fresh = ("g" + pointer) not in self.roots
+            name, extent, _ = self.root("g" + pointer, 1, type_)
+            if fresh:
+                zero = self.constant("index", 0)
+                value = self.constant(type_, 0 if init == "zeroinitializer" else int(init))
+                self.entry_lines.append(f"  memref.store {value}, {name}[{zero}] : memref<1x{type_}>")
+            return name, f"memref<1x{type_}>", self.constant("index", 0)
+        if pointer not in self.pointers:
+            raise Refused(f"pointer {pointer} is not followed")
+        key, extent, index = self.pointers[pointer]
+        if extent is None:
+            extent = 1
+        name, extent, element = self.root(key, extent, element)
+        if index is None:
+            index = self.constant("index", 0)
+        elif isinstance(index, tuple):
+            index = self.index(out, *index)
+        return name, f"memref<{extent}x{element}>", index
+
+    def gep(self, out, result, rest):
+        rest = " ".join(w for w in rest.split() if w not in FLAGS)
+        m = re.match(r"^(.*?), ptr ([^,]+)((?:, i\d+ [^,]+)+)$", rest)
+        if not m:
+            raise Refused("getelementptr " + rest)
+        source, base, tail = m.group(1), m.group(2).strip(), m.group(3)
+        indices = re.findall(r", (i\d+) ([^,]+)", tail)
+        if base in ("undef", "null", "poison"):
+            self.pointers[result] = None
+            return
+        array = re.match(r"^\[(\d+) x (i\d+)\]$", source)
+        if array and base in self.pointers and len(indices) == 2 and indices[0][1].strip() == "0":
+            key, _, at = self.pointers[base]
+            if at is not None:
+                raise Refused("array inside an offset pointer")
+            token = indices[1][1].strip()
+            self.pointers[result] = (key, int(array.group(1)),
+                                     None if token == "0" else (indices[1][0], token))
+            return
+        if source in self.structs and base in self.pointers and \
+                all(re.match(r"^\d+$", t.strip()) for _, t in indices):
+            key, _, at = self.pointers[base]
+            path = "_".join(t.strip() for _, t in indices)
+            self.pointers[result] = (f"{key}_f{path}", None, None)
+            return
+        if INT.match(source) and base in self.pointers and len(indices) == 1:
+            if self.pointers[base] is None:
+                self.pointers[result] = None
+                return
+            key, extent, at = self.pointers[base]
+            token = indices[0][1].strip()
+            if at is None:
+                self.pointers[result] = (key, extent, None if token == "0" else (indices[0][0], token))
+                return
+            if token == "0":
+                self.pointers[result] = (key, extent, at)
+                return
+            raise Refused("an offset from an offset pointer")
+        raise Refused("getelementptr " + rest)
+
+    def stop_on_overflow(self, out, op, type_, a, b, r):
+        """--signed-overflow=stop: after r = a op b that the C standard leaves undefined on
+        signed overflow (clang's nsw), a branch that ends the run where it overflowed."""
+        self.stops += 1
+        k = self.stops
+        zero = self.constant(type_, 0)
+        if op in ("add", "sub"):
+            # add: a and b have one sign and r the other; sub: a and b differ in sign, and
+            # r differs from a.
+            left, right = (f"{a}, {r}", f"{b}, {r}") if op == "add" else (f"{a}, {b}", f"{a}, {r}")
+            out.append(f"  %ov{k}_x = arith.xori {left} : {type_}")
+            out.append(f"  %ov{k}_y = arith.xori {right} : {type_}")
+            out.append(f"  %ov{k}_z = arith.andi %ov{k}_x, %ov{k}_y : {type_}")
+            out.append(f"  %ov{k} = arith.cmpi slt, %ov{k}_z, {zero} : {type_}")
+        else:
+            # mul: the product at twice the width is not the sign extension of r.
+            wide = f"i{2 * int(type_[1:])}"
+            out.append(f"  %ov{k}_a = arith.extsi {a} : {type_} to {wide}")
+            out.append(f"  %ov{k}_b = arith.extsi {b} : {type_} to {wide}")
+            out.append(f"  %ov{k}_p = arith.muli %ov{k}_a, %ov{k}_b : {wide}")
+            out.append(f"  %ov{k}_r = arith.extsi {r} : {type_} to {wide}")
+            out.append(f"  %ov{k} = arith.cmpi ne, %ov{k}_p, %ov{k}_r : {wide}")
+        out.append(f"  cf.cond_br %ov{k}, ^stop_signed_overflow, ^no_overflow_{k}")
+        out.append(f"^no_overflow_{k}:")
+
+    def instruction(self, out, ins, label, phi_of):
+        nsw = "nsw" in ins.split()
+        ins = " ".join(w for w in ins.split() if w not in FLAGS)
+        m = re.match(r"^(%[-\w.$]+) = (.*)$", ins)
+        result, rhs = (m.group(1), m.group(2)) if m else (None, ins)
+        op, _, rest = rhs.partition(" ")
+        if op == "phi":
+            return
+        if op in BINARY:
+            type_, _, operands = rest.partition(" ")
+            a, b = operands.split(",")
+            self.types[result] = type_
+            out.append(f"  {self.v(result)} = arith.{BINARY[op]} {self.operand(type_, a)}, "
+                       f"{self.operand(type_, b)} : {type_}")
+            if nsw and self.overflow == "stop":
+                if op not in ("add", "sub", "mul"):
+                    raise Refused(f"--signed-overflow=stop: nsw on {op}")
+                self.stop_on_overflow(out, op, type_, self.operand(type_, a), self.operand(type_, b),
+                                      self.v(result))
+            return
+        if op == "icmp":
+            predicate, type_, operands = rest.split(" ", 2)
+            a, b = operands.split(",")
+            if type_ == "ptr":
+                raise Refused("pointer comparison")
+            self.types[result] = "i1"
+            out.append(f"  {self.v(result)} = arith.cmpi {predicate}, {self.operand(type_, a)}, "
+                       f"{self.operand(type_, b)} : {type_}")
+            return
+        if op in CASTS:
+            m = re.match(r"^(i\d+) (.+) to (i\d+)$", rest)
+            if not m:
+                raise Refused(f"{op} that is not between integers: {rest}")
+            self.types[result] = m.group(3)
+            out.append(f"  {self.v(result)} = arith.{CASTS[op]} {self.operand(m.group(1), m.group(2))} "
+                       f": {m.group(1)} to {m.group(3)}")
+            return
+        if op == "select":
+            m = re.match(r"^i1 ([^,]+), (i\d+) ([^,]+), i\d+ (.+)$", rest)
+            if not m:
+                raise Refused(f"select that is not of integers: {rest}")
+            type_ = m.group(2)
+            self.types[result] = type_
+            out.append(f"  {self.v(result)} = arith.select {self.operand('i1', m.group(1))}, "
+                       f"{self.operand(type_, m.group(3))}, {self.operand(type_, m.group(4))} : {type_}")
+            return
+        if op == "ptrtoint":
+            m = re.match(r"^ptr (\S+) to (i\d+)$", rest)
+            if m.group(1) not in ("undef", "poison"):
+                raise Refused("ptrtoint of a pointer that is followed")
+            self.fresh += 1
+            name = f"%ptr{self.fresh}"
+            self.extra_params.append((m.group(2), name))
+            self.notes.append(f"an uninitialised pointer read as an integer: parameter {name}")
+            self.used.add(name)
+            # A parameter is not an operation: the result is renamed to it.
+            self.rename[self.v(result)] = name
+            return
+        if op == "alloca":
+            type_ = rest.split(",")[0].strip()
+            array = re.match(r"^\[(\d+) x (i\d+)\]$", type_)
+            if array:
+                self.pointers[result] = (result[1:], int(array.group(1)), None)
+                self.root(result[1:], int(array.group(1)), array.group(2))
+            elif INT.match(type_):
+                self.pointers[result] = (result[1:], 1, None)
+                self.root(result[1:], 1, type_)
+            elif type_ in self.structs:
+                self.pointers[result] = (result[1:], None, None)
+            else:
+                raise Refused("alloca " + type_)
+            return
+        if op == "getelementptr":
+            self.gep(out, result, rest)
+            return
+        if op == "load":
+            m = re.match(r"^(i\d+), ptr ([^,]+)", rest)
+            if not m:
+                raise Refused("load " + rest)
+            name, type_, index = self.address(out, m.group(2).strip(), m.group(1))
+            self.types[result] = m.group(1)
+            out.append(f"  {self.v(result)} = memref.load {name}[{index}] : {type_}")
+            return
+        if op == "store":
+            m = re.match(r"^(i\d+) ([^,]+), ptr ([^,]+)", rest)
+            if not m:
+                raise Refused("store " + rest)
+            name, type_, index = self.address(out, m.group(3).strip(), m.group(1))
+            out.append(f"  memref.store {self.operand(m.group(1), m.group(2))}, {name}[{index}] : {type_}")
+            return
+        if op == "call":
+            m = re.match(r"^(i\d+) @(__oracle|__external_[-\w.$]+|__input_[-\w.$]+)\.i\d+\((?:i32 (\S+))?\)$", rest)
+            if not m:
+                raise Refused("call " + rest)
+            type_ = m.group(1)
+            self.types[result] = type_
+            if m.group(2) == "__oracle":
+                self.fresh += 1
+                at = f"%ix{self.fresh}"
+                self.oracles.add(type_)
+                out.append(f"  {at} = arith.index_castui {self.operand('i32', m.group(3))} : i32 to index")
+                out.append(f"  {self.v(result)} = memref.load %oracle_{type_}[{at}] : memref<{ORACLE}x{type_}>")
+            else:
+                callee = re.sub(r"[^\w]", "_", m.group(2)[2:]) + "_" + type_
+                self.externals.add((callee, type_, m.group(2).startswith("__input_")))
+                out.append(f"  {self.v(result)} = call @{callee}() : () -> {type_}")
+            return
+        if op == "br":
+            m = re.match(r"^label %([-\w.$]+)$", rest)
+            if m:
+                out.append(f"  cf.br {self.edge(label, m.group(1), phi_of)}")
+                return
+            m = re.match(r"^i1 ([^,]+), label %([-\w.$]+), label %([-\w.$]+)$", rest)
+            out.append(f"  cf.cond_br {self.operand('i1', m.group(1))}, "
+                       f"{self.edge(label, m.group(2), phi_of)}, {self.edge(label, m.group(3), phi_of)}")
+            return
+        if op == "switch":
+            m = re.match(r"^(i\d+) ([^,]+), label %([-\w.$]+) \[(.*)\]$", rest)
+            type_ = m.group(1)
+            cases = re.findall(r"i\d+ (-?\d+), label %([-\w.$]+)", m.group(4))
+            lines = [f"    default: {self.edge(label, m.group(3), phi_of)}"]
+            lines += [f"    {value}: {self.edge(label, target, phi_of)}" for value, target in cases]
+            out.append(f"  cf.switch {self.operand(type_, m.group(2))} : {type_}, [\n"
+                       + ",\n".join(lines) + "\n  ]")
+            return
+        if op == "ret":
+            out.append("  return")
+            return
+        if op == "unreachable":
+            raise Refused("unreachable")
+        raise Refused("instruction " + ins)
+
+    def edge(self, source, target, phi_of):
+        phis = phi_of[target]
+        if not phis:
+            return self.block(target)
+        values, types = [], []
+        for _, type_, incoming in phis:
+            if source not in incoming:
+                raise Refused(f"phi in {target} has no value from {source}")
+            values.append(self.operand(type_, incoming[source]))
+            types.append(type_)
+        return f"{self.block(target)}({', '.join(values)} : {', '.join(types)})"
+
+    def emit(self):
+        self.rename, self.oracles = {}, set()
+        phi_of = {}
+        for label, instructions in self.blocks:
+            phis = []
+            for ins in instructions:
+                m = re.match(r"^(%[-\w.$]+) = phi (\S+) (.*)$", ins)
+                if not m:
+                    continue
+                if not INT.match(m.group(2)):
+                    raise Refused("phi of type " + m.group(2))
+                incoming = {b: v.strip() for v, b in
+                            re.findall(r"\[\s*([^,\]]+),\s*%([-\w.$]+)\s*\]", m.group(3))}
+                phis.append((m.group(1), m.group(2), incoming))
+            phi_of[label] = phis
+        body = []
+        for i, (label, instructions) in enumerate(self.blocks):
+            out = []
+            if i:
+                args = ", ".join(f"{self.v(n)}: {t}" for n, t, _ in phi_of[label])
+                out.append(f"{self.block(label)}({args}):" if args else f"{self.block(label)}:")
+            elif phi_of[label]:
+                raise Refused("phi in the entry block")
+            for ins in instructions:
+                self.instruction(out, ins, label, phi_of)
+            body.append(out)
+        if self.stops:
+            body.append(["^stop_signed_overflow:", "  return"])
+            self.notes.append(f"signed overflow: {self.stops} add/sub/mul end the run where they overflow")
+        text = "\n".join("\n".join(b) for b in body)
+        for old, new in self.rename.items():
+            text = re.sub(re.escape(old) + r"(?![\w])", new, text)
+        params = [(t, self.v(n)) for t, n in self.params] + self.extra_params
+        params = [(t, n) for t, n in params if re.search(re.escape(n) + r"(?![\w])", text)]
+        args = [f"{n}: {t}" for t, n in params]
+        args += [f"%oracle_{t}: memref<{ORACLE}x{t}>" for t in sorted(self.oracles)]
+        constants = []
+        for (type_, value), name in sorted(self.constants.items(), key=lambda kv: kv[1]):
+            constants.append(f"  {name} = arith.constant {value}" + ("" if type_ == "i1" else f" : {type_}"))
+        head = [f"func.func private @{c}() -> {t}" + (" attributes {gg.pure_input}" if pure else "")
+                for c, t, pure in sorted(self.externals)]
+        head.append(f"func.func @{self.name}({', '.join(args)}) {{")
+        return "\n".join(head + constants + self.entry_lines + [text, "}"]) + "\n", len(params)
+
+
+def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap", calls="refuse",
+            arrays="memory", out_of_range="access", recursion="refuse"):
+    base = os.path.splitext(os.path.basename(path))[0]
+    name = "wdk_" + re.sub(r"[^\w]", "_", base)
+    def clang(std):
+        return run([os.path.join(clang_dir, "clang"), "--target=i386-pc-windows-msvc"] + std
+                   + (["-fwrapv"] if overflow == "wrap" else []) +
+                   ["-O0", "-Xclang", "-disable-O0-optnone", "-fno-discard-value-names",
+                    "-w", "-include", os.path.join(os.path.dirname(os.path.abspath(__file__)), "prelude.h"),
+                    "-S", "-emit-llvm", "-o", "-", path])
+    try:
+        o0 = clang(["-std=gnu89"])
+    except Refused:
+        # gnu89 takes `for (int i ...)` twice in a function for a redefinition; gnu99 does
+        # not, and takes an undeclared function as gnu89 does once the error is a warning.
+        # Neither has C11's leave to assume that a loop ends.
+        o0 = clang(["-std=gnu99", "-Wno-error=implicit-function-declaration", "-Wno-error=implicit-int"])
+    ended = 0
+    if calls == "inline":
+        defined = len(functions_of(o0)) - 1
+        looped, still = [], []
+        if recursion == "loop":
+            o0, looped, still = loop_recursion(o0, clang_dir, overflow)
+        o0, ended = inline_calls(o0, clang_dir)
+    prepared, notes = prepare(o0, nondet, listed)
+    if calls == "inline" and (defined or ended):
+        notes.append(f"calls: {defined} functions beside main defined in the file, inlined where not "
+                     f"recursive; {ended} calls that end the run made a return")
+    if calls == "inline" and recursion == "loop" and (looped or still):
+        notes.append("recursion: " + "; ".join(
+            ([f"{', '.join(looped)} made a loop (LLVM tail call elimination)"] if looped else [])
+            + ([f"{', '.join(still)} still calls itself"] if still else [])))
+    done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
+                          input=prepared, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Refused("opt: " + done.stderr[:400])
+    if arrays == "scalars":
+        scalars, made, tests = scalar_arrays(done.stdout, 16, out_of_range)
+        if made:
+            notes.append(f"arrays: {made} of 16 elements at most made locals; {tests} accesses by an "
+                         f"index that is not a constant, each behind a test of its range"
+                         + (", out of which the run ends" if out_of_range == "stop" else ""))
+            done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
+                                  input=scalars, capture_output=True, text=True)
+            if done.returncode != 0:
+                raise Refused("opt (after --arrays=scalars): " + done.stderr[:400])
+    if keep:
+        with open(os.path.join(keep, base + ".ll"), "w") as f:
+            f.write(done.stdout)
+    emitter = Emitter(name, done.stdout, notes, overflow)
+    text, params = emitter.emit()
+    return name, text, notes, params
+
+
+def promote(mlir_opt, text):
+    """mlir-opt --mem2reg: a memref.alloca of one element that is only loaded and stored
+    becomes block arguments. What LLVM's mem2reg leaves in memory and this converter then
+    writes as such a cell: a global (the program is one function, so the global is a local
+    of it), and a local read through a volatile lvalue (written here as a plain load).
+
+    A file with a cell that is read before it is written is returned as it was, with None:
+    mem2reg gives such a read the value ub.poison, which the termination tool refuses,
+    while a load of the unwritten cell is a read it models (st_misc.c: two struct fields
+    that nothing initialises)."""
+    done = subprocess.run([mlir_opt, "--mem2reg"], input=text, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Refused("mlir-opt: " + done.stderr[:400])
+    if "ub.poison" in done.stdout:
+        return None
+    return done.stdout
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--clang-dir", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--nondet", choices=["call", "oracle"], default="call")
+    ap.add_argument("--pure-input", action="append", default=[], metavar="NAME",
+                    help="one more function without a body that returns any value and does "
+                         "nothing else, whatever its arguments, beside nondet (a claim about "
+                         "NAME that nothing checks; the arguments are not passed on); only "
+                         "with --nondet=call. NAME* is every name that begins so: "
+                         "'__VERIFIER_nondet_*' for SV-COMP tasks, whose rules say it of them")
+    ap.add_argument("--signed-overflow", choices=["wrap", "stop"], default="wrap",
+                    help="wrap: signed arithmetic wraps (-fwrapv), the benchmark's semantics. "
+                         "stop: a run ends where a signed add, sub or mul overflows, which C "
+                         "leaves undefined (for programs whose answer is given for the runs "
+                         "with no overflow)")
+    ap.add_argument("--calls", choices=["refuse", "inline"], default="refuse",
+                    help="refuse: a call to a function the file defines is refused. inline: its "
+                         "body is put in its place (LLVM's inliner; a recursive function is still "
+                         "refused), and a call that ends the run (abort, exit, __assert_fail, and a "
+                         "function that only calls one of them) is main's return")
+    ap.add_argument("--recursion", choices=["refuse", "loop"], default="refuse",
+                    help="with --calls=inline. refuse: a function that calls itself is not inlined, "
+                         "and its call is refused. loop: it is first given to LLVM's tail call "
+                         "elimination; where that leaves no call to itself it is a loop, and inlined")
+    ap.add_argument("--arrays", choices=["memory", "scalars"], default="memory",
+                    help="memory: an array is a memref. scalars: an array of 16 integers at most "
+                         "that main only reads and writes by index (a local, or a global of the "
+                         "file) is that many locals; an index that is not a constant is tested, "
+                         "and out of its range the access stays an access out of range")
+    ap.add_argument("--out-of-range", choices=["access", "stop"], default="access",
+                    help="with --arrays=scalars, an index out of its range. access: the access is "
+                         "written as it was, out of range. stop: the run ends there (not the same "
+                         "program: C leaves such a run undefined)")
+    ap.add_argument("--keep-ll")
+    ap.add_argument("--mlir-opt", help="path of mlir-opt: every converted file is passed through "
+                                       "its --mem2reg (see promote)")
+    ap.add_argument("files", nargs="+")
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    if a.keep_ll:
+        os.makedirs(a.keep_ll, exist_ok=True)
+    failed = 0
+    listed = tuple(PURE_INPUTS) + tuple(a.pure_input)
+    with open(os.path.join(a.out, "conversion.tsv"), "w") as log:
+        log.write("file\tfunction\tstatus\tparameters\tnotes\n")
+        for path in sorted(a.files):
+            base = os.path.splitext(os.path.basename(path))[0]
+            try:
+                name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll, listed,
+                                                      a.signed_overflow, a.calls, a.arrays,
+                                                      a.out_of_range, a.recursion)
+                made = f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}"
+                made += "".join(f" --pure-input={n}" for n in a.pure_input)
+                if a.signed_overflow != "wrap":
+                    made += f" --signed-overflow={a.signed_overflow}"
+                if a.calls != "refuse":
+                    made += f" --calls={a.calls}"
+                if a.recursion != "refuse":
+                    made += f" --recursion={a.recursion}"
+                if a.arrays != "memory":
+                    made += f" --arrays={a.arrays}"
+                    if a.out_of_range != "access":
+                        made += f" --out-of-range={a.out_of_range}"
+                if a.mlir_opt:
+                    cells = len(re.findall(r"= memref\.alloca\(", text))
+                    promoted = promote(a.mlir_opt, text)
+                    if promoted is None:
+                        notes = notes + ["mem2reg: not applied, a cell is read before it is written"]
+                    else:
+                        left = len(re.findall(r"= memref\.alloca\(", promoted))
+                        text = promoted
+                        made += ", then mlir-opt --mem2reg"
+                        if cells != left:
+                            notes = notes + [f"mem2reg: {cells - left} of {cells} memref.alloca promoted"]
+                with open(os.path.join(a.out, base + ".mlir"), "w") as f:
+                    f.write(made + "\n" + text)
+                log.write(f"{base}\t{name}\tconverted\t{params}\t{'; '.join(notes)}\n")
+            except Refused as e:
+                failed += 1
+                log.write(f"{base}\t\trefused\t\t{str(e).splitlines()[0]}\n")
+                print(f"refused {base}: {e}", file=sys.stderr)
+    print(f"{len(a.files) - failed} converted, {failed} refused")
+
+
+if __name__ == "__main__":
+    main()

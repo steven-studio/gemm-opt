@@ -5,6 +5,8 @@ templates, function by function, with one driver and its own switches.
   templates : --max-cegis-rounds=0 --max-least-rounds=0   hints, T1 guard distance, T2 modular
   cegis     : --max-cegis-rounds=24 --max-least-rounds=0  + T3, coefficients from the solver's models
   default   : --max-cegis-rounds=24 --max-least-rounds=24 + T3 by least coefficients
+                (since the Farkas search replaced it: --max-least-rounds=0 switches off the
+                 Farkas search, and any other value leaves it on)
 
 Houdini (the invariants) is the same in all three. Every run writes a --log trace; the
 synthesis queries of cegis are counted from it (they are the only scripts that start with

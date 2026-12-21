@@ -1,0 +1,427 @@
+#!/usr/bin/env python3
+"""convert.py on LLVM IR written here (no clang needed). --signed-overflow: what is emitted
+after an add, sub or mul that clang marked nsw, and that nothing changes without the option.
+--calls=inline: which calls end the run. --arrays=scalars: which arrays become locals, and
+what a read and a write by an index become. --recursion=loop: which functions LLVM's tail
+call elimination is given, and which come back as loops."""
+import importlib.util, os, re, unittest
+
+spec = importlib.util.spec_from_file_location(
+    "convert", os.path.join(os.path.dirname(os.path.abspath(__file__)), "convert.py"))
+convert = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(convert)
+
+# count_to: int k = nondet(); int c = 0; while (c <= k) { c++; }  (after mem2reg)
+COUNT_TO = """define dso_local i32 @main(i32 %nd.k) #0 {
+entry:
+  br label %while.cond
+
+while.cond:
+  %c.0 = phi i32 [ 0, %entry ], [ %inc, %while.body ]
+  %cmp = icmp sle i32 %c.0, %nd.k
+  br i1 %cmp, label %while.body, label %while.end
+
+while.body:
+  %inc = add nsw i32 %c.0, 1
+  br label %while.cond
+
+while.end:
+  ret i32 0
+}
+"""
+
+
+def emit(text, overflow):
+    notes = []
+    return convert.Emitter("f", text, notes, overflow).emit()[0], notes
+
+
+class SignedOverflow(unittest.TestCase):
+    def test_wrap_is_as_before(self):
+        text, notes = emit(COUNT_TO, "wrap")
+        self.assertNotIn("stop_signed_overflow", text)
+        self.assertNotIn("xori", text)
+        self.assertEqual(notes, [])
+        self.assertEqual(text, convert.Emitter("f", COUNT_TO, []).emit()[0])
+
+    def test_add(self):
+        text, notes = emit(COUNT_TO, "stop")
+        lines = [l.strip() for l in text.splitlines()]
+        at = lines.index("%inc = arith.addi %c_0, %c_i32_1 : i32")
+        self.assertEqual(lines[at + 1:at + 7], [
+            "%ov1_x = arith.xori %c_0, %inc : i32",
+            "%ov1_y = arith.xori %c_i32_1, %inc : i32",
+            "%ov1_z = arith.andi %ov1_x, %ov1_y : i32",
+            "%ov1 = arith.cmpi slt, %ov1_z, %c_i32_0 : i32",
+            "cf.cond_br %ov1, ^stop_signed_overflow, ^no_overflow_1",
+            "^no_overflow_1:"])
+        # the edge back to the loop head still carries the phi's value
+        self.assertEqual(lines[at + 7], "cf.br ^b_while_cond(%inc : i32)")
+        self.assertEqual(lines[-3:-1], ["^stop_signed_overflow:", "return"])
+        self.assertEqual(notes, ["signed overflow: 1 add/sub/mul end the run where they overflow"])
+
+    def test_sub_and_mul(self):
+        text, _ = emit(COUNT_TO.replace("add nsw i32 %c.0, 1", "sub nsw i32 %c.0, 1"), "stop")
+        self.assertIn("%ov1_x = arith.xori %c_0, %c_i32_1 : i32", text)
+        self.assertIn("%ov1_y = arith.xori %c_0, %inc : i32", text)
+        text, _ = emit(COUNT_TO.replace("add nsw i32 %c.0, 1", "mul nsw i32 %c.0, 3"), "stop")
+        for line in ("%ov1_a = arith.extsi %c_0 : i32 to i64", "%ov1_b = arith.extsi %c_i32_3 : i32 to i64",
+                     "%ov1_p = arith.muli %ov1_a, %ov1_b : i64", "%ov1_r = arith.extsi %inc : i32 to i64",
+                     "%ov1 = arith.cmpi ne, %ov1_p, %ov1_r : i64"):
+            self.assertIn(line, text)
+
+    def test_unsigned_is_left_alone(self):
+        # no nsw: unsigned arithmetic wraps in C, and so it does in either mode
+        text, notes = emit(COUNT_TO.replace("add nsw", "add"), "stop")
+        self.assertNotIn("stop_signed_overflow", text)
+        self.assertEqual(notes, [])
+        text, _ = emit(COUNT_TO.replace("add nsw", "add nuw"), "stop")
+        self.assertNotIn("stop_signed_overflow", text)
+
+    def test_nsw_elsewhere_is_refused(self):
+        with self.assertRaises(convert.Refused):
+            emit(COUNT_TO.replace("add nsw i32 %c.0, 1", "shl nsw i32 %c.0, 1"), "stop")
+        emit(COUNT_TO.replace("add nsw i32 %c.0, 1", "shl nsw i32 %c.0, 1"), "wrap")
+
+    def test_one_stop_block_for_all(self):
+        two = COUNT_TO.replace("  %inc = add nsw i32 %c.0, 1\n",
+                               "  %d = mul nsw i32 %c.0, 1\n  %inc = add nsw i32 %d, 1\n")
+        text, notes = emit(two, "stop")
+        self.assertEqual(len(re.findall(r"^\^stop_signed_overflow:$", text, re.M)), 1)
+        self.assertEqual(len(re.findall(r"\^no_overflow_\d+:", text)), 2)
+        self.assertIn("2 add/sub/mul", notes[0])
+
+
+# void reach_error() { __assert_fail(...); }  void check(int c) { if (!c) { reach_error(); abort(); } }
+CALLS = """define dso_local void @reach_error() #0 {
+entry:
+  call void @__assert_fail(ptr noundef null, ptr noundef null, i32 noundef 3, ptr noundef null) #3
+  unreachable
+}
+
+declare void @__assert_fail(ptr noundef, ptr noundef, i32 noundef, ptr noundef) #1
+
+define dso_local void @spin() #0 {
+entry:
+  br label %again
+
+again:
+  br label %again
+}
+
+define dso_local void @spin_then_abort() #0 {
+entry:
+  call void @spin()
+  call void @abort() #3
+  unreachable
+}
+
+define dso_local i32 @main() #0 {
+entry:
+  %call = call i32 @nondet()
+  %tobool = icmp ne i32 %call, 0
+  br i1 %tobool, label %ok, label %bad
+
+bad:
+  call void @reach_error()
+  call void @abort() #3
+  unreachable
+
+ok:
+  ret i32 0
+}
+
+declare void @abort() #2
+declare i32 @nondet(...) #4
+
+attributes #0 = { noinline nounwind }
+attributes #1 = { nocallback noreturn nounwind }
+attributes #2 = { noreturn }
+attributes #3 = { noreturn nounwind }
+attributes #4 = { nounwind }
+"""
+
+
+class Calls(unittest.TestCase):
+    def test_what_ends_the_run(self):
+        enders = convert.run_enders(CALLS)
+        # declared noreturn, and a function that does nothing but call one
+        self.assertEqual(enders, {"abort", "__assert_fail", "reach_error"})
+        # not: a function that may run for ever before it calls abort, a plain declaration, main
+        self.assertNotIn("spin_then_abort", enders)
+        self.assertNotIn("nondet", enders)
+
+    def test_noreturn_is_read_from_the_declaration(self):
+        text = CALLS.replace("attributes #2 = { noreturn }", "attributes #2 = { nounwind }")
+        self.assertNotIn("abort", convert.run_enders(text))
+        self.assertIn("reach_error", convert.run_enders(text))
+
+    def test_functions_of(self):
+        self.assertEqual(sorted(convert.functions_of(CALLS)), ["main", "reach_error", "spin", "spin_then_abort"])
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_inline(self):
+        text, ended = convert.inline_calls(CALLS, "/usr/lib/llvm-18/bin")
+        body = convert.main_body(text)[2]
+        self.assertEqual(ended, 1)
+        bad = next(i for i, l in enumerate(body) if l.startswith("bad:"))
+        # the call that ends the run is main's return, and what followed it is gone
+        self.assertEqual(body[bad + 1].strip(), "ret i32 0")
+        self.assertTrue(body[bad + 2].startswith("ok:"))
+        self.assertFalse(any("unreachable" in l or "@abort" in l for l in body))
+        self.assertFalse(re.search(r"\bnoinline\b", text))
+
+
+# After mem2reg: a[2] = 5; v = a[i]; g[v] = 1; w = g[1]; use(b);  with int a[4], b[4], big[17]
+# and int g[3] = {7, 8, 9}.
+ARRAYS = """@g = dso_local global [3 x i32] [i32 7, i32 8, i32 9], align 4
+
+define dso_local i32 @main(i32 %nd.i) {
+entry:
+  %a = alloca [4 x i32], align 4
+  %b = alloca [4 x i32], align 4
+  %big = alloca [17 x i32], align 4
+  %p0 = getelementptr inbounds [4 x i32], ptr %a, i32 0, i32 2
+  store i32 5, ptr %p0, align 4
+  %p1 = getelementptr inbounds [4 x i32], ptr %a, i32 0, i32 %nd.i
+  %v = load i32, ptr %p1, align 4
+  %q = getelementptr inbounds [3 x i32], ptr @g, i32 0, i32 %v
+  store i32 1, ptr %q, align 4
+  %w = load i32, ptr getelementptr inbounds ([3 x i32], ptr @g, i32 0, i32 1), align 4
+  %e = getelementptr inbounds [4 x i32], ptr %b, i32 0, i32 0
+  %r = call i32 @use(ptr %e)
+  %f = getelementptr inbounds [17 x i32], ptr %big, i32 0, i32 %nd.i
+  store i32 0, ptr %f, align 4
+  br label %next
+
+next:
+  %x = phi i32 [ %w, %entry ]
+  ret i32 %x
+}
+
+declare i32 @use(ptr)
+"""
+
+
+class Arrays(unittest.TestCase):
+    def body(self, text):
+        return [l.strip() for l in convert.main_body(text)[2]]
+
+    def test_which_arrays(self):
+        text, made, tests = convert.scalar_arrays(ARRAYS)
+        body = self.body(text)
+        # a and g: read and written by index only. Not b (its address is passed on), not big (17).
+        self.assertEqual((made, tests), (2, 2))
+        self.assertNotIn("%a = alloca [4 x i32], align 4", body)
+        self.assertIn("%b = alloca [4 x i32], align 4", body)
+        self.assertIn("%big = alloca [17 x i32], align 4", body)
+        self.assertIn("%r = call i32 @use(ptr %e)", body)
+        self.assertIn("store i32 0, ptr %f, align 4", body)
+
+    def test_initial_values(self):
+        text, _, _ = convert.scalar_arrays(ARRAYS)
+        body = self.body(text)
+        # a local array starts as parameters, a global with what the file gives it
+        header = convert.main_body(text)[1]
+        self.assertIn("@main(i32 %nd.i, i32 %nd.sa.a.0, i32 %nd.sa.a.1, i32 %nd.sa.a.2, i32 %nd.sa.a.3)", header)
+        self.assertIn("store i32 %nd.sa.a.3, ptr %sa.a.3", body)
+        for k, value in enumerate((7, 8, 9)):
+            self.assertIn(f"store i32 {value}, ptr %sa.g_g.{k}", body)
+
+    def test_constant_index(self):
+        body = self.body(convert.scalar_arrays(ARRAYS)[0])
+        # no test where the index is a constant in range, also inside a constant expression
+        self.assertIn("store i32 5, ptr %sa.a.2", body)
+        self.assertIn("%w = load i32, ptr %sa.g_g.1", body)
+
+    def test_index_that_is_not_a_constant(self):
+        body = self.body(convert.scalar_arrays(ARRAYS)[0])
+        at = body.index("%sa.t1.in = icmp ult i32 %nd.i, 4")
+        self.assertEqual(body[at + 1], "br i1 %sa.t1.in, label %entry.sa1, label %entry.sa1.out")
+        self.assertEqual(body[at + 2], "entry.sa1:")
+        # the read: a select over the four locals, the last one under the name the load had
+        self.assertIn("%v = select i1 %sa.t1.c3, i32 %sa.t1.l3, i32 %sa.t1.s2", body)
+        # the write to g[v]: each local keeps its value or takes the new one
+        self.assertIn("%sa.t2.n0 = select i1 %sa.t2.c0, i32 1, i32 %sa.t2.l0", body)
+        self.assertIn("store i32 %sa.t2.n2, ptr %sa.g_g.2", body)
+        # the phi names the piece of its block that the edge now leaves
+        self.assertIn("%x = phi i32 [ %w, %entry.sa2 ]", body)
+
+    def test_out_of_range(self):
+        kept = self.body(convert.scalar_arrays(ARRAYS)[0])
+        at = kept.index("entry.sa1.out:")
+        # as written: the same access, out of range, to an array nothing else uses
+        self.assertEqual(kept[at + 1:at + 4], ["%sa.t1.p = getelementptr [4 x i32], ptr %sa.a.mem, i32 0, i32 %nd.i",
+                                               "%sa.t1.v = load i32, ptr %sa.t1.p", "ret i32 0"])
+        stop = self.body(convert.scalar_arrays(ARRAYS, 16, "stop")[0])
+        at = stop.index("entry.sa1.out:")
+        self.assertEqual(stop[at + 1], "ret i32 0")
+        self.assertFalse(any(".mem, " in l for l in stop))
+
+    def test_nothing_to_do(self):
+        self.assertEqual(convert.scalar_arrays(COUNT_TO), (COUNT_TO, 0, 0))
+        text = ARRAYS.replace("ptr %a,", "ptr %b,").replace("ptr @g,", "ptr %b,").replace("[3 x i32], ptr %b", "[4 x i32], ptr %b")
+        self.assertEqual(convert.scalar_arrays(text)[1], 0)
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_llvm_takes_it(self):
+        import subprocess
+        for mode in ("access", "stop"):
+            text = convert.scalar_arrays(ARRAYS, 16, mode)[0]
+            done = subprocess.run(["/usr/lib/llvm-18/bin/opt", "-S", "-passes=verify,mem2reg", "-o", "-"],
+                                  input=text, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertNotIn("%sa.a.0 = alloca", done.stdout)   # the locals are registers now
+
+
+# down: the call is the last thing done. sum: n + sum(n - 1). count: a loop after the call.
+# helper does not call itself.
+RECURSION = """define dso_local i32 @down(i32 %n) #0 {
+entry:
+  %cmp = icmp sle i32 %n, 0
+  br i1 %cmp, label %done, label %more
+
+more:
+  %sub = sub nsw i32 %n, 1
+  %call = call i32 @down(i32 %sub)
+  br label %done
+
+done:
+  %r = phi i32 [ 0, %entry ], [ %call, %more ]
+  ret i32 %r
+}
+
+define dso_local i32 @sum(i32 %n) #0 {
+entry:
+  %cmp = icmp sle i32 %n, 0
+  br i1 %cmp, label %done, label %more
+
+more:
+  %sub = sub nsw i32 %n, 1
+  %call = call i32 @sum(i32 %sub)
+  %add = add nsw i32 %n, %call
+  br label %done
+
+done:
+  %r = phi i32 [ 0, %entry ], [ %add, %more ]
+  ret i32 %r
+}
+
+define dso_local i32 @count(i32 %n) #0 {
+entry:
+  %cmp = icmp sle i32 %n, 0
+  br i1 %cmp, label %done, label %more
+
+more:
+  %sub = sub nsw i32 %n, 1
+  %call = call i32 @count(i32 %sub)
+  br label %loop
+
+loop:
+  %r = phi i32 [ %call, %more ], [ %dec, %loop ]
+  %dec = sub nsw i32 %r, 1
+  %c = icmp sgt i32 %r, 0
+  br i1 %c, label %loop, label %done
+
+done:
+  ret i32 1
+}
+
+define dso_local i32 @helper(i32 %x) #0 {
+entry:
+  %x.addr = alloca i32, align 4
+  store i32 %x, ptr %x.addr, align 4
+  %0 = load i32, ptr %x.addr, align 4
+  ret i32 %0
+}
+
+define dso_local i32 @main() #0 {
+entry:
+  %k = alloca i32, align 4
+  store i32 3, ptr %k, align 4
+  %0 = load i32, ptr %k, align 4
+  %a = call i32 @down(i32 %0)
+  %b = call i32 @sum(i32 %0)
+  %c = call i32 @count(i32 %0)
+  %d = call i32 @helper(i32 %0)
+  ret i32 0
+}
+
+attributes #0 = { noinline nounwind }
+"""
+
+
+class Recursion(unittest.TestCase):
+    def test_calls_itself(self):
+        self.assertEqual(convert.calls_itself(RECURSION), {"down", "sum", "count"})
+        self.assertEqual(convert.calls_itself(CALLS), set())
+
+    def test_nothing_to_do(self):
+        # no function calls itself: the text is the one given, and LLVM is not run
+        self.assertEqual(convert.loop_recursion(CALLS, "/nowhere"), (CALLS, [], []))
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_loops(self):
+        text, looped, still = convert.loop_recursion(RECURSION, "/usr/lib/llvm-18/bin")
+        # the call that is last, and the one whose result is only added to: loops. Not the
+        # one with a loop after its call.
+        self.assertEqual((looped, still), (["down", "sum"], ["count"]))
+        bodies = convert.functions_of(text)
+        self.assertFalse(any("@down(" in l for l in bodies["down"]))
+        self.assertTrue(any("@count(" in l for l in bodies["count"]))
+        # the functions that do not call themselves, main among them, are as they were
+        self.assertIn("%x.addr = alloca i32, align 4", bodies["helper"])
+        self.assertIn("%k = alloca i32, align 4", bodies["main"])
+        self.assertFalse(re.search(r"^attributes .*optnone", text, re.M))   # only while the passes ran
+        self.assertFalse(re.search(r"\btail call\b", text))
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_no_accumulator_where_overflow_ends_the_run(self):
+        text, looped, still = convert.loop_recursion(RECURSION, "/usr/lib/llvm-18/bin", "stop")
+        # sum's loop would add in the other order under nsw: sum is left calling itself
+        self.assertEqual((looped, still), (["down"], ["count", "sum"]))
+        self.assertTrue(any("@sum(" in l for l in convert.functions_of(text)["sum"]))
+        self.assertNotIn("%accumulator", text)
+
+
+class PureInputs(unittest.TestCase):
+    def test_a_name(self):
+        self.assertEqual(convert.pure_input("nondet", "", ("nondet",)), (True, ""))
+        self.assertEqual(convert.pure_input("__VERIFIER_nondet_int", "", ("nondet",))[0], False)
+        self.assertEqual(convert.pure_input("READ", "i32 %p", ("nondet", "READ")),
+                         (True, "on the list of pure inputs, arguments not passed on"))
+
+    def test_a_name_that_ends_in_a_star(self):
+        listed = ("nondet", "__VERIFIER_nondet_*")
+        for name in ("__VERIFIER_nondet_int", "__VERIFIER_nondet_uchar", "__VERIFIER_nondet_"):
+            self.assertEqual(convert.pure_input(name, "", listed), (True, ""))
+        for name in ("__VERIFIER_assume", "x__VERIFIER_nondet_int", "__VERIFIER_nondet", "min"):
+            self.assertEqual(convert.pure_input(name, "", listed)[0], False)
+
+    def test_a_star_elsewhere_is_a_letter(self):
+        self.assertEqual(convert.pure_input("ab", "", ("a*b",))[0], False)
+
+
+class NotOfIntegers(unittest.TestCase):
+    """What the emitter has no words for is refused: it used to end in an AttributeError,
+    and one such file ended a whole run."""
+    def test_select_of_pointers(self):
+        text = COUNT_TO.replace("  %inc = add nsw i32 %c.0, 1",
+                                "  %p = select i1 %cmp, ptr null, ptr null\n  %inc = add nsw i32 %c.0, 1")
+        with self.assertRaisesRegex(convert.Refused, "select that is not of integers"):
+            emit(text, "wrap")
+
+    def test_cast_of_a_vector(self):
+        text = COUNT_TO.replace("  %inc = add nsw i32 %c.0, 1",
+                                "  %w = zext <2 x i8> zeroinitializer to <2 x i32>\n  %inc = add nsw i32 %c.0, 1")
+        with self.assertRaisesRegex(convert.Refused, "zext that is not between integers"):
+            emit(text, "wrap")
+
+    def test_integers_are_as_before(self):
+        text = COUNT_TO.replace("  %inc = add nsw i32 %c.0, 1",
+                                "  %s = select i1 %cmp, i32 %c.0, i32 7\n  %inc = add nsw i32 %c.0, 1")
+        self.assertIn("arith.select", emit(text, "wrap")[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

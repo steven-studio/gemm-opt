@@ -48,6 +48,11 @@ static cl::opt<std::string> scopeText(
     cl::desc("parameter:lower:upper,... as signed decimals"));
 static cl::opt<bool> polynomialHints("polynomial-hints", cl::init(true),
                                      cl::desc("try P2b candidates as ranks"));
+static cl::opt<bool> pureInputCalls(
+    "pure-input-calls", cl::init(true),
+    cl::desc("model a call to a function declared with the attribute gg.pure_input (no "
+             "argument, one integer result) as returning any value and doing nothing else; "
+             "false: every external call refuses the function"));
 static cl::opt<bool> printScripts("print-scripts", cl::init(false));
 static cl::opt<unsigned> timeoutMs("timeout-ms", cl::init(10000));
 static cl::opt<unsigned> resourceLimit("rlimit", cl::init(20000000));
@@ -56,12 +61,46 @@ static cl::opt<unsigned> cegisRounds(
     "max-cegis-rounds", cl::init(24),
     cl::desc("rounds of the affine rank search that takes its coefficients from the solver's "
              "models (0: that search proposes nothing)"));
+static cl::opt<unsigned> invariantCegisRounds(
+    "max-invariant-cegis-rounds", cl::init(100),
+    cl::desc("rounds, per stall and template, of the invariants whose coefficients the solver "
+             "chooses from counterexamples, run only where no rank was found (0: not run)"));
+static cl::opt<unsigned> invariantCegisQueries(
+    "max-invariant-cegis-queries", cl::init(200),
+    cl::desc("proposer queries that search may spend in all, within --max-proposer-queries"));
+static cl::opt<bool> farkasRanks(
+    "farkas-ranks", cl::init(true),
+    cl::desc("search a linear rank by Farkas' lemma when the other families give none"));
+static cl::opt<bool> periodicRanks(
+    "periodic-ranks", cl::init(true),
+    cl::desc("search a modular distance by residue class (T2p) when the other families give none"));
+static cl::opt<unsigned> maxRankCandidates(
+    "max-rank-candidates", cl::init(96),
+    cl::desc("rank candidates the proposers may put to the solver for one function"));
+static cl::opt<bool> piecewiseRanks(
+    "piecewise-ranks", cl::init(false),
+    cl::desc("search a rank among the variables, their absolute values, minima, maxima and "
+             "distances (T6) when the other families give none"));
+static cl::opt<bool> perCutRanks(
+    "per-cut-ranks", cl::init(true),
+    cl::desc("search a linear rank per cut by Farkas' lemma (T5) for an SCC of several cuts, "
+             "and the relations between its cuts' variables where that finds none"));
+static cl::opt<bool> recurrentSets(
+    "recurrent-sets", cl::init(true),
+    cl::desc("where there is no proof and replay finds no cycle, look for a recurrent set: "
+             "the other way to a refuted verdict"));
 static cl::opt<unsigned> leastRounds(
     "max-least-rounds", cl::init(24),
-    cl::desc("rounds of the affine rank search by least coefficients (0: that search "
-             "proposes nothing)"));
+    cl::desc("kept so that earlier command lines run: the search by least coefficients is "
+             "gone, and 0 here switches off the Farkas search that took its place (as "
+             "--farkas-ranks=false); any other value leaves it as --farkas-ranks says"));
 static cl::opt<unsigned> checkerQueries("max-checker-queries", cl::init(4096));
 static cl::opt<unsigned> maxPaths("max-paths", cl::init(512));
+static cl::opt<bool> replayFirst(
+    "replay-first",
+    cl::desc("replay the boundary entries for a few steps before any search for a proof: "
+             "a short cycle is refuted without the search"),
+    cl::init(true));
 static cl::opt<uint64_t> replayFuel("replay-fuel", cl::init(1u << 18));
 static cl::opt<std::string> authorize(
     "authorize", cl::init(""), cl::desc("comma separated assumption names"));
@@ -281,6 +320,7 @@ int main(int argc, char **argv) {
   ImportOptions importOptions;
   importOptions.indexBitWidth = indexWidth;
   importOptions.lowerStructured = lowerStructured;
+  importOptions.pureInputCalls = pureInputCalls;
   Z3Backend solver;
   TracingBackend backend(solver, trace);
   trace.line("event=run input=" + quoted(input) + " solver=" + quoted(solver.version()) +
@@ -309,10 +349,18 @@ int main(int argc, char **argv) {
     options.limits.solver.resourceLimit = resourceLimit;
     options.limits.maxProposerQueries = proposerQueries;
     options.limits.maxCegisRounds = cegisRounds;
-    options.limits.maxLeastRounds = leastRounds;
+    options.limits.farkasRanks = farkasRanks && leastRounds != 0;
+    options.limits.periodicRanks = periodicRanks;
+    options.limits.perCutRanks = perCutRanks;
+    options.limits.piecewiseRanks = piecewiseRanks;
+    options.limits.maxRankCandidates = maxRankCandidates;
+    options.limits.recurrentSets = recurrentSets;
+    options.limits.maxInvariantCegisRounds = invariantCegisRounds;
+    options.limits.maxInvariantCegisQueries = invariantCegisQueries;
     options.limits.maxCheckerQueries = checkerQueries;
     options.limits.paths.maxPaths = maxPaths;
     options.limits.replayFuel = replayFuel;
+    options.limits.replayFirst = replayFirst;
     llvm::SmallVector<llvm::StringRef> names;
     llvm::StringRef(authorize).split(names, ',', -1, /*KeepEmpty=*/false);
     for (llvm::StringRef name : names)

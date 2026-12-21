@@ -252,18 +252,85 @@ TerminationResult analyzeTermination(const SemanticProgram &program,
   certificate.fingerprint = program.fingerprint;
   certificate.cuts = computeCutSet(program);
   std::optional<CheckOutcome> outcome;
+  PathSet set;
   try {
     if (backend.check(obligationScript("domain", scope), options.limits.solver,
                       /*wantModel=*/false)
             .answer != SmtAnswer::Sat)
       return unknown("the parameter domain is empty or could not be shown nonempty");
-    PathSet set = enumerateCutPaths(program, certificate.cuts, options.limits.paths);
+    // A short replay before any search for a proof: a run that comes back to a
+    // configuration within a few steps is found here at no cost to the solver, where the
+    // search for a rank and its invariants would be made in full and in vain. What is
+    // accepted is what verifyNonterminationWitness accepts, as after the search; the
+    // entries are the boundary values, there being no model of a failed obligation yet.
+    // No proof is looked for once a cycle is verified, so a proof and a cycle that
+    // disagree are not seen on this way.
+    if (options.limits.replayFirst) {
+      uint64_t early = options.limits.replayFirstFuel * 16;
+      for (const auto &point :
+           parameterPoints(program, options.scope, options.limits, result.statistics)) {
+        for (bool fillOnes : {false, true}) {
+          if ((fillOnes && program.roots.empty()) || early == 0)
+            continue;
+          auto entry = makeEntry(program, point, fillOnes, options.limits.replayCells);
+          if (!entry)
+            continue;
+          uint64_t fuel = std::min({early, options.limits.replayFirstFuel,
+                                    options.limits.replayFuel});
+          ReplayReport replay =
+              replayEntry(program, *entry, fuel, options.limits.replayCells);
+          early -= std::min(early, std::max<uint64_t>(replay.steps, 1));
+          if (replay.end == ReplayEnd::Stopped) {
+            StopReport &report = result.stops[(unsigned)kindOfStop(replay.stop)];
+            if (report.status != StopStatus::Reachable) {
+              report.status = StopStatus::Reachable;
+              report.detail = replay.reason;
+              report.witness = *entry;
+            }
+          }
+          if (replay.end != ReplayEnd::Cycle)
+            continue;
+          CheckedVerdict refuted = verifyNonterminationWitness(
+              program, options.scope, *replay.witness, options.limits.replayCells);
+          if (refuted.kind() != TerminationVerdict::RefutedNonterminating)
+            continue;
+          result.verdict = refuted;
+          result.status = ProofStatus::refuted(refuted.reason());
+          result.witness = replay.witness;
+          return result;
+        }
+      }
+      // A stop met here is met again by the replay after the search.
+      for (unsigned k = 0; k < 3; ++k) {
+        result.stops[k] = StopReport();
+        result.stops[k].kind = (SideKind)k;
+        result.stops[k].status = StopStatus::Unknown;
+      }
+    }
+    set = enumerateCutPaths(program, certificate.cuts, options.limits.paths);
     if (!set.complete)
       return unknown("path enumeration: " + set.reason);
     ProposalInput input{program, set, certificate.cuts, scope,
                         options.limits, backend, hints};
     auto invariants = discoverInvariants(input, result.statistics);
     auto levels = proposeRankLevels(input, invariants, result.statistics);
+    if (!levels) {
+      // No rank: invariants by CEGIS, and the ranks once more under them (see
+      // strengthenInvariants). A function with a rank is not touched by it. The parameter
+      // values of the second search are not kept: the replay entries stay those of the
+      // first, so what replay finds is as without it.
+      if (auto stronger = strengthenInvariants(input, invariants, result.statistics)) {
+        auto models = result.statistics.parameterModels;
+        std::string failure = result.statistics.failure;
+        result.statistics.failure.clear(); // as before a first search
+        levels = proposeRankLevels(input, *stronger, result.statistics);
+        result.statistics.parameterModels = std::move(models);
+        if (levels)
+          invariants = std::move(*stronger);
+        else
+          result.statistics.failure = failure;
+      }
+    }
     if (levels) {
       for (const auto &[cut, term] : invariants)
         certificate.invariants.push_back({cut, term});
@@ -286,20 +353,29 @@ TerminationResult analyzeTermination(const SemanticProgram &program,
                                             : result.statistics.failure);
   result.status = outcome ? outcome->status : ProofStatus::unknown(verdict.reason());
 
+  // The entries replay did not settle: no entry of that size could be made, or the fuel
+  // ran out. Where the whole of replay finds no cycle, a recurrent set is looked for at them.
+  std::vector<std::pair<std::vector<APInt>, bool>> unsettled;
   uint64_t budget = options.limits.replayFuel * 4;
   for (const auto &point :
        parameterPoints(program, options.scope, options.limits, result.statistics)) {
     for (bool fillOnes : {false, true}) {
-      if (budget == 0)
-        break;
       if (fillOnes && program.roots.empty())
         continue;
-      auto entry = makeEntry(program, point, fillOnes, options.limits.replayCells);
-      if (!entry)
+      if (budget == 0) {
+        unsettled.push_back({point, fillOnes});
         continue;
+      }
+      auto entry = makeEntry(program, point, fillOnes, options.limits.replayCells);
+      if (!entry) {
+        unsettled.push_back({point, fillOnes});
+        continue;
+      }
       uint64_t fuel = std::min(budget, options.limits.replayFuel);
       ReplayReport replay = replayEntry(program, *entry, fuel, options.limits.replayCells);
       budget -= std::min(budget, std::max<uint64_t>(replay.steps, 1));
+      if (replay.end == ReplayEnd::OutOfFuel)
+        unsettled.push_back({point, fillOnes});
       if (replay.end == ReplayEnd::Cycle) {
         if (proven) {
           result.conflict = "a proof and an exact cycle disagree";
@@ -334,6 +410,63 @@ TerminationResult analyzeTermination(const SemanticProgram &program,
     }
     if (result.witness || !result.conflict.empty())
       break;
+  }
+
+  // Only after replay, and only where there is neither a proof, a cycle nor a conflict.
+  if (options.limits.recurrentSets && !proven && !result.witness &&
+      result.conflict.empty() && set.complete &&
+      verdict.kind() == TerminationVerdict::Unknown) {
+    ProposalInput input{program, set, certificate.cuts, scope,
+                        options.limits, backend, hints};
+    unsigned queries = options.limits.maxRecurrenceQueries;
+    unsigned candidates = options.limits.maxRecurrenceCandidates;
+    unsigned entries = 0;
+    // The points that are models of failed obligations come first in `unsettled`, and many
+    // of them are alike; the boundary values after them are taken in turn with them.
+    std::vector<std::pair<std::vector<APInt>, bool>> ordered;
+    {
+      size_t models = std::min<size_t>(result.statistics.parameterModels.size() *
+                                           (program.roots.empty() ? 1 : 2),
+                                       unsettled.size());
+      for (size_t a = 0, b = models; a < models || b < unsettled.size();) {
+        if (a < models)
+          ordered.push_back(unsettled[a++]);
+        if (b < unsettled.size())
+          ordered.push_back(unsettled[b++]);
+      }
+    }
+    for (const auto &[point, fillOnes] : ordered) {
+      if (entries++ >= options.limits.maxRecurrenceEntries || queries == 0 ||
+          candidates == 0 || result.recurrence)
+        break;
+      // A dimension of an entry is not negative (initialConfiguration).
+      bool valid = true;
+      for (const Parameter &p : program.parameters)
+        valid = valid && !(p.kind == Parameter::Dimension && point[p.id].isNegative());
+      if (!valid)
+        continue;
+      std::vector<APInt> fill;
+      for (const MemoryRoot &root : program.roots)
+        fill.push_back(APInt(root.sort.width,
+                             fillOnes && !root.sort.elementIsFloat ? 1 : 0));
+      proposeRecurrentSets(
+          input, point, fill, queries, result.statistics,
+          [&](const RecurrentSetWitness &witness) {
+            if (candidates == 0)
+              return true; // Nothing more is checked: stop the search.
+            --candidates;
+            RecurrenceOutcome checked = verifyNonterminationWitness(
+                program, options.scope, witness, options.limits, backend);
+            if (checked.verdict.kind() != TerminationVerdict::RefutedNonterminating)
+              return false;
+            verdict = checked.verdict;
+            result.status = ProofStatus::refuted(checked.verdict.reason());
+            result.recurrence = witness;
+            result.records.insert(result.records.end(), checked.records.begin(),
+                                  checked.records.end());
+            return true;
+          });
+    }
   }
   result.verdict = verdict;
   if (proven)
@@ -372,7 +505,8 @@ std::string toJSON(const SemanticProgram &program, const TerminationResult &resu
     state.push_back(json::Object{
         {"id", (int64_t)s.id},
         {"kind", s.kind == StateVar::BlockArgument ? "argument"
-                 : s.kind == StateVar::IterationCounter ? "counter" : "result"},
+                 : s.kind == StateVar::IterationCounter ? "counter"
+                 : s.kind == StateVar::PendingInput ? "pending input" : "result"},
         {"location", (int64_t)s.location},
         {"position", (int64_t)s.position}});
   out["state"] = std::move(state);
@@ -394,6 +528,30 @@ std::string toJSON(const SemanticProgram &program, const TerminationResult &resu
     out["witness"] = json::Object{{"entry", entryJSON(result.witness->entry)},
                                   {"prefix", (int64_t)result.witness->prefix},
                                   {"period", (int64_t)result.witness->period}};
+
+  if (result.recurrence) {
+    const RecurrentSetWitness &w = *result.recurrence;
+    auto text = [](const APInt &value) {
+      llvm::SmallString<32> digits;
+      value.toStringUnsigned(digits, 10);
+      return digits.str().str();
+    };
+    json::Array parameters, fill, cuts, sets;
+    for (const APInt &value : w.parameters)
+      parameters.push_back(text(value));
+    for (const APInt &value : w.fill)
+      fill.push_back(text(value));
+    for (unsigned cut : w.cuts)
+      cuts.push_back((int64_t)cut);
+    for (const auto &[cut, term] : w.sets)
+      sets.push_back(json::Object{{"cut", (int64_t)cut}, {"term", rankedTerm(term)}});
+    out["recurrent_set"] = json::Object{{"parameters", std::move(parameters)},
+                                        {"fill", std::move(fill)},
+                                        {"cuts", std::move(cuts)},
+                                        {"entry_path", transitionList(program, w.entryPath)},
+                                        {"sets", std::move(sets)},
+                                        {"origin", w.origin}};
+  }
 
   json::Array records;
   for (const ObligationRecord &record : result.records) {

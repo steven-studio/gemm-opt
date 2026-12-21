@@ -434,7 +434,9 @@ static void testCatalogue(const std::string &text) {
   const Expected table[] = {
       {"a_wrap", PT}, {"a_nsw", PT}, {"a_le_wrap", RN}, {"a_le_nsw", PD},
       {"b3_wrap", PT}, {"b3_nsw", PD}, {"b2_wrap", RN}, {"b2_nsw", PD},
-      {"c_wrap", UK}, {"c_nsw", PD}, {"d_dec", PT}, {"d_dec_ge", PT},
+      {"c_wrap", PT}, {"c_nsw", PD}, {"c4_wrap", PT}, {"c_le_wrap", RN},
+      {"c13_wrap", RN}, {"c17_wrap", RN}, {"c36_wrap", PT}, {"c5111_wrap", PT},
+      {"c_pos_odd", RN}, {"d_dec", PT}, {"d_dec_ge", PT},
       {"d_dec3", PT}, {"d_dec3_nsw", PT}, {"g_u3", PT}, {"g_u2", RN},
       {"g_ule", RN}, {"g_uge0", RN}, {"g_dec3", PT}, {"g_ne2", RN},
       {"g_ne1", PT}, {"g_nuw", PD}, {"h_even", RN}, {"h_true", RN},
@@ -474,8 +476,9 @@ static void testCatalogue(const std::string &text) {
   }
 
   // Which family gave the rank. With T1 taken out, T2 proves most of T1's rows, and the
-  // least coefficients, the last of the chain, prove the two it does not (b2_nsw and e_tri,
-  // which were UNKNOWN without T1 before that search, with Z3 4.13.3): the table above is
+  // last of the chain proved the two it does not (b2_nsw and e_tri, which were UNKNOWN
+  // without T1 before it, with Z3 4.13.3; that was measured with the least coefficients,
+  // which the Farkas search has replaced, and not again since): the table above is
   // passed all the same. So the verdicts do not show that T1 is tried, and the origin of
   // the ranks does. T1 comes first and its candidates are fixed terms that the checker
   // judges: no model of the solver decides any of this.
@@ -512,9 +515,14 @@ static void testCatalogue(const std::string &text) {
     SemanticProgram q = m.import("c_wrap");
     options.scope = upTo(q, 121);
     CHECK(analyze(q, options).verdict.kind() == PT);
-    // One further and wrap is possible: the proof must not survive.
+    // One further and the guard distance can wrap (i = 121, which no run reaches, steps to
+    // -128): that rank must not survive, and without T2p there is no other. The loop
+    // terminates for every n all the same, and T2p's rank says so: testPeriodic.
     options.scope = upTo(q, 122);
+    CHECK(analyze(q, options).verdict.kind() == PT);
+    options.limits.periodicRanks = false;
     CHECK(analyze(q, options).verdict.kind() == UK);
+    options.limits.periodicRanks = true;
     // A scope that hides the failing entry changes a refutation into a proof,
     // and it is the scope, not the proof, that says so.
     SemanticProgram r = m.import("a_le_wrap");
@@ -613,6 +621,192 @@ static void testExhaustive(const std::string &text) {
 static bool isProven(const CheckOutcome &outcome) {
   return outcome.verdict.kind() == V::ProvenTerminating ||
          outcome.verdict.kind() == V::ProvenTerminatingIfDefined;
+}
+
+/// T2p, the modular distance by residue class, on c_wrap: i += 3 where i is even, 7 where
+/// it is odd, wrapping. The proposer's rank and ranks written here by hand go to the
+/// checker alike; what is expected of each is from docs/GENERALIZED_GEMM_G2B_P1.md.
+static void testPeriodic(const std::string &text) {
+  Module m(text);
+  SemanticProgram p = m.import("c_wrap");
+  TerminationResult result = analyze(p);
+  CHECK(result.verdict.kind() == V::ProvenTerminating);
+  CHECK(result.certificate.has_value());
+  if (!result.certificate)
+    return;
+  const TerminationCertificate good = *result.certificate;
+  CHECK(good.levels.size() == 1 && good.levels[0].rank.size() == 1);
+  if (good.levels.size() != 1 || good.levels[0].rank.size() != 1)
+    return;
+  CHECK(good.levels[0].origin == "T2p periodic distance");
+  CHECK(isProven(checkCertificate(p, good, CheckOptions{}, z3Backend)));
+
+  // Switched off, nothing else has a rank: at the full domain, and at the first scope where
+  // the guard distance fails.
+  {
+    auto options = fastOptions();
+    options.limits.periodicRanks = false;
+    CHECK(analyze(p, options).verdict.kind() == V::Unknown);
+    options.limits.periodicRanks = true;
+    for (int64_t upper : {121, 122, 127}) {
+      options.scope = upTo(p, upper);
+      CHECK(analyze(p, options).verdict.kind() == V::ProvenTerminating);
+    }
+  }
+
+  TermContext &terms = *p.terms;
+  // The loop variable: the one state the proposer's rank reads.
+  Term i = nullptr;
+  std::function<void(Term)> find = [&](Term t) {
+    if (t->op == TermOp::State) {
+      CHECK(!i || i == t);
+      i = t;
+    }
+    for (Term a : t->args)
+      find(a);
+  };
+  find(good.levels[0].rank[0].second);
+  CHECK(i != nullptr);
+  if (!i)
+    return;
+  Term n = terms.param(0, p.parameters[0].sort);
+  auto bv = [&](uint64_t value) { return terms.bv(APInt(8, value)); };
+  // y(v) = v + (v odd ? odd : 0).
+  auto y = [&](Term v, uint64_t odd) {
+    Term isOdd = terms.icmp(Predicate::Eq, terms.binary(TermOp::And, v, bv(1)), bv(1));
+    return terms.binary(TermOp::Add, v, terms.ite(isOdd, bv(odd), bv(0)));
+  };
+  auto rank = [&](uint64_t inverse, Term target, uint64_t odd) {
+    return terms.binary(TermOp::Mul, bv(inverse),
+                        terms.binary(TermOp::Sub, target, y(i, odd)));
+  };
+  auto proven = [&](Term r, const ParameterScope &scope = ParameterScope()) {
+    TerminationCertificate c = good;
+    c.levels[0].rank[0].second = r;
+    CheckOptions options;
+    options.scope = scope;
+    return isProven(checkCertificate(p, c, options, z3Backend));
+  };
+  // The two solutions: c = 5 (5 * 205 = 1 mod 256), offsets (0, 2); c = 133, (0, 130).
+  CHECK(proven(rank(205, y(n, 2), 2)));
+  CHECK(proven(rank(77, y(n, 130), 130)));
+  // The target not moved to the coordinate of y: where n is odd, i = n - 2 has rank 0 and
+  // stays in the loop when its step wraps. That is at n = 123, 125 and 127 only.
+  CHECK(!proven(rank(205, n, 2)));
+  CHECK(proven(rank(205, n, 2), upTo(p, 122)));
+  CHECK(!proven(rank(205, n, 2), upTo(p, 123)));
+  // A target the guard does not keep i from.
+  CHECK(!proven(rank(205, bv(0), 2)));
+  CHECK(!proven(rank(205, y(bv(0), 2), 2)));
+  // The inverse of another c, and an offset that solves nothing.
+  CHECK(!proven(rank(77, y(n, 2), 2)));
+  CHECK(!proven(rank(205, y(n, 4), 4)));
+  CHECK(!proven(rank(205, y(n, 0), 0)));
+  // The guard distance n - i, at w + 2: sound up to 121, and at 122 the state i = 121
+  // steps to -128. The checker says so of the same term.
+  Term distance = terms.binary(TermOp::Sub, terms.sext(n, 10), terms.sext(i, 10));
+  CHECK(proven(distance, upTo(p, 121)));
+  CHECK(!proven(distance, upTo(p, 122)));
+
+  // The other rows. Proven where the model (test/fuzz/termination_periodic_model.py) has
+  // an odd common step and no diverging n, by T2p; with a diverging n never proven.
+  {
+    SemanticProgram q = m.import("c4_wrap");
+    TerminationResult four = analyze(q);
+    CHECK(four.verdict.kind() == V::ProvenTerminating);
+    CHECK(four.certificate && four.certificate->levels.size() == 1 &&
+          four.certificate->levels[0].origin == "T2p periodic distance");
+    // x <= n leaves at n + 1, which wraps at n = 127: the run from there never leaves.
+    SemanticProgram le = m.import("c_le_wrap");
+    CHECK(analyze(le).verdict.kind() == V::RefutedNonterminating);
+    auto options = fastOptions();
+    options.scope = upTo(le, 126);
+    TerminationResult below = analyze(le, options);
+    CHECK(below.verdict.kind() == V::ProvenTerminating);
+    CHECK(below.certificate && below.certificate->levels.size() == 1 &&
+          below.certificate->levels[0].origin == "T2p periodic distance");
+  }
+
+  // An even common step (test/fuzz/termination_periodic_even_model.py). c36_wrap: i += 3
+  // where i is even, 6 where it is odd; from 0 it is odd after one step, and then steps by
+  // 6 = 2 * 3. The rank counts steps of 6 among the odd values, modulo 2^7, and the one
+  // step from an even value apart.
+  {
+    SemanticProgram q = m.import("c36_wrap");
+    TerminationResult even = analyze(q);
+    CHECK(even.verdict.kind() == V::ProvenTerminating);
+    CHECK(even.certificate && even.certificate->levels.size() == 1 &&
+          even.certificate->levels[0].rank.size() == 1 &&
+          even.certificate->levels[0].origin == "T2p periodic distance");
+    auto options = fastOptions();
+    options.limits.periodicRanks = false;
+    CHECK(analyze(q, options).verdict.kind() == V::Unknown);
+    if (even.certificate && even.certificate->levels.size() == 1 &&
+        even.certificate->levels[0].rank.size() == 1) {
+      const TerminationCertificate base = *even.certificate;
+      TermContext &qt = *q.terms;
+      Term v = nullptr;
+      std::function<void(Term)> state = [&](Term t) {
+        if (t->op == TermOp::State)
+          v = t;
+        for (Term a : t->args)
+          state(a);
+      };
+      state(base.levels[0].rank[0].second);
+      CHECK(v != nullptr);
+      if (v) {
+        Term bound = qt.param(0, q.parameters[0].sort);
+        auto c = [&](uint64_t value) { return qt.bv(APInt(8, value)); };
+        auto isEven = [&](Term t) {
+          return qt.icmp(Predicate::Eq, qt.binary(TermOp::And, t, c(1)), c(0));
+        };
+        // ((inverse * ((T - y + 1) >> 1)) & 127) + depth; T the first odd value at or
+        // above n, y = i + toCycle where i is even, depth 1 there.
+        auto rank = [&](uint64_t inverse, uint64_t toCycle, uint64_t depth) {
+          Term target = qt.binary(TermOp::Add, bound, qt.ite(isEven(bound), c(1), c(0)));
+          Term y = qt.binary(TermOp::Add, v, qt.ite(isEven(v), c(toCycle), c(0)));
+          Term quotient = qt.binary(
+              TermOp::LShr,
+              qt.binary(TermOp::Add, qt.binary(TermOp::Sub, target, y), c(1)), c(1));
+          Term steps = qt.binary(TermOp::And, qt.binary(TermOp::Mul, c(inverse), quotient),
+                                 c(127));
+          return qt.binary(TermOp::Add, steps, qt.ite(isEven(v), c(depth), c(0)));
+        };
+        auto accepted = [&](Term r) {
+          TerminationCertificate changed = base;
+          changed.levels[0].rank[0].second = r;
+          return isProven(checkCertificate(q, changed, CheckOptions{}, z3Backend));
+        };
+        CHECK(accepted(rank(171, 3, 1))); // 3 * 171 = 1 mod 256
+        CHECK(!accepted(rank(57, 3, 1)));  // not the inverse of 3
+        CHECK(!accepted(rank(171, 3, 0))); // the step from an even value not counted
+        // The even value as the odd value one step before it (y = i - 3), with no depth:
+        // at i = -128 that is 125, at or above n = 124 and 125, and the run goes on.
+        CHECK(!accepted(rank(171, 253, 0)));
+      }
+    }
+  }
+  // c5111_wrap: i += 5, 1, 1, 1 by i mod 4. From 0 it is at 0, 5, 6, 7 modulo 8 only, and
+  // from 4 modulo 8 it never leaves at n = 127: no rank without that invariant, which the
+  // first search does not have. The certificate carries it; without its invariants the same
+  // levels are refused. Under it the run never wraps, and the rank that is found first is
+  // the guard distance: what T2p adds here is the invariant, not the rank.
+  {
+    SemanticProgram q = m.import("c5111_wrap");
+    TerminationResult result = analyze(q);
+    CHECK(result.verdict.kind() == V::ProvenTerminating);
+    CHECK(result.certificate && result.certificate->levels.size() == 1 &&
+          result.certificate->levels[0].origin == "T1 guard distance");
+    if (result.certificate) {
+      TerminationCertificate bare = *result.certificate;
+      CHECK(isProven(checkCertificate(q, bare, CheckOptions{}, z3Backend)));
+      bare.invariants.clear();
+      CHECK(!isProven(checkCertificate(q, bare, CheckOptions{}, z3Backend)));
+    }
+    auto options = fastOptions();
+    options.limits.periodicRanks = false;
+    CHECK(analyze(q, options).verdict.kind() == V::Unknown);
+  }
 }
 
 static void testCorruption(const std::string &text) {
@@ -933,9 +1127,16 @@ static void testSolverFailures(const std::string &text) {
         return SmtAnswer::Sat;
       return SmtAnswer::Unsat;
     };
-    TerminationResult cycle = analyze(m.import("a_le_wrap"), fastOptions(), &liar);
+    // The disagreement is seen where the proof is looked for first. With the short
+    // replay before the search the cycle is verified and no proof is asked of the liar.
+    TerminationOptions searchFirst = fastOptions();
+    searchFirst.limits.replayFirst = false;
+    TerminationResult cycle = analyze(m.import("a_le_wrap"), searchFirst, &liar);
     CHECK(cycle.verdict.kind() == V::Unknown);
     CHECK(!cycle.conflict.empty() && !cycle.certificate && !cycle.witness);
+    TerminationResult early = analyze(m.import("a_le_wrap"), fastOptions(), &liar);
+    CHECK(early.verdict.kind() == V::RefutedNonterminating);
+    CHECK(early.conflict.empty() && !early.certificate && early.witness);
     TerminationResult stop = analyze(m.import("b3_nsw"), fastOptions(), &liar);
     CHECK(stop.verdict.kind() == V::Unknown);
     CHECK(!stop.conflict.empty() && !stop.certificate);
@@ -1002,11 +1203,18 @@ static void testSolverFailures(const std::string &text) {
     options = fastOptions();
     options.limits.solver.resourceLimit = 1;
     CHECK(analyze(q, options).verdict.kind() == V::Unknown);
-    // Fuel never makes a refutation: a long cycle at low fuel is UNKNOWN.
+    // Fuel never makes a refutation: a long cycle at low fuel is UNKNOWN to replay. The
+    // refutation there is now comes from the other check, a recurrent set, and carries its
+    // witness and no replayed cycle.
     SemanticProgram cycle = m.import("h_even");
     options = fastOptions();
     options.limits.replayFuel = 10;
+    options.limits.recurrentSets = false;
     CHECK(analyze(cycle, options).verdict.kind() == V::Unknown);
+    options.limits.recurrentSets = true;
+    TerminationResult bySet = analyze(cycle, options);
+    CHECK(bySet.verdict.kind() == V::RefutedNonterminating);
+    CHECK(bySet.recurrence.has_value() && !bySet.witness.has_value());
   }
 
   // Term exhaustion is an UNKNOWN, not an exception.
@@ -1688,6 +1896,1083 @@ func.func @f(%n: i8) {
   CHECK(!adoptProofTerm(p, terms.state(0, Sort::bv(p.state[0].sort.width + 1)), why));
 }
 
+// Calls to a pure input function (ImportOptions::pureInputCalls). `Runs` is what the
+// programs do, found without the proof rule: every program is run by G1's evaluator with
+// the value of each call chosen anew at every step, over every choice.
+static const char *inputPrograms = R"(
+func.func private @in() -> i3 attributes {gg.pure_input}
+func.func private @out() -> i3
+
+// Counts up to n; the input only chooses when to leave early.
+func.func @count(%n: i3) {
+  %c0 = arith.constant 0 : i3
+  %c1 = arith.constant 1 : i3
+  cf.br ^h(%c0 : i3)
+^h(%x: i3):
+  %go = arith.cmpi ult, %x, %n : i3
+  cf.cond_br %go, ^b, ^e
+^b:
+  %v = call @in() : () -> i3
+  %z = arith.cmpi eq, %v, %c0 : i3
+  %x1 = arith.addi %x, %c1 : i3
+  cf.cond_br %z, ^h(%x1 : i3), ^e
+^e:
+  return
+}
+
+// The input is where an inner countdown starts; the outer loop counts.
+func.func @inner_bound(%n: i3) {
+  %c0 = arith.constant 0 : i3
+  %c1 = arith.constant 1 : i3
+  cf.br ^o(%c0 : i3)
+^o(%i: i3):
+  %go = arith.cmpi ult, %i, %n : i3
+  cf.cond_br %go, ^ob, ^e
+^ob:
+  %v = call @in() : () -> i3
+  cf.br ^in(%v : i3)
+^in(%k: i3):
+  %pos = arith.cmpi ugt, %k, %c0 : i3
+  %k1 = arith.subi %k, %c1 : i3
+  cf.cond_br %pos, ^in(%k1 : i3), ^oe
+^oe:
+  %i1 = arith.addi %i, %c1 : i3
+  cf.br ^o(%i1 : i3)
+^e:
+  return
+}
+
+// Stays while the input equals the counter: inputs that follow the counter never leave,
+// and no single value does that.
+func.func @follow() {
+  %c0 = arith.constant 0 : i3
+  %c1 = arith.constant 1 : i3
+  cf.br ^h(%c0 : i3)
+^h(%x: i3):
+  %v = call @in() : () -> i3
+  %same = arith.cmpi eq, %v, %x : i3
+  %x1 = arith.addi %x, %c1 : i3
+  cf.cond_br %same, ^h(%x1 : i3), ^e
+^e:
+  return
+}
+
+// Stays while two successive inputs are equal: one value for ever never leaves.
+func.func @until_change(%a: i3) {
+  cf.br ^h(%a : i3)
+^h(%last: i3):
+  %v = call @in() : () -> i3
+  %same = arith.cmpi eq, %v, %last : i3
+  cf.cond_br %same, ^h(%v : i3), ^e
+^e:
+  return
+}
+
+// Leaves when two successive inputs are equal: inputs that alternate never leave, and
+// one value for ever leaves at the second call.
+func.func @until_same(%a: i3) {
+  cf.br ^b(%a : i3)
+^b(%last: i3):
+  %v = call @in() : () -> i3
+  %same = arith.cmpi eq, %v, %last : i3
+  cf.cond_br %same, ^e, ^h(%v : i3)
+^h(%x: i3):
+  cf.br ^b(%x : i3)
+^e:
+  return
+}
+
+// Two calls in one block are two inputs: stays while they differ.
+func.func @two_calls() {
+  cf.br ^h
+^h:
+  %v = call @in() : () -> i3
+  %w = call @in() : () -> i3
+  %differ = arith.cmpi ne, %v, %w : i3
+  cf.cond_br %differ, ^h, ^e
+^e:
+  return
+}
+
+// The input is read in a later block.
+func.func @later(%n: i3) {
+  %c1 = arith.constant 1 : i3
+  cf.br ^h(%n : i3)
+^h(%x: i3):
+  %v = call @in() : () -> i3
+  cf.br ^t
+^t:
+  %c0 = arith.constant 0 : i3
+  %x1 = arith.subi %x, %c1 : i3
+  %bit = arith.andi %v, %c1 : i3
+  %odd = arith.cmpi ne, %bit, %c0 : i3
+  %stop = arith.cmpi eq, %x, %c0 : i3
+  %leave = arith.ori %stop, %odd : i1
+  cf.cond_br %leave, ^e, ^h(%x1 : i3)
+^e:
+  return
+}
+
+// Not declared a pure input.
+func.func @black_box(%n: i3) {
+  %c0 = arith.constant 0 : i3
+  %c1 = arith.constant 1 : i3
+  cf.br ^h(%c0 : i3)
+^h(%x: i3):
+  %v = call @out() : () -> i3
+  %x1 = arith.addi %x, %c1 : i3
+  %go = arith.cmpi ult, %x1, %n : i3
+  cf.cond_br %go, ^h(%x1 : i3), ^e
+^e:
+  return
+}
+)";
+
+struct Runs {
+  bool infinite = false, stops = false;
+};
+
+static Runs everyRun(const SemanticProgram &p) {
+  Runs runs;
+  std::vector<unsigned> inputs, scalars;
+  for (const Parameter &x : p.parameters)
+    (x.kind == Parameter::Input ? inputs : scalars).push_back(x.id);
+  auto key = [&](const Configuration &c) {
+    std::string text = std::to_string(c.location);
+    for (unsigned id = 0; id < c.state.size(); ++id)
+      text += "," + (c.state[id] ? std::to_string(c.state[id]->getZExtValue()) : "-") +
+              (c.shadow[id] ? "p" : "");
+    return text;
+  };
+  // Every value of every parameter in `ids`, the others as they are in `point`.
+  std::function<void(const std::vector<unsigned> &, unsigned, std::vector<APInt> &,
+                     const std::function<void()> &)>
+      each = [&](const std::vector<unsigned> &ids, unsigned k, std::vector<APInt> &point,
+                 const std::function<void()> &visit) {
+        if (k == ids.size())
+          return visit();
+        unsigned w = p.parameters[ids[k]].sort.width;
+        for (uint64_t v = 0; v < (uint64_t(1) << w); ++v) {
+          point[ids[k]] = APInt(w, v);
+          each(ids, k + 1, point, visit);
+        }
+      };
+  std::vector<APInt> point(p.parameters.size());
+  each(scalars, 0, point, [&] {
+    // 1: on the path of the search. 2: done, no infinite run from it.
+    std::map<std::string, int> color;
+    std::function<void(const Configuration &)> search = [&](const Configuration &c) {
+      if (runs.infinite || c.location == p.exitLocation())
+        return;
+      int &mark = color[key(c)];
+      if (mark == 1)
+        runs.infinite = true;
+      if (mark)
+        return;
+      mark = 1;
+      std::vector<APInt> choice = point;
+      each(inputs, 0, choice, [&] {
+        Configuration next = c;
+        StepOutcome step = stepConfiguration(p, EntryState{choice, {}}, next);
+        if (step.stopped)
+          runs.stops = true;
+        else
+          search(next);
+      });
+      color[key(c)] = 2;
+    };
+    // The first value of each call is any value too.
+    std::vector<APInt> first = point;
+    each(inputs, 0, first, [&] {
+      std::string error;
+      auto start = initialConfiguration(p, EntryState{first, {}}, RunLimits{}, error);
+      CHECK(start.has_value());
+      if (start)
+        search(*start);
+    });
+  });
+  return runs;
+}
+
+static void testPureInputs() {
+  Module m(inputPrograms);
+  ImportOptions on;
+  on.pureInputCalls = true;
+
+  // Without the option, and without the attribute: no model, so no verdict.
+  for (const char *name : {"count", "follow", "black_box"}) {
+    SemanticProgram p = m.import(name);
+    CHECK(!p.isSupported() && p.unsupported->kind == UnsupportedKind::ExternalCall);
+    CHECK(analyze(p).verdict.kind() == V::Unknown);
+  }
+  SemanticProgram box = m.import("black_box", on);
+  CHECK(!box.isSupported() && box.unsupported->kind == UnsupportedKind::ExternalCall &&
+        box.unsupported->detail == "out");
+  CHECK(analyze(box).verdict.kind() == V::Unknown);
+
+  struct Case {
+    const char *name;
+    bool infinite; // Some choice of inputs never returns (written here, checked by everyRun).
+    V verdict;
+  } cases[] = {
+      {"count", false, V::ProvenTerminating},
+      {"inner_bound", false, V::ProvenTerminating},
+      {"later", false, V::ProvenTerminating},
+      {"follow", true, V::Unknown},
+      {"until_change", true, V::RefutedNonterminating},
+      {"until_same", true, V::Unknown},
+      {"two_calls", true, V::RefutedNonterminating},
+  };
+  for (const Case &c : cases) {
+    SemanticProgram p = m.import(c.name, on);
+    CHECK(p.isSupported());
+    if (!p.isSupported())
+      continue;
+    Runs runs = everyRun(p);
+    CHECK(runs.infinite == c.infinite);
+    TerminationResult result = analyze(p);
+    if (result.verdict.kind() != c.verdict)
+      fprintf(stderr, "%s: %s (%s)\n", c.name,
+              stringifyTerminationVerdict(result.verdict.kind()), result.verdict.reason().c_str());
+    CHECK(result.verdict.kind() == c.verdict);
+    // Whatever the proposers find: a proof only where no choice of inputs runs for ever,
+    // and a refutation only where one does.
+    if (result.verdict.kind() == V::ProvenTerminating ||
+        result.verdict.kind() == V::ProvenTerminatingIfDefined)
+      CHECK(!runs.infinite);
+    if (result.verdict.kind() == V::ProvenTerminating)
+      CHECK(!runs.stops);
+    if (result.verdict.kind() == V::RefutedNonterminating)
+      CHECK(runs.infinite);
+    CHECK(result.conflict.empty());
+    if (result.certificate) {
+      // The certificate as the checker alone reads it, and no part of it names an input.
+      CHECK(isProven(checkCertificate(p, *result.certificate, CheckOptions{}, z3Backend)));
+      auto inputFree = [&](Term t) {
+        std::function<bool(Term)> visit = [&](Term n) {
+          if (n->op == TermOp::Param && p.parameters[n->index].kind == Parameter::Input)
+            return false;
+          return llvm::all_of(n->args, visit);
+        };
+        return visit(t);
+      };
+      for (const auto &[cut, invariant] : result.certificate->invariants)
+        CHECK(inputFree(invariant));
+      forEachLevel(result.certificate->levels, [&](const RankLevel &level) {
+        for (const auto &[cut, rank] : level.rank)
+          CHECK(inputFree(rank));
+      });
+    }
+    if (result.witness)
+      CHECK(verifyNonterminationWitness(p, ParameterScope{}, *result.witness, 64).kind() ==
+            V::RefutedNonterminating);
+  }
+
+  // A proven certificate with an input written into it is refused, whatever it says.
+  {
+    SemanticProgram p = m.import("count", on);
+    TerminationResult result = analyze(p);
+    CHECK(result.certificate.has_value());
+    if (result.certificate) {
+      TermContext &terms = *p.terms;
+      const StateVar *pending = nullptr;
+      for (const StateVar &s : p.state)
+        if (s.kind == StateVar::PendingInput)
+          pending = &s;
+      Term input = terms.param(pending->input, pending->sort);
+      auto refusedFor = [&](auto mutate) {
+        TerminationCertificate bad = *result.certificate;
+        mutate(bad);
+        CheckOutcome outcome = checkCertificate(p, bad, CheckOptions{}, z3Backend);
+        bool named = false;
+        for (const ObligationRecord &record : outcome.records)
+          named = named || (record.id == "O0" && !record.discharged &&
+                            record.evidence == "a proof term may not name a pure input");
+        return outcome.verdict.kind() == V::Unknown && named;
+      };
+      // True of every state, and it names the input.
+      CHECK(refusedFor([&](auto &c) {
+        Term same = terms.icmp(Predicate::Eq, input, input);
+        if (c.invariants.empty())
+          c.invariants.push_back({c.cuts[0], same});
+        else
+          c.invariants[0].second = terms.logicalAnd(c.invariants[0].second, same);
+      }));
+      CHECK(refusedFor([&](auto &c) {
+        if (c.invariants.empty())
+          c.invariants.push_back({c.cuts[0], terms.boolean(true)});
+        c.invariants[0].second =
+            terms.icmp(Predicate::Eq, terms.state(pending->id, pending->sort), input);
+      }));
+      // The rank, with the input added and taken away again.
+      CHECK(refusedFor([&](auto &c) {
+        Term &rank = c.levels[0].rank[0].second;
+        Term zero = terms.binary(TermOp::Sub, input, input);
+        unsigned w = rank->sort.width;
+        rank = terms.binary(TermOp::Add, rank,
+                            w == 3 ? zero : w > 3 ? terms.zext(zero, w) : terms.trunc(zero, w));
+      }));
+      // The state that holds the input is no input: a certificate may read it.
+      TerminationCertificate reads = *result.certificate;
+      Term held = terms.state(pending->id, pending->sort);
+      if (reads.invariants.empty())
+        reads.invariants.push_back({reads.cuts[0], terms.boolean(true)});
+      reads.invariants[0].second = terms.logicalAnd(reads.invariants[0].second,
+                                                    terms.icmp(Predicate::Eq, held, held));
+      CHECK(isProven(checkCertificate(p, reads, CheckOptions{}, z3Backend)));
+    }
+    // A scope cannot bound an input either.
+    ParameterScope narrow;
+    narrow.allParameters = false;
+    for (const Parameter &x : p.parameters)
+      if (x.kind == Parameter::Input)
+        narrow.ranges.push_back({x.id, APInt(3, 0), APInt(3, 0)});
+    std::string why;
+    CHECK(scopeFormula(p, narrow, why) == nullptr && why == "a range names a pure input");
+    ParameterScope apart;
+    apart.allParameters = false;
+    apart.distinct.push_back({0, 1});
+    CHECK(scopeFormula(p, apart, why) == nullptr &&
+          why == "a distinct group names a pure input");
+    TerminationOptions options = fastOptions();
+    options.scope = narrow;
+    CHECK(analyze(p, options).verdict.kind() == V::Unknown);
+    if (result.certificate) {
+      CheckOptions check;
+      check.scope = narrow;
+      CHECK(checkCertificate(p, *result.certificate, check, z3Backend).verdict.kind() ==
+            V::Unknown);
+    }
+    // The scalar parameter is bounded as before.
+    ParameterScope scalar;
+    scalar.allParameters = false;
+    scalar.ranges.push_back({0, APInt(3, 0), APInt(3, 2)});
+    CHECK(scopeFormula(p, scalar, why) != nullptr);
+  }
+
+  // Why the refusal is needed, on until_same. With the input q of the call, the state h
+  // that holds its next value and the last value x, the rank at ^h
+  //     0 where x = q and h = q,  1 where h = q otherwise,  2 elsewhere
+  // goes down on every turn: a turn needs h != x, sets x to h and h to q. Every descent
+  // formula is unsat. It is no proof: q is one symbol and the calls return many values,
+  // and inputs that alternate run for ever (everyRun above). The checker refuses it for
+  // naming q, before any formula is asked.
+  {
+    SemanticProgram p = m.import("until_same", on);
+    CHECK(everyRun(p).infinite);
+    TermContext &terms = *p.terms;
+    const StateVar *pending = nullptr, *last = nullptr;
+    for (const StateVar &s : p.state) {
+      if (s.kind == StateVar::PendingInput)
+        pending = &s;
+      if (s.kind == StateVar::BlockArgument && s.location == 2)
+        last = &s;
+    }
+    CHECK(pending && last && p.locationCount == 4);
+    if (pending && last) {
+      Term q = terms.param(pending->input, pending->sort);
+      Term h = terms.state(pending->id, pending->sort), x = terms.state(last->id, last->sort);
+      auto number = [&](unsigned v) { return terms.bv(APInt(3, v)); };
+      Term hq = terms.icmp(Predicate::Eq, h, q), xq = terms.icmp(Predicate::Eq, x, q);
+      Term rank = terms.ite(terms.logicalAnd(xq, hq), number(0),
+                            terms.ite(hq, number(1), number(2)));
+      llvm::SmallVector<unsigned> cuts{2};
+      std::string why;
+      CHECK(cutSetBreaksCycles(p, cuts, why));
+      PathSet set = enumerateCutPaths(p, cuts);
+      CHECK(set.complete);
+      std::vector<unsigned> inside;
+      for (const CutPath &path : set.paths)
+        if (!path.fromEntry && path.to == 2)
+          inside.push_back(path.id);
+      CHECK(inside.size() == 1);
+      TerminationCertificate forged;
+      forged.fingerprint = p.fingerprint;
+      forged.cuts = cuts;
+      RankLevel level;
+      level.cuts = cuts;
+      level.rank.push_back({2, rank});
+      Term scope = scopeFormula(p, ParameterScope{}, why);
+      for (unsigned id : inside) {
+        const CutPath &path = set.paths[id];
+        level.paths.push_back(path.transitions);
+        level.strict.push_back(path.transitions);
+        Term formula = descentViolation(p, set, scope, path, terms.boolean(true), inside,
+                                        rank, rank, /*strict=*/true);
+        CHECK(z3Backend.check(obligationScript("forged", formula), {}, false).answer ==
+              SmtAnswer::Unsat);
+      }
+      forged.levels.push_back(level);
+      CheckOutcome outcome = checkCertificate(p, forged, CheckOptions{}, z3Backend);
+      CHECK(outcome.verdict.kind() == V::Unknown);
+      bool named = false, asked = false;
+      for (const ObligationRecord &record : outcome.records) {
+        named = named || (record.id == "O0" && !record.discharged &&
+                          record.evidence == "a proof term may not name a pure input");
+        asked = asked || record.id == "O5" || record.id == "O6";
+      }
+      CHECK(named && !asked);
+      // The same node with a rank that names no input is read, and fails on its formula.
+      TerminationCertificate plain = forged;
+      plain.levels[0].rank[0].second = terms.ite(terms.icmp(Predicate::Eq, x, h), number(0), number(1));
+      CheckOutcome read = checkCertificate(p, plain, CheckOptions{}, z3Backend);
+      bool descent = false;
+      for (const ObligationRecord &record : read.records)
+        descent = descent || (record.id == "O5" && !record.discharged && record.result == "sat");
+      CHECK(read.verdict.kind() == V::Unknown && descent);
+    }
+  }
+}
+
+// A rank of its own at each cut of an SCC (T5), and the relations between the cuts'
+// variables that it needs. The programs are cvsndrcv.c of benchmarks/cook_wdk in five bits:
+// the inner loop runs at least once on every pass of the outer one, which is why the outer
+// one ends, and no one rank at both loop heads says so.
+static const char *perCutPrograms = R"(
+func.func private @in() -> i1 attributes {gg.pure_input}
+
+func.func @nest_once(%len0: i5) {
+  %c0 = arith.constant 0 : i5
+  %c1 = arith.constant 1 : i5
+  %c2 = arith.constant 2 : i5
+  %c8 = arith.constant 8 : i5
+  cf.br ^outer(%len0 : i5)
+^outer(%len: i5):
+  %g = arith.cmpi slt, %len, %c8 : i5
+  cf.cond_br %g, ^inner(%len, %c0 : i5, i5), ^x
+^inner(%l: i5, %fl: i5):
+  %a = arith.cmpi slt, %fl, %c2 : i5
+  cf.cond_br %a, ^and, ^outer(%l : i5)
+^and:
+  %s = arith.addi %l, %fl : i5
+  %b = arith.cmpi slt, %s, %c8 : i5
+  cf.cond_br %b, ^body, ^outer(%l : i5)
+^body:
+  %l1 = arith.addi %l, %c1 : i5
+  %f1 = arith.addi %fl, %c1 : i5
+  cf.br ^inner(%l1, %f1 : i5, i5)
+^x:
+  return
+}
+
+// With the two early exits of cvsndrcv.c, each on a pure input.
+func.func @nest_once_input(%len0: i5) {
+  %c0 = arith.constant 0 : i5
+  %c1 = arith.constant 1 : i5
+  %c2 = arith.constant 2 : i5
+  %c8 = arith.constant 8 : i5
+  cf.br ^outer(%len0 : i5)
+^outer(%len: i5):
+  %g = arith.cmpi slt, %len, %c8 : i5
+  cf.cond_br %g, ^inner(%len, %c0 : i5, i5), ^x
+^inner(%l: i5, %fl: i5):
+  %a = arith.cmpi slt, %fl, %c2 : i5
+  cf.cond_br %a, ^and, ^after(%l : i5)
+^and:
+  %s = arith.addi %l, %fl : i5
+  %b = arith.cmpi slt, %s, %c8 : i5
+  cf.cond_br %b, ^body, ^after(%l : i5)
+^body:
+  %l1 = arith.addi %l, %c1 : i5
+  %f1 = arith.addi %fl, %c1 : i5
+  %v = call @in() : () -> i1
+  cf.cond_br %v, ^after(%l1 : i5), ^inner(%l1, %f1 : i5, i5)
+^after(%m: i5):
+  %w = call @in() : () -> i1
+  cf.cond_br %w, ^x, ^outer(%m : i5)
+^x:
+  return
+}
+
+// The inner loop starts at its bound and never runs: the outer one does not end.
+func.func @nest_never(%len0: i5) {
+  %c1 = arith.constant 1 : i5
+  %c2 = arith.constant 2 : i5
+  %c8 = arith.constant 8 : i5
+  cf.br ^outer(%len0 : i5)
+^outer(%len: i5):
+  %g = arith.cmpi slt, %len, %c8 : i5
+  cf.cond_br %g, ^inner(%len, %c2 : i5, i5), ^x
+^inner(%l: i5, %fl: i5):
+  %a = arith.cmpi slt, %fl, %c2 : i5
+  cf.cond_br %a, ^and, ^outer(%l : i5)
+^and:
+  %s = arith.addi %l, %fl : i5
+  %b = arith.cmpi slt, %s, %c8 : i5
+  cf.cond_br %b, ^body, ^outer(%l : i5)
+^body:
+  %l1 = arith.addi %l, %c1 : i5
+  %f1 = arith.addi %fl, %c1 : i5
+  cf.br ^inner(%l1, %f1 : i5, i5)
+^x:
+  return
+}
+
+// nest_once with one more way round the inner loop that changes nothing, under a guard that
+// no value passes (the low bit of a value is not above 1) and that the linear reading of
+// the paths does not see: there the path can only be weak.
+func.func @nest_idle_path(%len0: i5) {
+  %c0 = arith.constant 0 : i5
+  %c1 = arith.constant 1 : i5
+  %c2 = arith.constant 2 : i5
+  %c8 = arith.constant 8 : i5
+  cf.br ^outer(%len0 : i5)
+^outer(%len: i5):
+  %g = arith.cmpi slt, %len, %c8 : i5
+  cf.cond_br %g, ^inner(%len, %c0 : i5, i5), ^x
+^inner(%l: i5, %fl: i5):
+  %low = arith.andi %l, %c1 : i5
+  %never = arith.cmpi ugt, %low, %c1 : i5
+  cf.cond_br %never, ^inner(%l, %fl : i5, i5), ^test
+^test:
+  %a = arith.cmpi slt, %fl, %c2 : i5
+  cf.cond_br %a, ^and, ^outer(%l : i5)
+^and:
+  %s = arith.addi %l, %fl : i5
+  %b = arith.cmpi slt, %s, %c8 : i5
+  cf.cond_br %b, ^body, ^outer(%l : i5)
+^body:
+  %l1 = arith.addi %l, %c1 : i5
+  %f1 = arith.addi %fl, %c1 : i5
+  cf.br ^inner(%l1, %f1 : i5, i5)
+^x:
+  return
+}
+)";
+
+static void testPerCutRanks() {
+  Module m(perCutPrograms);
+  ImportOptions on;
+  on.pureInputCalls = true;
+  TerminationOptions without = fastOptions();
+  without.limits.perCutRanks = false;
+  struct Case {
+    const char *name;
+    bool infinite;
+    V verdict, verdictWithout;
+  } cases[] = {
+      {"nest_once", false, V::ProvenTerminating, V::Unknown},
+      {"nest_once_input", false, V::ProvenTerminating, V::Unknown},
+      {"nest_never", true, V::RefutedNonterminating, V::RefutedNonterminating},
+      {"nest_idle_path", false, V::ProvenTerminating, V::Unknown},
+  };
+  for (const Case &c : cases) {
+    SemanticProgram p = m.import(c.name, on);
+    CHECK(p.isSupported());
+    if (!p.isSupported())
+      continue;
+    // What the program does, by running it: every entry, every choice of inputs.
+    Runs runs = everyRun(p);
+    CHECK(runs.infinite == c.infinite);
+    TerminationResult result = analyze(p), off = analyze(p, without);
+    for (const TerminationResult *r : {&result, &off})
+      if (r->verdict.kind() != (r == &result ? c.verdict : c.verdictWithout))
+        fprintf(stderr, "%s%s: %s (%s)\n", c.name, r == &off ? ", without T5" : "",
+                stringifyTerminationVerdict(r->verdict.kind()), r->verdict.reason().c_str());
+    CHECK(result.verdict.kind() == c.verdict);
+    CHECK(off.verdict.kind() == c.verdictWithout);
+    CHECK(result.conflict.empty() && off.conflict.empty());
+    for (const TerminationResult *r : {&result, &off}) {
+      if (r->verdict.kind() == V::ProvenTerminating)
+        CHECK(!runs.infinite && !runs.stops);
+      if (r->verdict.kind() == V::RefutedNonterminating)
+        CHECK(runs.infinite);
+    }
+    if (!result.certificate)
+      continue;
+    const TerminationCertificate &certificate = *result.certificate;
+    CHECK(isProven(checkCertificate(p, certificate, CheckOptions{}, z3Backend)));
+    // One SCC of two cuts, a rank at each, and the two are not one term.
+    CHECK(certificate.levels.size() == 1);
+    if (certificate.levels.size() != 1)
+      continue;
+    const RankLevel &top = certificate.levels[0];
+    CHECK(top.origin == "T5 linear per cut, Farkas");
+    CHECK(top.cuts.size() == 2 && top.rank.size() == 2);
+    if (top.rank.size() != 2)
+      continue;
+    CHECK(top.rank[0].second != top.rank[1].second);
+    CHECK(top.rank[0].second->sort == top.rank[1].second->sort);
+    CHECK(!top.strict.empty() && top.strict.size() <= top.paths.size());
+    forEachLevel(certificate.levels, [&](const RankLevel &level) {
+      for (const auto &[cut, rank] : level.rank) {
+        std::string why;
+        CHECK(adoptProofTerm(p, rank, why) != nullptr); // names no input, among the rest
+      }
+    });
+
+    // The checker reads the rank of each cut where a path starts and where it ends: the
+    // same two ranks at the other cut each, or one of them at both, is no proof.
+    TerminationCertificate swapped = certificate;
+    std::swap(swapped.levels[0].rank[0].second, swapped.levels[0].rank[1].second);
+    CHECK(!isProven(checkCertificate(p, swapped, CheckOptions{}, z3Backend)));
+    for (unsigned k = 0; k < 2; ++k) {
+      TerminationCertificate one = certificate;
+      one.levels[0].rank[1 - k].second = one.levels[0].rank[k].second;
+      CHECK(!isProven(checkCertificate(p, one, CheckOptions{}, z3Backend)));
+    }
+    // A path the proof has as weak, and no level below to take it: refused.
+    if (top.strict.size() < top.paths.size()) {
+      TerminationCertificate childless = certificate;
+      childless.levels[0].children.clear();
+      CHECK(!isProven(checkCertificate(p, childless, CheckOptions{}, z3Backend)));
+    }
+    // The relations between the cuts are part of the proof: without the invariants the
+    // ranks alone are refused.
+    TerminationCertificate bare = certificate;
+    for (auto &[cut, invariant] : bare.invariants)
+      invariant = p.terms->boolean(true);
+    CHECK(!isProven(checkCertificate(p, bare, CheckOptions{}, z3Backend)));
+  }
+}
+
+static const char *recurrencePrograms = R"(
+func.func private @in6() -> i6 attributes {gg.pure_input}
+
+// As filter.cpp.c of benchmarks/cook_wdk: down by 4 until 0. It does not end where the
+// start is no multiple of 4, and comes round after 16 passes.
+func.func @step4(%n: i6) {
+  %z = arith.constant 0 : i6
+  %c = arith.constant 4 : i6
+  cf.br ^h(%n : i6)
+^h(%x: i6):
+  %g = arith.cmpi ne, %x, %z : i6
+  cf.cond_br %g, ^b, ^e
+^b:
+  %y = arith.subi %x, %c : i6
+  cf.br ^h(%y : i6)
+^e:
+  return
+}
+
+// As settings.c: up by 8 while the next value is at most n. It does not end where n is
+// at least the last multiple of 8.
+func.func @step8(%n: i6) {
+  %z = arith.constant 0 : i6
+  %c = arith.constant 8 : i6
+  cf.br ^h(%z : i6)
+^h(%i: i6):
+  %j = arith.addi %i, %c : i6
+  %g = arith.cmpi ule, %j, %n : i6
+  cf.cond_br %g, ^b, ^e
+^b:
+  %i1 = arith.addi %i, %c : i6
+  cf.br ^h(%i1 : i6)
+^e:
+  return
+}
+
+// Ends from every start.
+func.func @count_down(%n: i6) {
+  %z = arith.constant 0 : i6
+  %c = arith.constant 1 : i6
+  cf.br ^h(%n : i6)
+^h(%x: i6):
+  %g = arith.cmpi ne, %x, %z : i6
+  cf.cond_br %g, ^b, ^e
+^b:
+  %y = arith.subi %x, %c : i6
+  cf.br ^h(%y : i6)
+^e:
+  return
+}
+
+// The inner loop of ecdisp.c with its call replaced by a read: b goes down by what is read
+// at a counter that only grows. Where every cell is 0 it does not end.
+func.func @oracle_idle(%a: memref<16xi8>, %b0: i8) {
+  %z = arith.constant 0 : i8
+  %c0 = arith.constant 0 : i4
+  %one = arith.constant 1 : i4
+  cf.br ^h(%b0, %c0 : i8, i4)
+^h(%b: i8, %c: i4):
+  %g = arith.cmpi ne, %b, %z : i8
+  cf.cond_br %g, ^body, ^e
+^body:
+  %i = arith.index_castui %c : i4 to index
+  %v = memref.load %a[%i] : memref<16xi8>
+  %b1 = arith.subi %b, %v : i8
+  %c1 = arith.addi %c, %one : i4
+  cf.br ^h(%b1, %c1 : i8, i4)
+^e:
+  return
+}
+
+// The same inside a counting loop, as in ecdisp.c: two cuts, and the run stays at the
+// inner one.
+func.func @oracle_nest(%a: memref<16xi8>, %n: i8, %b0: i8) {
+  %z = arith.constant 0 : i8
+  %o8 = arith.constant 1 : i8
+  %c0 = arith.constant 0 : i4
+  %one = arith.constant 1 : i4
+  cf.br ^o(%z, %c0 : i8, i4)
+^o(%i: i8, %c: i4):
+  %go = arith.cmpi ult, %i, %n : i8
+  cf.cond_br %go, ^h(%b0, %c : i8, i4), ^e
+^h(%b: i8, %cc: i4):
+  %g = arith.cmpi ne, %b, %z : i8
+  cf.cond_br %g, ^body, ^latch
+^body:
+  %k = arith.index_castui %cc : i4 to index
+  %v = memref.load %a[%k] : memref<16xi8>
+  %b1 = arith.subi %b, %v : i8
+  %c1 = arith.addi %cc, %one : i4
+  cf.br ^h(%b1, %c1 : i8, i4)
+^latch:
+  %i1 = arith.addi %i, %o8 : i8
+  cf.br ^o(%i1, %cc : i8, i4)
+^e:
+  return
+}
+
+// Down by what a pure input returns: it does not end where every call returns 0.
+func.func @input_idle(%n: i6) {
+  %z = arith.constant 0 : i6
+  cf.br ^h(%n : i6)
+^h(%x: i6):
+  %g = arith.cmpi ne, %x, %z : i6
+  cf.cond_br %g, ^b, ^e
+^b:
+  %v = call @in6() : () -> i6
+  %y = arith.subi %x, %v : i6
+  cf.br ^h(%y : i6)
+^e:
+  return
+}
+
+// Round for ever, and a store on the way: a set would have to speak of the memory.
+func.func @writer(%a: memref<1xi8>) {
+  %z = arith.constant 0 : index
+  %zero = arith.constant 0 : i8
+  cf.br ^h
+^h:
+  %v = memref.load %a[%z] : memref<1xi8>
+  memref.store %v, %a[%z] : memref<1xi8>
+  %c = arith.cmpi eq, %v, %zero : i8
+  cf.cond_br %c, ^h, ^x
+^x:
+  return
+}
+)";
+
+/// The entry a recurrent set names, as the evaluator takes it.
+static EntryState entryOf(const SemanticProgram &p, const RecurrentSetWitness &w) {
+  EntryState entry;
+  entry.parameters = w.parameters;
+  for (const MemoryRoot &root : p.roots) {
+    RootData data;
+    uint64_t cells = 1;
+    for (unsigned d = 0; d < root.extents.size(); ++d) {
+      uint64_t extent = root.extents[d] >= 0
+                            ? (uint64_t)root.extents[d]
+                            : w.parameters[root.dimensionParameter[d]].getZExtValue();
+      data.shape.push_back(extent);
+      cells *= extent;
+    }
+    data.cells.assign(cells, w.fill[root.id]);
+    entry.memory.push_back(std::move(data));
+  }
+  return entry;
+}
+
+/// With no solver: the run from the witness's entry, `steps` long, never stops and never
+/// returns, and at each arrival at a cut with a set the set holds of the configuration.
+static bool runStaysInSets(const SemanticProgram &p, const RecurrentSetWitness &w,
+                           unsigned steps) {
+  EntryState entry = entryOf(p, w);
+  std::string error;
+  auto config = initialConfiguration(p, entry, RunLimits{}, error);
+  if (!config)
+    return false;
+  std::map<unsigned, Term> sets(w.sets.begin(), w.sets.end());
+  bool entered = false;
+  for (unsigned i = 0; i < steps; ++i) {
+    if (config->location == p.exitLocation())
+      return false;
+    if (stepConfiguration(p, entry, *config).stopped)
+      return false;
+    auto set = sets.find(config->location);
+    bool isCut = std::binary_search(w.cuts.begin(), w.cuts.end(), config->location);
+    if (isCut && set == sets.end())
+      return false; // A cut the witness has no set at.
+    if (set != sets.end()) {
+      auto value = evaluateTerm(p, entry, *config, set->second);
+      if (!value || value->isZero())
+        return false;
+      entered = true;
+    }
+  }
+  return entered;
+}
+
+static void testRecurrentSets() {
+  Module m(recurrencePrograms);
+  ImportOptions on;
+  on.pureInputCalls = true;
+  on.indexBitWidth = 32;
+  // Replay as good as off: four steps, and no entry with a memory of more than four cells.
+  TerminationOptions blind = fastOptions();
+  blind.limits.replayFuel = 4;
+  blind.limits.replayCells = 4;
+  TerminationOptions blindWithout = blind;
+  blindWithout.limits.recurrentSets = false;
+  auto refuted = [&](const SemanticProgram &p, const RecurrentSetWitness &w,
+                     const ParameterScope &scope = {}, SmtBackend *backend = nullptr) {
+    return verifyNonterminationWitness(p, scope, w, TerminationLimits{},
+                                       backend ? *backend : z3Backend)
+               .verdict.kind() == V::RefutedNonterminating;
+  };
+
+  struct Case {
+    const char *name;
+    bool infinite;  // By running it, where it can be run: every entry, every input.
+    bool exhaustive;
+    unsigned cutsWithSets;
+  } cases[] = {
+      {"step4", true, true, 1},       {"step8", true, true, 1},
+      {"oracle_idle", true, false, 1}, {"oracle_nest", true, false, 2},
+      {"input_idle", true, true, 1},
+  };
+  for (const Case &c : cases) {
+    SemanticProgram p = m.import(c.name, on);
+    CHECK(p.isSupported());
+    if (!p.isSupported())
+      continue;
+    if (c.exhaustive)
+      CHECK(everyRun(p).infinite == c.infinite);
+    // Replay alone, with its default fuel and cells, sees the cycle of each: the two ways
+    // to a refuted verdict agree.
+    TerminationResult replayed = analyze(p);
+    CHECK(replayed.verdict.kind() == V::RefutedNonterminating);
+    CHECK(replayed.witness.has_value() && !replayed.recurrence.has_value());
+    // Blind replay: nothing without the search, and with it a recurrent set.
+    CHECK(analyze(p, blindWithout).verdict.kind() == V::Unknown);
+    TerminationResult result = analyze(p, blind);
+    if (result.verdict.kind() != V::RefutedNonterminating)
+      fprintf(stderr, "%s: %s (%s)\n", c.name,
+              stringifyTerminationVerdict(result.verdict.kind()),
+              result.verdict.reason().c_str());
+    CHECK(result.verdict.kind() == V::RefutedNonterminating);
+    CHECK(result.recurrence.has_value() && !result.witness.has_value());
+    CHECK(result.conflict.empty() && !result.certificate);
+    if (!result.recurrence)
+      continue;
+    const RecurrentSetWitness &w = *result.recurrence;
+    CHECK(w.sets.size() == c.cutsWithSets);
+    // N0 to N4 are in the records, each discharged, and N2 to N4 at least once each.
+    std::map<std::string, unsigned> count;
+    for (const ObligationRecord &record : result.records)
+      if (record.id[0] == 'N') {
+        CHECK(record.discharged);
+        CHECK(record.id == "N0" || !record.script.empty());
+        std::string why;
+        CHECK(record.id == "N0" || isPlainScript(record.script, why));
+        // In QF_BV: no array is declared.
+        CHECK(record.script.find("Array") == std::string::npos);
+        ++count[record.id];
+      }
+    CHECK(count["N0"] == 1 && count["N1"] >= 1 && count["N2"] == 1);
+    CHECK(count["N3"] == c.cutsWithSets && count["N4"] == c.cutsWithSets);
+    // The check alone, and the run itself with no solver.
+    CHECK(refuted(p, w));
+    CHECK(runStaysInSets(p, w, 4096));
+    std::string why;
+    for (const auto &[cut, set] : w.sets)
+      CHECK(adoptProofTerm(p, set, why) != nullptr); // no pure input, no memory
+
+    // What is refused. A set of every state: the state that leaves is in it.
+    RecurrentSetWitness all = w;
+    for (auto &[cut, set] : all.sets)
+      set = p.terms->boolean(true);
+    CHECK(!refuted(p, all));
+    // A set of no state.
+    RecurrentSetWitness none = w;
+    for (auto &[cut, set] : none.sets)
+      set = p.terms->boolean(false);
+    CHECK(!refuted(p, none));
+    // No set, a cut missing, cuts out of order, an entry path that is none.
+    RecurrentSetWitness bare = w;
+    bare.sets.clear();
+    CHECK(!refuted(p, bare));
+    RecurrentSetWitness uncut = w;
+    uncut.cuts.clear();
+    CHECK(!refuted(p, uncut));
+    RecurrentSetWitness path = w;
+    path.entryPath.clear();
+    CHECK(!refuted(p, path));
+    path = w;
+    path.entryPath.push_back(path.entryPath.back());
+    CHECK(!refuted(p, path));
+    // A set at a location that is no cut, and a set twice.
+    RecurrentSetWitness stray = w;
+    stray.sets.push_back({p.locationCount, p.terms->boolean(true)});
+    CHECK(!refuted(p, stray));
+    RecurrentSetWitness twice = w;
+    twice.sets.push_back(twice.sets.front());
+    CHECK(!refuted(p, twice));
+    // An entry that is none: a value missing, a width wrong, a fill missing.
+    RecurrentSetWitness entry = w;
+    entry.parameters.pop_back();
+    CHECK(!refuted(p, entry));
+    entry = w;
+    entry.parameters.back() = entry.parameters.back().zext(
+        entry.parameters.back().getBitWidth() + 1);
+    CHECK(!refuted(p, entry));
+    entry = w;
+    entry.fill.push_back(APInt(8, 0));
+    CHECK(!refuted(p, entry));
+    // An entry outside the scope.
+    ParameterScope elsewhere;
+    elsewhere.allParameters = false;
+    unsigned width = p.parameters.back().sort.width;
+    APInt other = w.parameters.back() + 1;
+    elsewhere.ranges.push_back({p.parameters.back().id, other, other});
+    if (p.parameters.back().kind != Parameter::Input)
+      CHECK(!refuted(p, w, elsewhere));
+    (void)width;
+    // A solver that does not answer, at each query in turn, and one that answers sat.
+    unsigned queries = count["N1"] + count["N2"] + count["N3"] + count["N4"];
+    for (unsigned k = 0; k < queries; ++k) {
+      ScriptedBackend silent;
+      silent.rule = [k](const std::string &, unsigned i) -> std::optional<SmtAnswer> {
+        if (i == k)
+          return SmtAnswer::Unknown;
+        return std::nullopt;
+      };
+      CHECK(!refuted(p, w, {}, &silent));
+    }
+    ScriptedBackend yes;
+    yes.rule = [](const std::string &, unsigned) -> std::optional<SmtAnswer> {
+      return SmtAnswer::Sat;
+    };
+    CHECK(!refuted(p, w, {}, &yes));
+    // Every other value of each parameter in turn: where the check still says refuted, the
+    // run from that entry stays in the sets (for the small ones, every value is tried).
+    for (const Parameter &x : p.parameters) {
+      unsigned w0 = x.sort.width;
+      for (uint64_t v = 0; v < (uint64_t(1) << std::min(w0, 6u)); ++v) {
+        RecurrentSetWitness moved = w;
+        moved.parameters[x.id] = APInt(w0, v);
+        if (refuted(p, moved))
+          CHECK(runStaysInSets(p, moved, 4096));
+      }
+    }
+    // The other fill: every cell 1, and the loop that reads it ends.
+    if (!p.roots.empty()) {
+      RecurrentSetWitness ones = w;
+      for (APInt &value : ones.fill)
+        value = APInt(value.getBitWidth(), 1);
+      CHECK(!refuted(p, ones));
+      CHECK(!runStaysInSets(p, ones, 4096));
+    }
+  }
+
+  // A set that names the pure input: refused as in a certificate.
+  {
+    SemanticProgram p = m.import("input_idle", on);
+    TerminationResult result = analyze(p, blind);
+    CHECK(result.recurrence.has_value());
+    if (result.recurrence) {
+      RecurrentSetWitness named = *result.recurrence;
+      const Parameter *input = nullptr;
+      for (const Parameter &x : p.parameters)
+        if (x.kind == Parameter::Input)
+          input = &x;
+      CHECK(input != nullptr);
+      if (input) {
+        // Every call returns the entry's value: 0 here, and with 1 the loop ends.
+        CHECK(named.parameters[input->id].isZero());
+        Term names = p.terms->icmp(Predicate::Eq, p.terms->param(input->id, input->sort),
+                                   p.terms->bv(APInt(input->sort.width, 0)));
+        for (auto &[cut, set] : named.sets)
+          set = p.terms->logicalAnd(set, names);
+        RecurrenceOutcome checked = verifyNonterminationWitness(
+            p, {}, named, TerminationLimits{}, z3Backend);
+        CHECK(checked.verdict.kind() == V::Unknown);
+        CHECK(checked.verdict.reason().find("pure input") != std::string::npos);
+        RecurrentSetWitness one = *result.recurrence;
+        one.parameters[input->id] = APInt(input->sort.width, 1);
+        CHECK(!refuted(p, one));
+      }
+    }
+  }
+
+  // A loop that ends from every start: proven, nothing searched, and no set by hand.
+  {
+    SemanticProgram p = m.import("count_down");
+    CHECK(!everyRun(p).infinite);
+    TerminationResult result = analyze(p, blind);
+    CHECK(result.verdict.kind() == V::ProvenTerminating && !result.recurrence);
+    RecurrentSetWitness w;
+    w.cuts = computeCutSet(p);
+    PathSet set = enumerateCutPaths(p, w.cuts);
+    for (const CutPath &path : set.paths)
+      if (path.fromEntry && path.to != p.exitLocation())
+        w.entryPath = path.transitions;
+    unsigned x = 0;
+    for (const StateVar &s : p.state)
+      if (s.kind == StateVar::BlockArgument)
+        x = s.id;
+    Term state = p.terms->state(x, p.state[x].sort);
+    Term zero = p.terms->bv(APInt(6, 0));
+    Term candidates[] = {
+        p.terms->boolean(true),
+        p.terms->icmp(Predicate::Ne, state, zero),
+        p.terms->icmp(Predicate::Ugt, state, p.terms->bv(APInt(6, 1))),
+        p.terms->icmp(Predicate::Eq, p.terms->trunc(state, 1), p.terms->bv(APInt(1, 1))),
+        p.terms->icmp(Predicate::Eq, state, p.terms->bv(APInt(6, 63))),
+    };
+    for (uint64_t n : {0u, 1u, 63u})
+      for (Term candidate : candidates) {
+        w.parameters = {APInt(6, n)};
+        w.sets = {{w.cuts.front(), candidate}};
+        CHECK(!refuted(p, w));
+      }
+  }
+
+  // A path that writes memory: refused before any query, whatever the set.
+  {
+    SemanticProgram p = m.import("writer", on);
+    CHECK(p.isSupported());
+    TerminationResult result = analyze(p, blind);
+    CHECK(!result.recurrence);
+    RecurrentSetWitness w;
+    w.cuts = computeCutSet(p);
+    PathSet set = enumerateCutPaths(p, w.cuts);
+    for (const CutPath &path : set.paths)
+      if (path.fromEntry && path.to != p.exitLocation())
+        w.entryPath = path.transitions;
+    w.fill = {APInt(8, 0)};
+    w.sets = {{w.cuts.front(), p.terms->boolean(true)}};
+    RecurrenceOutcome checked =
+        verifyNonterminationWitness(p, {}, w, TerminationLimits{}, z3Backend);
+    CHECK(checked.verdict.kind() == V::Unknown);
+    CHECK(checked.verdict.reason().find("writes memory") != std::string::npos);
+    for (const ObligationRecord &record : checked.records)
+      CHECK(record.id == "N0" && !record.discharged);
+  }
+
+  // A function lowered from structured loops: refused, as its replayed cycle is.
+  {
+    Module lowered(memoryPrograms);
+    ImportOptions options;
+    options.indexBitWidth = 32;
+    options.lowerStructured = true;
+    SemanticProgram p = lowered.import("structured", options);
+    if (p.isSupported() && p.structuredLoweringApplied) {
+      RecurrentSetWitness w;
+      w.cuts = computeCutSet(p);
+      for (const Parameter &x : p.parameters)
+        w.parameters.push_back(APInt(x.sort.width, 0));
+      RecurrenceOutcome checked =
+          verifyNonterminationWitness(p, {}, w, TerminationLimits{}, z3Backend);
+      CHECK(checked.verdict.kind() == V::Unknown);
+      CHECK(checked.verdict.reason().find("lowered") != std::string::npos);
+    } else {
+      CHECK(false && "the structured function is imported lowered");
+    }
+  }
+}
+
 int main(int argc, char **argv) {
   if (argc != 3) {
     fprintf(stderr, "usage: %s loops4.mlir loops8.mlir\n", argv[0]);
@@ -1708,7 +2993,11 @@ int main(int argc, char **argv) {
   testSolverFailures(wide);
   testMemoryAndStops();
   testReviewFindings();
+  testPureInputs();
+  testPerCutRanks();
+  testRecurrentSets();
   testCatalogue(wide);
+  testPeriodic(wide);
   testExhaustive(small);
 
   fprintf(stderr, "%d checks, %d failures\n", checks, failures);

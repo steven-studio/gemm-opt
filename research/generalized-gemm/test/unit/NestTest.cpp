@@ -1850,6 +1850,27 @@ static const char *indexNests = R"(func.func @iter(%a: memref<4x4xf32>, %b: memr
   }
   return
 }
+func.func @iter_down(%a: memref<4x4xf32>, %b: memref<4x4xf32>, %c: memref<4x4xf32> {llvm.noalias}) {
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  %c2 = arith.constant 2 : index
+  %c3 = arith.constant 3 : index
+  scf.for %i = %c0 to %c2 step %c1 {
+    scf.for %j = %c0 to %c3 step %c1 {
+      %xf = scf.for %k = %c0 to %c3 step %c1 iter_args(%x = %c3) -> (index) {
+        %z = memref.load %c[%i, %j] : memref<4x4xf32>
+        %p = memref.load %a[%i, %x] : memref<4x4xf32>
+        %q = memref.load %b[%x, %j] : memref<4x4xf32>
+        %m = arith.mulf %p, %q : f32
+        %s = arith.addf %z, %m fastmath<reassoc> : f32
+        memref.store %s, %c[%i, %j] : memref<4x4xf32>
+        %x1 = arith.subi %x, %c1 : index
+        scf.yield %x1 : index
+      }
+    }
+  }
+  return
+}
 func.func @plain(%a: memref<4x4xf32>, %b: memref<4x4xf32>, %c: memref<4x4xf32> {llvm.noalias}) {
   %c0 = arith.constant 0 : index
   %c1 = arith.constant 1 : index
@@ -1954,14 +1975,16 @@ static void testIndexInvariants() {
   };
 
   // x carried by iter_args from the constant 1. Without the search the fold is verified
-  // and the nest is not mapped: the coordinates stop at V1f and A and B have no closed
-  // form. With it the record is VERIFIED, with A = [I, K + 1] and B = [K + 1, J].
+  // and the nest is not mapped: A and B have no closed form. The coordinates are verified
+  // either way, since the termination certificate's own invariant relates x to k (the
+  // linear equalities of the termination proposer); they stopped at V1f before it did.
+  // With the search the record is VERIFIED, with A = [I, K + 1] and B = [K + 1, J].
   {
     auto before = one("iter", off), after = one("iter", on);
     if (before && after) {
       CHECK(!before->indexInvariants.asked);
       CHECK(before->status == NestRecord::VerifiedNotMapped && before->orderedFoldVerified);
-      CHECK(says(before->refusals, "the coordinates I, J and K are not verified over the scope"));
+      CHECK(!says(before->refusals, "the coordinates I, J and K are not verified over the scope"));
       CHECK(says(before->refusals, "the view of A has no proposed closed form"));
       CHECK(says(before->refusals, "the view of B has no proposed closed form"));
       const NestIndexInvariants &index = after->indexInvariants;
@@ -2042,6 +2065,41 @@ static void testIndexInvariants() {
       CHECK(before->refusals == after->refusals && before->assumptions == after->assumptions);
     }
   }
+  // x carried by iter_args from the constant 3 and stepped down: x = 3 - k. The termination
+  // certificate states x + k == 3 itself, and the search keeps its own copy of that equality
+  // (IndexInvariantSynthesis.cpp, offer): the identity for the views is solved from the
+  // search's atoms. A search that left the equality out because the certificate had it
+  // found nothing, and the nest was not mapped. VERIFIED, with A = [I, 3 - K] and
+  // B = [3 - K, J].
+  {
+    auto after = one("iter_down", on);
+    if (after) {
+      const NestIndexInvariants &index = after->indexInvariants;
+      CHECK(index.asked && index.automatic && index.status == "INDUCTIVE");
+      CHECK(index.invariants == std::vector<std::string>{"L5: ((s6 + s7) == 3)"});
+      CHECK(index.identities.size() == 1 && index.certificateStrengthened);
+      CHECK(after->status == NestRecord::Verified && after->refusals.empty());
+      CHECK(after->orderedFoldVerified && after->box && after->extents.has_value());
+      if (after->extents)
+        CHECK((*after->extents)[0] == 2 && (*after->extents)[1] == 3 && (*after->extents)[2] == 3);
+      static const char roles[3][2] = {{'I', 'J'}, {'I', 'K'}, {'K', 'J'}};
+      for (unsigned view = 0; view < 3; ++view) {
+        const NestView &v = after->views[view];
+        CHECK(v.proposed && v.affine && v.proved && v.dimensions.size() == 2);
+        if (v.dimensions.size() != 2)
+          continue;
+        for (unsigned d = 0; d < 2; ++d) {
+          const NestViewDimension &dimension = v.dimensions[d];
+          CHECK(dimension.affine && dimension.offset.has_value() && dimension.roles.size() == 1);
+          if (!dimension.offset || dimension.roles.size() != 1)
+            continue;
+          bool k = roles[view][d] == 'K';
+          CHECK(dimension.roles[0].first == roles[view][d] && dimension.roles[0].second == (k ? -1 : 1));
+          CHECK(*dimension.offset == (k ? 3 : 0));
+        }
+      }
+    }
+  }
   // Refusals that the invariant must not lift.
   // x starts at an argument: the invariant x == x0 + k is proved and the views with it,
   // and a symbolic offset is still not mapped.
@@ -2073,7 +2131,8 @@ static void testIndexInvariants() {
     auto before = one("while", off), after = one("while", on);
     if (before && after) {
       CHECK(before->status == NestRecord::VerifiedNotMapped);
-      CHECK(says(before->refusals, "the coordinates I, J and K are not verified over the scope"));
+      // As for iter: the coordinates are verified by the termination certificate alone.
+      CHECK(!says(before->refusals, "the coordinates I, J and K are not verified over the scope"));
       CHECK(after->indexInvariants.status == "INDUCTIVE" && after->indexInvariants.certificateStrengthened);
       CHECK(after->indexInvariants.invariants.size() == 1 && after->indexInvariants.identities.size() == 3);
       CHECK(after->status == NestRecord::Verified && after->refusals.empty());

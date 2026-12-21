@@ -1,0 +1,223 @@
+experiment,width,function,timeout_ms,rlimit,periodic,verdict,origin,seconds,queries,proposer_queries,sat,unsat,unknown,unknown_timeout,unknown_rlimit,unknown_other,max_query_ms,solver_ms,rank_candidates,reason
+width,8,a_wrap,10000,20000000,1,PROVEN_TERMINATING,P2b candidate,0.14,19,9,6,13,0,0,0,0,15,116,1,O0-O7 discharged
+width,8,a_wrap,10000,20000000,0,PROVEN_TERMINATING,P2b candidate,0.14,19,9,6,13,0,0,0,0,13,114,1,O0-O7 discharged
+width,8,a_le_wrap,10000,20000000,1,REFUTED_NONTERMINATING,,1.9,125,124,118,7,0,0,0,0,82,1803,8,"exact replay repeats a complete configuration after 1 steps, with period 512"
+width,8,a_le_wrap,10000,20000000,0,REFUTED_NONTERMINATING,,1.88,123,122,116,7,0,0,0,0,81,1786,8,"exact replay repeats a complete configuration after 1 steps, with period 512"
+width,8,b3_wrap,10000,20000000,1,PROVEN_TERMINATING,T2 modular distance,0.27,35,25,20,15,0,0,0,0,16,235,7,O0-O7 discharged
+width,8,b3_wrap,10000,20000000,0,PROVEN_TERMINATING,T2 modular distance,0.26,35,25,20,15,0,0,0,0,16,220,7,O0-O7 discharged
+width,8,b2_wrap,10000,20000000,1,REFUTED_NONTERMINATING,,0.97,83,82,75,8,0,0,0,0,50,913,7,"exact replay repeats a complete configuration after 1 steps, with period 256"
+width,8,b2_wrap,10000,20000000,0,REFUTED_NONTERMINATING,,1.11,81,80,74,7,0,0,0,0,55,1038,7,"exact replay repeats a complete configuration after 1 steps, with period 256"
+width,8,g_u3,10000,20000000,1,PROVEN_TERMINATING,T2 modular distance,0.29,36,26,21,15,0,0,0,0,22,254,7,O0-O7 discharged
+width,8,g_u3,10000,20000000,0,PROVEN_TERMINATING,T2 modular distance,0.3,36,26,21,15,0,0,0,0,20,260,7,O0-O7 discharged
+width,8,g_ne1,10000,20000000,1,PROVEN_TERMINATING,T1 guard distance,0.16,22,12,7,15,0,0,0,0,17,131,1,O0-O7 discharged
+width,8,g_ne1,10000,20000000,0,PROVEN_TERMINATING,T1 guard distance,0.16,22,12,7,15,0,0,0,0,16,133,1,O0-O7 discharged
+width,8,c_nsw,10000,20000000,1,PROVEN_TERMINATING_IF_DEFINED,T1 guard distance,0.27,36,18,10,26,0,0,0,0,13,228,1,O0-O6 discharged; a stop was not shown unreachable
+width,8,c_nsw,10000,20000000,0,PROVEN_TERMINATING_IF_DEFINED,T1 guard distance,0.28,36,18,10,26,0,0,0,0,13,238,1,O0-O6 discharged; a stop was not shown unreachable
+width,8,c_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,3.26,286,268,214,72,0,0,0,0,56,3051,40,O0-O7 discharged
+width,8,c_wrap,10000,20000000,0,UNKNOWN,,2.98,255,254,207,48,0,0,0,0,57,2788,39,no rank for the SCC at L1
+width,8,c4_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,7.42,399,373,283,116,0,0,0,0,1387,7124,31,O0-O7 discharged
+width,8,c4_wrap,10000,20000000,0,UNKNOWN,,6.38,325,324,263,62,0,0,0,0,1412,6132,30,no rank for the SCC at L1
+width,8,c_le_wrap,10000,20000000,1,REFUTED_NONTERMINATING,,4.71,363,362,347,16,0,0,0,0,58,4465,23,"exact replay repeats a complete configuration after 1 steps, with period 896"
+width,8,c_le_wrap,10000,20000000,0,REFUTED_NONTERMINATING,,4.42,339,338,327,12,0,0,0,0,59,4179,15,"exact replay repeats a complete configuration after 1 steps, with period 896"
+width,8,c13_wrap,10000,20000000,1,REFUTED_NONTERMINATING,,4.59,334,333,298,36,0,0,0,0,80,4360,15,"exact replay repeats a complete configuration after 1 steps, with period 448"
+width,8,c13_wrap,10000,20000000,0,REFUTED_NONTERMINATING,,4.83,326,325,294,32,0,0,0,0,80,4598,15,"exact replay repeats a complete configuration after 1 steps, with period 448"
+width,8,c36_wrap,10000,20000000,1,UNKNOWN,,5.24,432,431,391,41,0,0,0,0,75,4950,43,no rank for the SCC at L1
+width,8,c36_wrap,10000,20000000,0,UNKNOWN,,5.41,416,415,383,33,0,0,0,0,79,5139,43,no rank for the SCC at L1
+width,8,c5111_wrap,10000,20000000,1,UNKNOWN,,5.52,472,471,392,80,0,0,0,0,94,5177,30,no rank for the SCC at L1
+width,8,c5111_wrap,10000,20000000,0,UNKNOWN,,5.4,427,426,373,54,0,0,0,0,95,5074,30,no rank for the SCC at L1
+width,8,j_step_wrap,10000,20000000,1,UNKNOWN,,1.3,90,89,81,9,0,0,0,0,68,1232,6,no rank for the SCC at L1
+width,8,j_step_wrap,10000,20000000,0,UNKNOWN,,1.3,88,87,79,9,0,0,0,0,68,1226,6,no rank for the SCC at L1
+width,8,h_dbl_wrap,10000,20000000,1,REFUTED_NONTERMINATING,,0.22,35,34,23,12,0,0,0,0,8,179,4,"exact replay repeats a complete configuration after 17 steps, with period 2"
+width,8,h_dbl_wrap,10000,20000000,0,REFUTED_NONTERMINATING,,0.2,33,32,21,12,0,0,0,0,7,164,4,"exact replay repeats a complete configuration after 17 steps, with period 2"
+width,16,a_wrap,10000,20000000,1,PROVEN_TERMINATING,P2b candidate,0.16,19,9,6,13,0,0,0,0,29,119,1,O0-O7 discharged
+width,16,a_wrap,10000,20000000,0,PROVEN_TERMINATING,P2b candidate,0.17,19,9,6,13,0,0,0,0,25,125,1,O0-O7 discharged
+width,16,a_le_wrap,10000,20000000,1,UNKNOWN,,57.85,101,100,93,6,2,0,2,0,6762,57533,8,no rank for the SCC at L1
+width,16,a_le_wrap,10000,20000000,0,UNKNOWN,,58.03,99,98,91,6,2,0,2,0,6777,57700,8,no rank for the SCC at L1
+width,16,b3_wrap,10000,20000000,1,PROVEN_TERMINATING,T2 modular distance,0.45,35,25,20,15,0,0,0,0,39,372,7,O0-O7 discharged
+width,16,b3_wrap,10000,20000000,0,PROVEN_TERMINATING,T2 modular distance,0.46,35,25,20,15,0,0,0,0,39,381,7,O0-O7 discharged
+width,16,b2_wrap,10000,20000000,1,REFUTED_NONTERMINATING,,12.36,54,53,45,8,1,0,1,0,5687,12255,7,"exact replay repeats a complete configuration after 1 steps, with period 65536"
+width,16,b2_wrap,10000,20000000,0,REFUTED_NONTERMINATING,,12.37,52,51,44,7,1,0,1,0,5714,12260,7,"exact replay repeats a complete configuration after 1 steps, with period 65536"
+width,16,g_u3,10000,20000000,1,PROVEN_TERMINATING,T2 modular distance,0.45,36,26,21,15,0,0,0,0,31,359,7,O0-O7 discharged
+width,16,g_u3,10000,20000000,0,PROVEN_TERMINATING,T2 modular distance,0.45,36,26,21,15,0,0,0,0,32,359,7,O0-O7 discharged
+width,16,g_ne1,10000,20000000,1,PROVEN_TERMINATING,T1 guard distance,0.21,22,12,7,15,0,0,0,0,17,124,1,O0-O7 discharged
+width,16,g_ne1,10000,20000000,0,PROVEN_TERMINATING,T1 guard distance,0.21,22,12,7,15,0,0,0,0,17,125,1,O0-O7 discharged
+width,16,c_nsw,10000,20000000,1,PROVEN_TERMINATING_IF_DEFINED,T1 guard distance,0.3,36,18,10,26,0,0,0,0,23,247,1,O0-O6 discharged; a stop was not shown unreachable
+width,16,c_nsw,10000,20000000,0,PROVEN_TERMINATING_IF_DEFINED,T1 guard distance,0.31,36,18,10,26,0,0,0,0,23,257,1,O0-O6 discharged; a stop was not shown unreachable
+width,16,c_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,117.61,311,293,236,68,7,0,7,0,5687,117269,40,O0-O7 discharged
+width,16,c_wrap,10000,20000000,0,UNKNOWN,,117.72,280,279,229,44,7,0,7,0,5801,117378,39,no rank for the SCC at L1
+width,16,c4_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,67.41,459,433,347,108,4,0,4,0,8647,66805,31,O0-O7 discharged
+width,16,c4_wrap,10000,20000000,0,UNKNOWN,,66.98,385,384,327,54,4,0,4,0,8815,66422,30,no rank for the SCC at L1
+width,16,c_le_wrap,10000,20000000,1,UNKNOWN,,69.47,266,265,249,14,3,0,3,0,6425,69045,23,no rank for the SCC at L1
+width,16,c_le_wrap,10000,20000000,0,UNKNOWN,,67.58,242,241,229,10,3,0,3,0,6568,67176,15,no rank for the SCC at L1
+width,16,c13_wrap,10000,20000000,1,UNKNOWN,,53.81,147,146,117,24,6,0,6,0,6628,53464,15,no rank for the SCC at L1
+width,16,c13_wrap,10000,20000000,0,UNKNOWN,,54.46,139,138,113,20,6,0,6,0,6733,54114,15,no rank for the SCC at L1
+width,16,c36_wrap,10000,20000000,1,UNKNOWN,,172.17,342,341,294,36,12,0,12,0,7994,171762,43,no rank for the SCC at L1
+width,16,c36_wrap,10000,20000000,0,UNKNOWN,,171.05,326,325,286,28,12,0,12,0,7959,170657,43,no rank for the SCC at L1
+width,16,c5111_wrap,10000,20000000,1,UNKNOWN,,84.8,431,430,349,79,3,1,2,0,9477,84227,30,no rank for the SCC at L1
+width,16,c5111_wrap,10000,20000000,0,UNKNOWN,,84.07,386,385,330,53,3,1,2,0,9501,83513,30,no rank for the SCC at L1
+width,16,j_step_wrap,10000,20000000,1,UNKNOWN,,9.34,55,54,45,9,1,0,1,0,6841,9260,6,no rank for the SCC at L1
+width,16,j_step_wrap,10000,20000000,0,UNKNOWN,,9.32,53,52,43,9,1,0,1,0,6823,9244,6,no rank for the SCC at L1
+width,16,h_dbl_wrap,10000,20000000,1,REFUTED_NONTERMINATING,,0.24,38,37,26,12,0,0,0,0,25,205,4,"exact replay repeats a complete configuration after 33 steps, with period 2"
+width,16,h_dbl_wrap,10000,20000000,0,REFUTED_NONTERMINATING,,0.23,36,35,24,12,0,0,0,0,25,193,4,"exact replay repeats a complete configuration after 33 steps, with period 2"
+width,32,a_wrap,10000,20000000,1,PROVEN_TERMINATING,P2b candidate,0.23,19,9,6,13,0,0,0,0,42,147,1,O0-O7 discharged
+width,32,a_wrap,10000,20000000,0,PROVEN_TERMINATING,P2b candidate,0.23,19,9,6,13,0,0,0,0,42,148,1,O0-O7 discharged
+width,32,a_le_wrap,10000,20000000,1,UNKNOWN,,15.42,49,48,41,6,2,0,2,0,6626,15140,8,no rank for the SCC at L1
+width,32,a_le_wrap,10000,20000000,0,UNKNOWN,,15.19,47,46,39,6,2,0,2,0,6569,14919,8,no rank for the SCC at L1
+width,32,b3_wrap,10000,20000000,1,PROVEN_TERMINATING,T2 modular distance,1.12,35,25,20,15,0,0,0,0,197,848,7,O0-O7 discharged
+width,32,b3_wrap,10000,20000000,0,PROVEN_TERMINATING,T2 modular distance,1.12,35,25,20,15,0,0,0,0,196,846,7,O0-O7 discharged
+width,32,b2_wrap,10000,20000000,1,UNKNOWN,,9.76,43,42,34,7,2,0,2,0,5015,9477,7,no rank for the SCC at L1
+width,32,b2_wrap,10000,20000000,0,UNKNOWN,,9.65,41,40,33,6,2,0,2,0,4968,9373,7,no rank for the SCC at L1
+width,32,g_u3,10000,20000000,1,PROVEN_TERMINATING,T2 modular distance,1.29,36,26,21,15,0,0,0,0,256,1020,7,O0-O7 discharged
+width,32,g_u3,10000,20000000,0,PROVEN_TERMINATING,T2 modular distance,1.26,36,26,21,15,0,0,0,0,249,987,7,O0-O7 discharged
+width,32,g_ne1,10000,20000000,1,PROVEN_TERMINATING,T1 guard distance,0.4,22,12,7,15,0,0,0,0,45,195,1,O0-O7 discharged
+width,32,g_ne1,10000,20000000,0,PROVEN_TERMINATING,T1 guard distance,0.41,22,12,7,15,0,0,0,0,45,197,1,O0-O7 discharged
+width,32,c_nsw,10000,20000000,1,PROVEN_TERMINATING_IF_DEFINED,T1 guard distance,0.48,36,18,10,26,0,0,0,0,48,348,1,O0-O6 discharged; a stop was not shown unreachable
+width,32,c_nsw,10000,20000000,0,PROVEN_TERMINATING_IF_DEFINED,T1 guard distance,0.48,36,18,10,26,0,0,0,0,48,353,1,O0-O6 discharged; a stop was not shown unreachable
+width,32,c_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,32.89,198,180,123,67,8,0,8,0,5646,32409,40,O0-O7 discharged
+width,32,c_wrap,10000,20000000,0,UNKNOWN,,29.2,167,166,116,43,8,0,8,0,5651,28754,39,no rank for the SCC at L1
+width,32,c4_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,84.68,345,319,235,100,10,0,10,0,5219,84130,31,O0-O7 discharged
+width,32,c4_wrap,10000,20000000,0,UNKNOWN,,82.4,271,270,215,46,10,0,10,0,5468,81900,30,no rank for the SCC at L1
+width,32,c_le_wrap,10000,20000000,1,UNKNOWN,,39.73,115,114,95,14,6,0,6,0,8482,39396,23,no rank for the SCC at L1
+width,32,c_le_wrap,10000,20000000,0,UNKNOWN,,34.05,91,90,75,10,6,0,6,0,8226,33732,15,no rank for the SCC at L1
+width,32,c13_wrap,10000,20000000,1,UNKNOWN,,35.27,104,103,74,25,5,1,4,0,10009,34932,15,no rank for the SCC at L1
+width,32,c13_wrap,10000,20000000,0,UNKNOWN,,35.58,96,95,70,21,5,1,4,0,9779,35256,15,no rank for the SCC at L1
+width,32,c36_wrap,10000,20000000,1,UNKNOWN,,49.09,196,195,148,38,10,0,10,0,5888,48708,43,no rank for the SCC at L1
+width,32,c36_wrap,10000,20000000,0,UNKNOWN,,47.7,180,179,140,30,10,0,10,0,5793,47347,43,no rank for the SCC at L1
+width,32,c5111_wrap,10000,20000000,1,UNKNOWN,,81.55,298,297,213,77,8,0,8,0,7671,81030,30,no rank for the SCC at L1
+width,32,c5111_wrap,10000,20000000,0,UNKNOWN,,80.49,253,252,194,51,8,0,8,0,7491,80016,30,no rank for the SCC at L1
+width,32,j_step_wrap,10000,20000000,1,UNKNOWN,,5.53,45,44,35,9,1,0,1,0,4731,5181,6,no rank for the SCC at L1
+width,32,j_step_wrap,10000,20000000,0,UNKNOWN,,5.19,43,42,33,9,1,0,1,0,4421,4843,6,no rank for the SCC at L1
+width,32,h_dbl_wrap,10000,20000000,1,REFUTED_NONTERMINATING,,0.31,35,34,23,12,0,0,0,0,32,268,4,"exact replay repeats a complete configuration after 65 steps, with period 2"
+width,32,h_dbl_wrap,10000,20000000,0,REFUTED_NONTERMINATING,,0.3,33,32,21,12,0,0,0,0,33,266,4,"exact replay repeats a complete configuration after 65 steps, with period 2"
+width,64,a_wrap,10000,20000000,1,PROVEN_TERMINATING,P2b candidate,0.46,19,9,6,13,0,0,0,0,130,358,1,O0-O7 discharged
+width,64,a_wrap,10000,20000000,0,PROVEN_TERMINATING,P2b candidate,0.45,19,9,6,13,0,0,0,0,132,368,1,O0-O7 discharged
+width,64,a_le_wrap,10000,20000000,1,UNKNOWN,,13.93,47,46,39,6,2,0,2,0,7475,13649,8,no rank for the SCC at L1
+width,64,a_le_wrap,10000,20000000,0,UNKNOWN,,13.78,45,44,37,6,2,0,2,0,7504,13497,8,no rank for the SCC at L1
+width,64,b3_wrap,10000,20000000,1,PROVEN_TERMINATING,T2 modular distance,6.52,35,25,20,15,0,0,0,0,3013,6246,7,O0-O7 discharged
+width,64,b3_wrap,10000,20000000,0,PROVEN_TERMINATING,T2 modular distance,6.23,35,25,20,15,0,0,0,0,2784,5957,7,O0-O7 discharged
+width,64,b2_wrap,10000,20000000,1,UNKNOWN,,10.16,42,41,33,8,1,0,1,0,8591,9877,7,no rank for the SCC at L1
+width,64,b2_wrap,10000,20000000,0,UNKNOWN,,10.09,40,39,32,7,1,0,1,0,8535,9806,7,no rank for the SCC at L1
+width,64,g_u3,10000,20000000,1,PROVEN_TERMINATING,T2 modular distance,5.35,36,26,21,15,0,0,0,0,2903,5078,7,O0-O7 discharged
+width,64,g_u3,10000,20000000,0,PROVEN_TERMINATING,T2 modular distance,5.31,36,26,21,15,0,0,0,0,2871,5034,7,O0-O7 discharged
+width,64,g_ne1,10000,20000000,1,PROVEN_TERMINATING,T1 guard distance,0.75,22,12,7,15,0,0,0,0,187,548,1,O0-O7 discharged
+width,64,g_ne1,10000,20000000,0,PROVEN_TERMINATING,T1 guard distance,0.78,22,12,7,15,0,0,0,0,195,572,1,O0-O7 discharged
+width,64,c_nsw,10000,20000000,1,PROVEN_TERMINATING_IF_DEFINED,T1 guard distance,1.25,36,18,10,26,0,0,0,0,224,1101,1,O0-O6 discharged; a stop was not shown unreachable
+width,64,c_nsw,10000,20000000,0,PROVEN_TERMINATING_IF_DEFINED,T1 guard distance,1.23,36,18,10,26,0,0,0,0,217,1083,1,O0-O6 discharged; a stop was not shown unreachable
+width,64,c_wrap,10000,20000000,1,UNKNOWN,,116.06,193,192,130,50,13,7,6,0,10342,115589,45,no rank for the SCC at L1
+width,64,c_wrap,10000,20000000,0,UNKNOWN,,55.97,167,166,116,43,8,2,6,0,10034,55529,39,no rank for the SCC at L1
+width,64,c4_wrap,10000,20000000,1,UNKNOWN,,125.63,246,245,158,73,15,8,7,0,10268,125131,34,no rank for the SCC at L1
+width,64,c4_wrap,10000,20000000,0,UNKNOWN,,71.48,190,189,135,45,10,2,8,0,10253,71041,30,no rank for the SCC at L1
+width,64,c_le_wrap,10000,20000000,1,UNKNOWN,,137.68,115,114,87,14,14,9,5,0,10009,137341,23,no rank for the SCC at L1
+width,64,c_le_wrap,10000,20000000,0,UNKNOWN,,45.91,91,90,75,10,6,1,5,0,9390,45576,15,no rank for the SCC at L1
+width,64,c13_wrap,10000,20000000,1,UNKNOWN,,53.39,103,102,73,22,8,1,7,0,10007,53058,15,no rank for the SCC at L1
+width,64,c13_wrap,10000,20000000,0,UNKNOWN,,52.8,95,94,69,18,8,1,7,0,10023,52472,15,no rank for the SCC at L1
+width,64,c36_wrap,10000,20000000,1,UNKNOWN,,73.96,182,181,134,36,12,2,10,0,10052,73597,43,no rank for the SCC at L1
+width,64,c36_wrap,10000,20000000,0,UNKNOWN,,77.13,166,165,126,28,12,2,10,0,10373,76772,43,no rank for the SCC at L1
+width,64,c5111_wrap,10000,20000000,1,UNKNOWN,,61.06,251,250,166,76,9,1,8,0,10170,60562,30,no rank for the SCC at L1
+width,64,c5111_wrap,10000,20000000,0,UNKNOWN,,61.13,206,205,147,50,9,1,8,0,10238,60670,30,no rank for the SCC at L1
+width,64,j_step_wrap,10000,20000000,1,UNKNOWN,,11.43,43,42,33,8,2,0,2,0,5773,11082,6,no rank for the SCC at L1
+width,64,j_step_wrap,10000,20000000,0,UNKNOWN,,11.4,41,40,31,8,2,0,2,0,5944,11051,6,no rank for the SCC at L1
+width,64,h_dbl_wrap,10000,20000000,1,REFUTED_NONTERMINATING,,0.32,31,30,19,12,0,0,0,0,27,286,4,"exact replay repeats a complete configuration after 129 steps, with period 2"
+width,64,h_dbl_wrap,10000,20000000,0,REFUTED_NONTERMINATING,,0.31,29,28,17,12,0,0,0,0,27,273,4,"exact replay repeats a complete configuration after 129 steps, with period 2"
+classes,8,k2_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,4.32,332,316,301,31,0,0,0,0,57,4102,16,O0-O7 discharged
+classes,8,k4_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,7.45,399,373,283,116,0,0,0,0,1476,7147,31,O0-O7 discharged
+classes,8,k8_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,51.73,1341,1295,873,468,0,0,0,0,1858,50491,65,O0-O7 discharged
+classes,16,k2_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,121.13,221,205,185,31,5,0,5,0,7263,120879,16,O0-O7 discharged
+classes,16,k4_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,68.98,459,433,347,108,4,0,4,0,8722,68371,31,O0-O7 discharged
+classes,16,k8_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,192.33,1196,1150,818,368,10,0,10,0,8365,190933,65,O0-O7 discharged
+classes,32,k2_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,35.21,110,94,72,30,8,0,8,0,3910,34876,16,O0-O7 discharged
+classes,32,k4_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,87.24,345,319,235,100,10,0,10,0,5369,86709,31,O0-O7 discharged
+classes,32,k8_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,213.47,984,938,608,361,15,0,15,0,7363,212252,65,O0-O7 discharged
+classes,64,k2_wrap,10000,20000000,1,UNKNOWN,,104.14,103,102,75,16,12,6,6,0,10457,103819,19,no rank for the SCC at L1
+classes,64,k4_wrap,10000,20000000,1,UNKNOWN,,115.58,245,244,158,73,14,6,8,0,10298,115109,34,no rank for the SCC at L1
+classes,64,k8_wrap,10000,20000000,1,PROVEN_TERMINATING,T2p periodic distance,164.96,738,692,366,354,18,0,18,0,7401,163919,65,O0-O7 discharged
+budget-rlimit,32,a_wrap,10000,20000,1,UNKNOWN,,0.4,51,50,15,14,22,0,22,0,8,242,9,no rank for the SCC at L1
+budget-rlimit,32,a_wrap,10000,200000,1,PROVEN_TERMINATING,P2b candidate,0.23,19,9,6,13,0,0,0,0,42,147,1,O0-O7 discharged
+budget-rlimit,32,a_wrap,10000,2000000,1,PROVEN_TERMINATING,P2b candidate,0.24,19,9,6,13,0,0,0,0,42,155,1,O0-O7 discharged
+budget-rlimit,32,a_le_wrap,10000,20000,1,UNKNOWN,,0.37,39,38,16,6,17,0,17,0,8,205,8,no rank for the SCC at L1
+budget-rlimit,32,a_le_wrap,10000,200000,1,UNKNOWN,,0.9,45,44,35,6,4,0,4,0,50,629,8,no rank for the SCC at L1
+budget-rlimit,32,a_le_wrap,10000,2000000,1,UNKNOWN,,1.91,47,46,39,6,2,0,2,0,506,1630,8,no rank for the SCC at L1
+budget-rlimit,32,b3_wrap,10000,20000,1,UNKNOWN,,0.49,51,50,16,12,23,0,23,0,9,271,9,no rank for the SCC at L1
+budget-rlimit,32,b3_wrap,10000,200000,1,UNKNOWN,,1.16,55,54,35,12,8,0,8,0,58,876,9,no rank for the SCC at L1
+budget-rlimit,32,b3_wrap,10000,2000000,1,PROVEN_TERMINATING,T2 modular distance,1.12,35,25,20,15,0,0,0,0,196,852,7,O0-O7 discharged
+budget-rlimit,32,b2_wrap,10000,20000,1,UNKNOWN,,0.37,37,36,16,7,14,0,14,0,9,208,7,no rank for the SCC at L1
+budget-rlimit,32,b2_wrap,10000,200000,1,UNKNOWN,,0.95,43,42,31,7,5,0,5,0,71,674,7,no rank for the SCC at L1
+budget-rlimit,32,b2_wrap,10000,2000000,1,UNKNOWN,,1.49,43,42,34,7,2,0,2,0,351,1209,7,no rank for the SCC at L1
+budget-rlimit,32,g_u3,10000,20000,1,UNKNOWN,,0.51,52,51,17,12,23,0,23,0,9,279,9,no rank for the SCC at L1
+budget-rlimit,32,g_u3,10000,200000,1,UNKNOWN,,1.25,56,55,34,12,10,0,10,0,65,962,9,no rank for the SCC at L1
+budget-rlimit,32,g_u3,10000,2000000,1,PROVEN_TERMINATING,T2 modular distance,1.26,36,26,21,15,0,0,0,0,251,996,7,O0-O7 discharged
+budget-rlimit,32,g_ne1,10000,20000,1,UNKNOWN,,0.62,63,62,36,13,14,0,14,0,18,335,12,no rank for the SCC at L1
+budget-rlimit,32,g_ne1,10000,200000,1,PROVEN_TERMINATING,T1 guard distance,0.4,22,12,7,15,0,0,0,0,46,199,1,O0-O7 discharged
+budget-rlimit,32,g_ne1,10000,2000000,1,PROVEN_TERMINATING,T1 guard distance,0.4,22,12,7,15,0,0,0,0,46,196,1,O0-O7 discharged
+budget-rlimit,32,c_nsw,10000,20000,1,UNKNOWN,,1.89,215,214,87,79,49,0,49,0,77,1388,45,no rank for the SCC at L1
+budget-rlimit,32,c_nsw,10000,200000,1,PROVEN_TERMINATING_IF_DEFINED,T1 guard distance,1.42,127,109,62,61,4,0,4,0,48,953,29,O0-O6 discharged; a stop was not shown unreachable
+budget-rlimit,32,c_nsw,10000,2000000,1,PROVEN_TERMINATING_IF_DEFINED,T1 guard distance,0.48,36,18,10,26,0,0,0,0,49,348,1,O0-O6 discharged; a stop was not shown unreachable
+budget-rlimit,32,c_wrap,10000,20000,1,UNKNOWN,,1.83,215,214,92,80,43,0,43,0,77,1354,45,no rank for the SCC at L1
+budget-rlimit,32,c_wrap,10000,200000,1,UNKNOWN,,3.12,191,190,128,49,14,0,14,0,315,2647,45,no rank for the SCC at L1
+budget-rlimit,32,c_wrap,10000,2000000,1,UNKNOWN,,8.79,192,191,130,50,12,0,12,0,825,8329,45,no rank for the SCC at L1
+budget-rlimit,32,c4_wrap,10000,20000,1,UNKNOWN,,1.67,234,233,98,93,43,0,43,0,15,1283,32,no rank for the SCC at L1
+budget-rlimit,32,c4_wrap,10000,200000,1,UNKNOWN,,4.08,243,242,156,69,18,0,18,0,252,3615,34,no rank for the SCC at L1
+budget-rlimit,32,c4_wrap,10000,2000000,1,UNKNOWN,,14.74,260,259,170,76,14,0,14,0,1357,14276,34,no rank for the SCC at L1
+budget-rlimit,32,c_le_wrap,10000,20000,1,UNKNOWN,,1.21,121,120,51,29,41,0,41,0,33,868,23,no rank for the SCC at L1
+budget-rlimit,32,c_le_wrap,10000,200000,1,UNKNOWN,,2.65,133,132,78,29,26,0,26,0,91,2303,23,no rank for the SCC at L1
+budget-rlimit,32,c_le_wrap,10000,2000000,1,UNKNOWN,,9.86,115,114,94,14,7,0,7,0,663,9526,23,no rank for the SCC at L1
+budget-rlimit,32,c13_wrap,10000,20000,1,UNKNOWN,,0.77,86,85,50,17,19,0,19,0,30,534,15,no rank for the SCC at L1
+budget-rlimit,32,c13_wrap,10000,200000,1,UNKNOWN,,1.78,103,102,71,24,8,0,8,0,85,1417,15,no rank for the SCC at L1
+budget-rlimit,32,c13_wrap,10000,2000000,1,UNKNOWN,,4.22,103,102,72,24,7,0,7,0,573,3894,15,no rank for the SCC at L1
+budget-rlimit,32,c36_wrap,10000,20000,1,UNKNOWN,,1.52,189,188,87,51,51,0,51,0,71,1161,43,no rank for the SCC at L1
+budget-rlimit,32,c36_wrap,10000,200000,1,UNKNOWN,,3.52,209,208,142,51,16,0,16,0,269,3145,43,no rank for the SCC at L1
+budget-rlimit,32,c36_wrap,10000,2000000,1,UNKNOWN,,8.98,196,195,148,38,10,0,10,0,893,8621,43,no rank for the SCC at L1
+budget-rlimit,32,c5111_wrap,10000,20000,1,UNKNOWN,,1.69,236,235,98,105,33,0,33,0,15,1246,28,no rank for the SCC at L1
+budget-rlimit,32,c5111_wrap,10000,200000,1,UNKNOWN,,3.22,225,224,138,76,11,0,11,0,232,2773,30,no rank for the SCC at L1
+budget-rlimit,32,c5111_wrap,10000,2000000,1,UNKNOWN,,7.71,250,249,165,77,8,0,8,0,687,7249,30,no rank for the SCC at L1
+budget-rlimit,32,j_step_wrap,10000,20000,1,UNKNOWN,,0.61,77,76,15,17,45,0,45,0,10,466,6,no rank for the SCC at L1
+budget-rlimit,32,j_step_wrap,10000,200000,1,UNKNOWN,,0.77,44,43,34,8,2,0,2,0,52,426,6,no rank for the SCC at L1
+budget-rlimit,32,j_step_wrap,10000,2000000,1,UNKNOWN,,1.11,45,44,35,9,1,0,1,0,356,760,6,no rank for the SCC at L1
+budget-rlimit,32,h_dbl_wrap,10000,20000,1,REFUTED_NONTERMINATING,,0.22,35,34,15,12,8,0,8,0,9,184,4,"exact replay repeats a complete configuration after 65 steps, with period 2"
+budget-rlimit,32,h_dbl_wrap,10000,200000,1,REFUTED_NONTERMINATING,,0.29,35,34,23,12,0,0,0,0,32,252,4,"exact replay repeats a complete configuration after 65 steps, with period 2"
+budget-rlimit,32,h_dbl_wrap,10000,2000000,1,REFUTED_NONTERMINATING,,0.28,35,34,23,12,0,0,0,0,32,242,4,"exact replay repeats a complete configuration after 65 steps, with period 2"
+budget-timeout,32,a_wrap,10,20000000,1,PROVEN_TERMINATING,"T3 linear, Farkas",0.68,46,36,21,13,12,12,0,0,16,407,8,O0-O7 discharged
+budget-timeout,32,a_wrap,100,20000000,1,PROVEN_TERMINATING,P2b candidate,0.24,19,9,6,13,0,0,0,0,42,152,1,O0-O7 discharged
+budget-timeout,32,a_wrap,1000,20000000,1,PROVEN_TERMINATING,P2b candidate,0.24,19,9,6,13,0,0,0,0,42,150,1,O0-O7 discharged
+budget-timeout,32,a_le_wrap,10,20000000,1,UNKNOWN,,0.63,41,40,26,6,9,9,0,0,16,353,8,no rank for the SCC at L1
+budget-timeout,32,a_le_wrap,100,20000000,1,UNKNOWN,,1.05,45,44,37,6,2,2,0,0,111,771,8,no rank for the SCC at L1
+budget-timeout,32,a_le_wrap,1000,20000000,1,UNKNOWN,,3.06,47,46,39,6,2,2,0,0,1006,2788,8,no rank for the SCC at L1
+budget-timeout,32,b3_wrap,10,20000000,1,UNKNOWN,,0.71,51,50,26,12,13,13,0,0,15,428,9,no rank for the SCC at L1
+budget-timeout,32,b3_wrap,100,20000000,1,UNKNOWN,,1.57,55,54,36,12,7,7,0,0,114,1291,9,no rank for the SCC at L1
+budget-timeout,32,b3_wrap,1000,20000000,1,PROVEN_TERMINATING,T2 modular distance,1.13,35,25,20,15,0,0,0,0,197,855,7,O0-O7 discharged
+budget-timeout,32,b2_wrap,10,20000000,1,UNKNOWN,,0.58,37,36,21,7,9,9,0,0,16,314,7,no rank for the SCC at L1
+budget-timeout,32,b2_wrap,100,20000000,1,UNKNOWN,,1.03,43,42,34,7,2,2,0,0,107,751,7,no rank for the SCC at L1
+budget-timeout,32,b2_wrap,1000,20000000,1,UNKNOWN,,2.82,43,42,34,7,2,2,0,0,1006,2539,7,no rank for the SCC at L1
+budget-timeout,32,g_u3,10,20000000,1,UNKNOWN,,0.75,54,53,27,12,15,15,0,0,16,459,9,no rank for the SCC at L1
+budget-timeout,32,g_u3,100,20000000,1,UNKNOWN,,1.65,56,55,37,12,7,7,0,0,119,1363,9,no rank for the SCC at L1
+budget-timeout,32,g_u3,1000,20000000,1,PROVEN_TERMINATING,T2 modular distance,1.27,36,26,21,15,0,0,0,0,249,1001,7,O0-O7 discharged
+budget-timeout,32,g_ne1,10,20000000,1,UNKNOWN,,2.55,374,373,37,287,50,50,0,0,17,2109,12,no rank for the SCC at L1
+budget-timeout,32,g_ne1,100,20000000,1,PROVEN_TERMINATING,T1 guard distance,0.42,22,12,7,15,0,0,0,0,46,210,1,O0-O7 discharged
+budget-timeout,32,g_ne1,1000,20000000,1,PROVEN_TERMINATING,T1 guard distance,0.46,22,12,7,15,0,0,0,0,46,217,1,O0-O7 discharged
+budget-timeout,32,c_nsw,10,20000000,1,PROVEN_TERMINATING_IF_DEFINED,T1 guard distance,11.78,2439,2421,62,2299,78,78,0,0,20,9956,29,O0-O6 discharged; a stop was not shown unreachable
+budget-timeout,32,c_nsw,100,20000000,1,PROVEN_TERMINATING_IF_DEFINED,T1 guard distance,0.56,36,18,10,26,0,0,0,0,52,425,1,O0-O6 discharged; a stop was not shown unreachable
+budget-timeout,32,c_nsw,1000,20000000,1,PROVEN_TERMINATING_IF_DEFINED,T1 guard distance,0.52,36,18,10,26,0,0,0,0,51,390,1,O0-O6 discharged; a stop was not shown unreachable
+budget-timeout,32,c_wrap,10,20000000,1,UNKNOWN,,2.33,215,214,101,80,34,34,0,0,19,1852,45,no rank for the SCC at L1
+budget-timeout,32,c_wrap,100,20000000,1,UNKNOWN,,3.38,191,190,130,49,12,12,0,0,112,2918,45,no rank for the SCC at L1
+budget-timeout,32,c_wrap,1000,20000000,1,PROVEN_TERMINATING,T1 guard distance,16.94,208,189,127,70,11,11,0,0,1078,16460,44,O0-O7 discharged
+budget-timeout,32,c4_wrap,10,20000000,1,UNKNOWN,,2.14,240,239,110,93,37,37,0,0,29,1680,32,no rank for the SCC at L1
+budget-timeout,32,c4_wrap,100,20000000,1,UNKNOWN,,4.54,246,245,158,71,17,17,0,0,140,4092,34,no rank for the SCC at L1
+budget-timeout,32,c4_wrap,1000,20000000,1,UNKNOWN,,25.2,275,274,184,77,14,14,0,0,1153,24707,34,no rank for the SCC at L1
+budget-timeout,32,c_le_wrap,10,20000000,1,UNKNOWN,,1.29,129,128,68,29,32,32,0,0,16,949,23,no rank for the SCC at L1
+budget-timeout,32,c_le_wrap,100,20000000,1,UNKNOWN,,3.58,115,114,80,14,21,21,0,0,131,3239,23,no rank for the SCC at L1
+budget-timeout,32,c_le_wrap,1000,20000000,1,UNKNOWN,,13.88,115,114,95,14,6,6,0,0,1041,13540,23,no rank for the SCC at L1
+budget-timeout,32,c13_wrap,10,20000000,1,UNKNOWN,,1.11,93,92,58,22,13,13,0,0,16,798,15,no rank for the SCC at L1
+budget-timeout,32,c13_wrap,100,20000000,1,UNKNOWN,,2.05,103,102,72,24,7,7,0,0,128,1723,15,no rank for the SCC at L1
+budget-timeout,32,c13_wrap,1000,20000000,1,UNKNOWN,,8.3,105,104,74,25,6,6,0,0,1033,7963,15,no rank for the SCC at L1
+budget-timeout,32,c36_wrap,10,20000000,1,UNKNOWN,,1.99,191,190,109,51,31,31,0,0,18,1631,43,no rank for the SCC at L1
+budget-timeout,32,c36_wrap,100,20000000,1,UNKNOWN,,3.73,209,208,143,51,15,15,0,0,112,3348,43,no rank for the SCC at L1
+budget-timeout,32,c36_wrap,1000,20000000,1,UNKNOWN,,15.11,196,195,148,38,10,10,0,0,1077,14743,43,no rank for the SCC at L1
+budget-timeout,32,c5111_wrap,10,20000000,1,UNKNOWN,,1.99,240,239,106,105,29,29,0,0,31,1533,28,no rank for the SCC at L1
+budget-timeout,32,c5111_wrap,100,20000000,1,UNKNOWN,,4.02,240,239,155,77,8,8,0,0,122,3555,30,no rank for the SCC at L1
+budget-timeout,32,c5111_wrap,1000,20000000,1,UNKNOWN,,14.2,258,257,173,77,8,8,0,0,1102,13725,30,no rank for the SCC at L1
+budget-timeout,32,j_step_wrap,10,20000000,1,UNKNOWN,,1.11,79,78,43,19,17,17,0,0,17,756,6,no rank for the SCC at L1
+budget-timeout,32,j_step_wrap,100,20000000,1,UNKNOWN,,0.92,45,44,35,9,1,1,0,0,107,572,6,no rank for the SCC at L1
+budget-timeout,32,j_step_wrap,1000,20000000,1,UNKNOWN,,1.83,45,44,35,9,1,1,0,0,1007,1484,6,no rank for the SCC at L1
+budget-timeout,32,h_dbl_wrap,10,20000000,1,REFUTED_NONTERMINATING,,0.3,35,34,20,12,3,3,0,0,16,256,4,"exact replay repeats a complete configuration after 65 steps, with period 2"
+budget-timeout,32,h_dbl_wrap,100,20000000,1,REFUTED_NONTERMINATING,,0.32,35,34,23,12,0,0,0,0,33,286,4,"exact replay repeats a complete configuration after 65 steps, with period 2"
+budget-timeout,32,h_dbl_wrap,1000,20000000,1,REFUTED_NONTERMINATING,,0.32,35,34,23,12,0,0,0,0,33,278,4,"exact replay repeats a complete configuration after 65 steps, with period 2"

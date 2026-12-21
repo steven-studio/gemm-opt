@@ -70,11 +70,18 @@ struct UnsupportedReason {
 };
 
 struct Parameter {
-  enum Kind { Scalar, Dimension };
+  // Input: only with ImportOptions::pureInputCalls. The value one call to a pure input
+  // function returns next (see StateVar::PendingInput). It is one symbol, and the calls
+  // of a run return values that need not be equal: a statement is about every sequence
+  // of values only if it holds for every value of the symbol and no part of its proof
+  // names it. The termination checker refuses a certificate or a scope that does; no
+  // other analysis imports with the option.
+  enum Kind { Scalar, Dimension, Input };
   Kind kind = Scalar;
   unsigned id = 0;
   Sort sort;
   // Scalar: the function argument. Dimension: the root's argument and dim.
+  // Input: `argument` is the id of its PendingInput state.
   unsigned argument = 0, dimension = 0;
 };
 
@@ -82,11 +89,19 @@ struct StateVar {
   // IterationCounter: added by LoopCounters.h after import, never by the importer.
   // It counts the arrivals at `location` (a loop header) since the loop was last
   // entered; nothing in the program reads it (invariant of the instrumentation).
-  enum Kind { BlockArgument, CrossBlockResult, IterationCounter };
+  // PendingInput: one per call to a pure input function (ImportOptions::pureInputCalls).
+  // It holds the value that call returns the next time it runs. The call reads it, and
+  // every transition out of the call's block sets it to the Input parameter of the call,
+  // which stands for any value. It is read before it is first assigned: at the entry it
+  // is any value, like every state (CutPaths.h), and the evaluator starts it at the
+  // value of its parameter. Its shadow is always false.
+  enum Kind { BlockArgument, CrossBlockResult, IterationCounter, PendingInput };
   Kind kind = BlockArgument;
   unsigned id = 0;
   Sort sort;
   unsigned location = 0, position = 0; // Argument number, or op index.
+                                       // PendingInput: op index, and `input` below.
+  unsigned input = 0;                  // PendingInput: the id of its Input parameter.
   bool loopCarried = false;            // A block argument inside a CFG cycle.
 };
 

@@ -5157,16 +5157,16 @@ static void testIndexInvariants() {
   SynthesisOptions synthesis = synthesisOptions(scope);
 
   // What the coordinate checker says without help: the family I = i, J = j, K = k passes
-  // the finite tier, and V1f (equal (P, I, K), another A address) has a model, because the
-  // termination certificate's invariant at the k header does not relate x to k.
+  // the finite tier and the symbolic one. V1f (equal (P, I, K), another A address) is
+  // unsat, because the termination certificate's invariant at the k header relates x to k
+  // (the linear equalities of the termination proposer); it had a model before it did.
   SynthesisResult before = synthesizeProgram(p, &*certificate, synthesis, z3Backend);
   CHECK(!before.groups.empty() && !before.groups[0].candidates.empty());
   if (before.groups.empty() || before.groups[0].candidates.empty())
     return;
   const VerifiedCandidate &old = before.groups[0].candidates[0];
   CHECK(old.finite.tier() == EvidenceTier::ScopeEnumerated);
-  CHECK(old.symbolic.tier() == EvidenceTier::Proposed);
-  CHECK(old.symbolic.reason().find("V1f") != std::string::npos);
+  CHECK(old.symbolic.tier() == EvidenceTier::SymbolicExact);
 
   // The search: x == x0 + k at the k header, and nothing else.
   IndexInvariantSearchOptions options = indexOptions(scope);

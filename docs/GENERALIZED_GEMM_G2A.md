@@ -10,6 +10,8 @@ Decisions recorded on 2026-11-01:
 1. Four verdicts with exact distinctions. `IF_DEFINED` is never promoted.
 2. Minimal additive exports from G1, with no change to its behaviour.
 3. `REFUTED_NONTERMINATING` only from an exact, replayed, complete-state cycle.
+   (Since 2026-12-19 also from a recurrent set, checked by N0 to N4: "A recurrent set"
+   below. The decision of 2026-11-01 stands as written for the replayed cycle.)
 4. P2b is an optional rank proposer. Its verdicts are not read.
 5. The FSM branch is not integrated. SCCs are computed over G1 transitions.
 
@@ -27,11 +29,12 @@ covers those too, and stands. A cycle does not refute the source, so it gives
 | --- | --- |
 | `PROVEN_TERMINATING` | Every run returns |
 | `PROVEN_TERMINATING_IF_DEFINED` | No run is infinite, but a run may stop on a side condition. Undefined behaviour allows anything, so this says nothing about a compiled program on such a run |
-| `REFUTED_NONTERMINATING` | One entry in the domain, replayed exactly, repeats a complete configuration |
+| `REFUTED_NONTERMINATING` | One entry in the domain, replayed exactly, repeats a complete configuration; or one entry in the domain has a recurrent set (N0 to N4) |
 | `UNKNOWN` | Anything else, including every failure. It never implies nontermination |
 
 `CheckedVerdict` has no public constructor for the first three. They come only
-from `checkCertificate` and `verifyNonterminationWitness`. Proposers are in a
+from `checkCertificate` and `verifyNonterminationWitness` (two forms: the replayed
+cycle and the recurrent set). Proposers are in a
 separate library that the checker does not link.
 
 A proven verdict comes with a report per side-condition kind (UB, underspecified,
@@ -122,9 +125,12 @@ all earlier blocks did not stop, and `Inv` holds even at a state stuck on arriva
 | --- | --- |
 | T1 guard distance | `ext(b) − ext(a) + c`, `c` in {0, 1}, at width `w+2`, keeping the comparison's signedness; both signs for `eq`/`ne` |
 | T2 modular distance | `c⁻¹·(t − x) mod 2^w`, for odd `c` with `x' = x + c` on every path of the SCC |
-| T3 bounded affine | `Σ aₖ·ext(xₖ) + a₀`, `\|aₖ\| ≤ 4`, up to 6 atoms, by CEGIS on bit-level counterexamples with QF_LIA |
-| T3 by least coefficients | the same template, tried where T1 to T3 give no rank: `a₀ = 2^(w+1)`, the `aₖ` in a fixed order of increasing size, the solver asked for counterexamples only (see "The rank search and the solver's models") |
-| T4 lexicographic | SCC slicing over T1 to T3, one rank per node |
+| T2p periodic distance | `c⁻¹·(y(t) − y(x)) mod 2^w`, `y(v) = v + δ(v mod m)`, for a step that is one constant per class modulo `m` = 2, 4 or 8 and an odd common step `c` in `y`; for an even `c = 2^e·o`, `o⁻¹·ceil((T − y(x))/2^e) mod 2^(w−e)` plus the steps to a cycle. Tried last. After a search with no rank, the classes modulo 8 a variable is never in are proposed as invariants. `docs/GENERALIZED_GEMM_G2B_P1.md` |
+| T3 affine, CEGIS | `Σ aₖ·ext(xₖ) + a₀`, integers with no bound (the rank's width follows them), up to 6 atoms, by CEGIS on bit-level counterexamples with QF_LIA |
+| T3 linear, Farkas | the same form over every parameter and state the SCC's paths compare, change or read, tried where T1 to T3 give no rank: the paths relaxed to linear constraints over the integers (no wrapping; disjunctions and non-linear terms over-approximated), the universal descent and bound conditions turned by Farkas' lemma into linear constraints on the coefficients and non-negative multipliers, solved exactly over the rationals (QF_LRA), brought to integers (lcm of the denominators, the coefficients over their gcd, the constant rounded up). It replaced "T3 by least coefficients" (the section below describes that earlier search) |
+| T5 linear per cut, Farkas | for an SCC of several cuts, `Σ a_c,k·ext(xₖ) + k_c` with coefficients and a constant of its own at each cut `c`, by the same relaxation and lemma as T3 linear; every path strict, then some path strict and the others weak. Tried after T2 and before T3. Where it finds none, relations between the variables of the SCC's cuts are proposed as invariants and it is asked once more. Section "A rank per cut" below |
+| T6 piecewise | over the atoms of T3 read as signed numbers: a variable, its negation, its absolute value, and for two of them the minimum, the maximum, their negations and the distance, each written in `w + 3` bits and moved by `2^(w+1)` into the unsigned range, so that it goes down as an unsigned number exactly where the value does; and a constant, the rank of an SCC none of whose paths can be taken. No bound is asked of the guard: a value of fixed width cannot go down for ever, and where it could wrap the question fails. Tried last, and only with `TerminationLimits::piecewiseRanks` (`--piecewise-ranks`, default false). Section "Piecewise ranks" below |
+| T4 lexicographic | SCC slicing over T1 to T3 and T5: the paths a rank leaves weak go to the next level, one rank per cut and node |
 | P2b hint | `generateCandidates` only, with the bound taken from the model's own comparisons |
 
 T2 proves wrapping `i<n; i+=3`: `i<n` implies `i≠n`, so the number of steps left
@@ -142,7 +148,8 @@ result is proven by O3 and O4 in the checker.
 values, with Brent's algorithm in constant space. Each cycle is re-verified from
 its entry by `verifyNonterminationWitness`: the configuration after `prefix`
 steps must equal, in location, state, shadow and every memory cell, the one
-`period` steps later. A cycle beyond the fuel is `UNKNOWN`.
+`period` steps later. A cycle beyond the fuel is `UNKNOWN` to replay; a recurrent set
+is then looked for ("A recurrent set" below).
 
 If a replay contradicts a proof, the verdict becomes `UNKNOWN` and `conflict` is
 set. That would be a defect, and neither side is believed.
@@ -156,14 +163,16 @@ unsigned guards, and non-affine updates as far as Z3 can finish.
 These give `UNKNOWN`, with a reason:
 
 - Every G1 refusal: external, indirect or recursive calls, callees with cycles,
-  and the rest of the list in the G1 record.
+  and the rest of the list in the G1 record. One kind of external call is modelled
+  since 2026-12-18: see "Pure input calls" below.
 - A proof needing a polynomial, multiphase, disjunctive or memory-reading rank,
   coefficients beyond the cap, or an invariant outside the candidates.
 - Any solver timeout, resource limit, error or refused script.
 - A path, term, query or candidate limit. A limit can only lose a verdict.
 
-Known misses, with exact truth at i8 in the test table: piecewise `+3/+7` under
-wrap with the full domain, `i+=k; k+=1` under wrap. Both terminate.
+Known misses, with exact truth at i8 in the test table: `i+=k; k+=1` under wrap, which
+terminates. Piecewise `+3/+7` under wrap with the full domain was one until T2p
+(`docs/GENERALIZED_GEMM_G2B_P1.md`).
 
 ## Trusted base
 
@@ -194,14 +203,16 @@ the same code.
   in an O7 only leaves that stop Unknown until the assumption is authorized.
 - The model has `nsw` poison, not C's immediate overflow, and a dead overflow is
   invisible to it. A C-level claim needs the front end to preserve that.
-- Replay fuel limits refutation, never a proof. A long cycle gives `UNKNOWN`.
+- Replay fuel limits refutation, never a proof. A long cycle gives `UNKNOWN`, unless a
+  recurrent set is found for it.
 
 ## Left for G2b
 
 G2b is deferred. These limits stay as they are until it is designed:
 
-- `c_wrap` and `j_step_wrap` are `UNKNOWN` although they terminate. Multiphase and
-  disjunctive ranks, and richer invariants, are the likely route.
+- `j_step_wrap` is `UNKNOWN` although it terminates. Multiphase and disjunctive ranks,
+  and richer invariants, are the likely route. `c_wrap` was the other such row; it is
+  proven since G2b P1 (`docs/GENERALIZED_GEMM_G2B_P1.md`).
 - Polynomial and memory-reading ranks are not proposed.
 - Houdini can keep an invariant no rank needs. If its consecution reads memory, the
   proof gains the separation premise. A lone `s += a*b` over three roots shows this.
@@ -248,6 +259,10 @@ then -63: one more counterexample, one more round, and the 24 rounds are spent. 
 the models happened to be others. So the verdict of the tool depended on the solver's choice
 among models, which no proof obligation fixes; it could never be wrong (the checker decides),
 but it was not stable.
+
+(`leastAffine`, described from here to the end of this section, was removed later: the Farkas
+search, `farkasRank`, takes its place, last after T1, T2 and T3, and its coefficients depend on
+no sample. What follows, measurements included, is of the commits that had it.)
 
 **What is changed.** `leastAffine` (`TerminationProposers.cpp`), tried last, after T1, T2 and
 T3 have given no rank for a component: the same template, with nothing of it left to a model.
@@ -468,3 +483,330 @@ run (with `generalized-gemm-synthesis-programs` at 178.2 s), the 639.5 s here, a
 time, once each. Whether this change makes that test slower is therefore not known. What is
 known is that its limit leaves no margin under load, at main as here.
 
+## Pure input calls (2026-12-18, base 176954c)
+
+Until this, every call to a function without a body refused the function. With
+`ImportOptions::pureInputCalls` (the termination report sets it, `--pure-input-calls=false`
+clears it; no other tool or analysis sets it) one kind of such call is modelled.
+
+**The rule.** The callee's declaration carries the unit attribute `gg.pure_input` and
+nothing else beyond its name, type and visibility; it takes no argument and returns one
+signless integer of at most 64 bits. The attribute is the declaration's claim that each
+call returns any value and does nothing else: no memory read or written, no effect on
+the caller. The importer cannot check the claim and does not try. The rule reads the
+attribute and the type only, never a function or file name. The attribute on a
+declaration of any other shape refuses the function (`ExternalCall`, with the reason),
+and so does every external call without it, as before.
+
+**The model.** Per call (after inlining, so per copy): a state `h` of kind
+`PendingInput`, "the value this call returns the next time it runs", and a parameter `q`
+of kind `Input`. The call's result is `h` as its block is entered, never poison. Every
+transition out of the block sets `h := q`. Nothing else changes: no new term operator, and
+O1 to O7 are built as before, formula for formula.
+
+**Why a proof covers every sequence of values.** A path between cuts passes a block once
+at most (the cut set breaks every cycle), so it runs each call once at most, and `q` is
+free in every obligation of the path: the obligation holds for every value the call may
+return next. Take a run with any values. At each cut, give `h` the value its call returns
+next; a path then matches the model with `q` set to the value the call returns the time
+after. O3 and O4 give the invariants on that run and O5 and O6 the descent, if no
+invariant and no rank names `q`: it is one symbol, and along the run it stands for a
+different value at each step. So:
+
+- O0 refuses an invariant or a rank that names an `Input` parameter (`adoptProofTerm`:
+  "a proof term may not name a pure input"). Without this the rule is unsound:
+  `TerminationTest.cpp` (`testPureInputs`) has a loop that leaves when two successive
+  inputs are equal, which inputs that alternate never leave, and a rank over `q` whose
+  every descent formula is unsat.
+- A scope that bounds an `Input` parameter, or holds it distinct, is malformed.
+- `h` is a state like any other and a certificate may read it. What it may say about it
+  is only what holds for every `q`.
+
+Why not the call's result as a parameter directly: `Cont_S,b(post)` of O5 and O6 would
+then name the same symbol as `cond(π)`, the value of this step and of the next held
+equal. A loop that stays while the input equals a counter it steps has `cond` and `Cont`
+contradict each other, and every rank passes.
+
+**Refutation.** The evaluator reads `q` from the entry at every step and starts `h` at
+`q`: a replayed run is the run on which each call returns one value every time. It is a
+run of the program, so a repeated configuration on it refutes. A program that runs for
+ever only on values that change is not refuted this way (`UNKNOWN`).
+
+**Outside the termination analysis.** Every other analysis imports without the option:
+the call refuses the function as before. A model with an `Input` parameter must not be
+given to them: they hold a parameter fixed over a run. The fingerprint carries the option
+only where a declaration in the module carries the attribute, so every other fingerprint
+is unchanged.
+
+**Trusted, added by this:** the attribute itself (a premise of every verdict on such a
+function, written by whoever wrote the declaration); in the importer the recognition of
+the declaration and the three places that make `h` and `q`; the start value in
+`initialConfiguration`; the two refusals above.
+
+**Tests.** `SemanticModelTest.cpp` (`testPureInput`): the shape of the model, and each
+declaration that is not the rule. `TerminationTest.cpp` (`testPureInputs`): seven loops
+at i3, each run by G1's evaluator over every choice of every value at every step, which
+uses no part of the proof rule; a proof only where no choice runs for ever, a refutation
+only where one does; certificates and scopes that name an input. `test/lit/term_pure_input.mlir`.
+The 61 benchmarks: `research/generalized-gemm/benchmarks/cook_wdk/README.md`.
+
+
+## A rank per cut (2026-12-18, base 553ac2a)
+
+The certificate has always had a rank at each cut of an SCC (`RankLevel::rank`), the paths
+of the SCC with the strict ones named, and the levels below for what is left weak;
+`checkCertificate` reads the rank of the cut where a path starts and of the cut where it
+ends (O5, O6). The proposers used none of it: `attempt` gave every cut of the SCC the same
+term, and the Farkas search solved for one function. This section is the search that does.
+Nothing in `TerminationCertificate.cpp` or `TerminationObligations.cpp` is changed.
+
+**What was missing**, on `cvsndrcv.c` of `benchmarks/cook_wdk` (60 s limit: TIMEOUT; with
+no limit UNKNOWN after 119 s, "no rank for the SCC at L1"; 115 of those seconds in T3 by
+CEGIS, measured by switching it off):
+
+    while (len < 16) {
+      fieldLen = 0;
+      while (fieldLen < 4 && len + fieldLen < 16) { len++; fieldLen++; if (nondet()) break; }
+      if (nondet()) break;
+    }
+
+The outer loop ends because the inner one runs at least once on each pass. The two loop
+heads are two cuts. A proof needs (a) a rank at the inner head over the inner loop's own
+variables, and another at the outer head, and (b) how the inner variables stand to the
+outer one: the invariant kept at the inner head named the inner `len` nowhere (read from
+the proposer's output). Houdini's candidates relate the variables of one block to one
+another, to parameters and to constants, and hold each guard as it stands and negated.
+
+**T5** (`perCutFarkas`). For an SCC of two or more cuts, after T1 and T2 and before T3:
+unknowns `a_c,k` and `k_c` for each cut `c`, over the values the paths compare, change or
+read; a path from `c` to `d` must have `f_c(x) − f_d(x') ≥ d_p`, `f_c(x) ≥ 0`,
+`f_d(x') ≥ 0` on its linear relaxation with the invariant of `c`, each turned into linear
+constraints by Farkas' lemma as for T3 linear, one QF_LRA query. `d_p` is asked two ways:
+1 on every path; then an unknown in [0, 1] per path, their sum at least 1 (some path
+strict, the rest weak). Signed, then unsigned: four queries at most. The rationals are
+brought to integers by their common denominator and the gcd of all of them, coefficients
+and constants alike (rounding a constant, as T3 linear does its one, would change the
+difference between two cuts), and the ranks of the cuts are built in one width. The ranks
+go to `attempt`, which asks the bit-vector obligation of each path, strict and then weak,
+and sends the weak paths to `solve` again (T4): the levels below are searched the same way.
+For T5's ranks a path whose strict descent the solver does not decide ends the attempt.
+
+**Relations between cuts** (`relateCuts`), where T5 finds no rank, once per SCC, then T5
+again: `x == z`, `x − y == z`, `x + y == z` for `x`, `y` loop-carried variables of the
+cut's block and `z` one of another cut of the SCC (bit-vector equalities: they hold under
+wrap), and `a ≤ b` for each guard `a < b` of a path that leaves the cut. At most 64 a cut,
+each excused where a state it reads is poison; Houdini over them alone with what is known
+assumed and never dropped. What is kept joins the invariants of the certificate
+(`proposeRankLevels` gives them back), and is checked there by O3 and O4 like the rest. A
+function whose SCCs of several cuts all have a rank by T1, T2 or the first T5 search gets
+none of them.
+
+On `cvsndrcv.c` the relations kept at the inner head include
+`len_inner − fieldLen == len_outer` and `fieldLen ≤ 4`, and T5 then has a rank at each
+head; all seven paths of the SCC are strict.
+
+**What it changes elsewhere.** An SCC of one cut is searched as before, query for query.
+An SCC of several cuts that T1 or T2 proves is too. One that reached T3 is now asked T5
+first: where T5 has a rank the certificate is T5's; where it has none, its queries (and
+the relations, if any are kept) come before T3, and the function costs that much more.
+
+`TerminationLimits::perCutRanks` (`--per-cut-ranks`, default true) switches both off; like
+`farkasRanks` and `periodicRanks` it is read by the proposers only.
+
+**Soundness.** None is claimed for the search. The relaxation knows nothing of wrapping;
+a rank or a relation that is wrong is refused by `attempt`, and whatever passes it is
+checked again, from the certificate alone, by `checkCertificate`. A pure input is named by
+no T5 rank and no relation (`namesInput`), and `adoptProofTerm` refuses one that is.
+
+### Validation (2026-12-18)
+
+Termination unit test: 153687 checks, 0 failures. lit: 51 of 51. The catalogue's proofs
+given again to the Z3 library (`replay_obligations.py`, run alone): 74 proofs, 864
+obligations, 0 mismatches. The 61 benchmark programs (`benchmarks/cook_wdk/README.md`, "A
+rank per cut"): one verdict changes in each mode, cvsndrcv from TIMEOUT to
+PROVEN_TERMINATING; replay 50 proofs and 959 obligations (`call`), 51 and 1052 (`oracle`),
+0 mismatches.
+
+## A recurrent set (2026-12-19, base 59379cb)
+
+### What was missing
+
+A refuted verdict came from one thing: an entry replayed exactly until a complete
+configuration repeats (`verifyNonterminationWitness`, the form with `prefix` and
+`period`). Three kinds of run that never end were out of its reach:
+
+- the configuration repeats only after more steps than the fuel (`replayFuel`, 2^18): a
+  count down by 4 until 0, from a start that is no multiple of 4, comes round after 2^30
+  passes (filter.cpp.c of `benchmarks/cook_wdk`; settings.c likewise);
+- a counter beside the loop only grows, so nothing repeats until it wraps (the read
+  counter of the benchmark's `oracle` mode);
+- no entry can be made at all: an argument memory of 2^32 cells is above `replayCells`
+  (2^16), so nothing is replayed (every `oracle` program with a call in a loop, ecdisp
+  among them).
+
+### The witness and its check (trusted)
+
+`RecurrentSetWitness` (`TerminationCertificate.h`): one entry, given as a value for every
+parameter (a pure input's among them: every call returns it, which is what the evaluator
+does with an entry) and one value for every cell of each function-argument root; a cut
+set; the path from the entry into the first set; and a set of states, a term over state
+and shadow, at some of the cuts. A set at a cut may be one state (the run's way in) or
+many (where it stays), so a prefix needs nothing of its own.
+
+Every formula is taken at that entry by `underPolicy` (`TerminationObligations.cpp`): a
+parameter leaf is its value, and a load from an argument root, whose memory is the root as
+it was at the entry, is the root's fill. What is left has state and shadow leaves only:
+QF_BV, no array, no quantifier, and no choice of input left to make. Then
+(`verifyNonterminationWitness`, the form with a `RecurrentSetWitness`):
+
+| | expects | |
+|---|---|---|
+| N0 | structural | supported, not lowered from structured loops; the parameters in the scope, no dimension negative; the cuts break every cycle; the sets well-sorted over state and shadow (`adoptProofTerm`: a pure input is refused as in a certificate); the entry path exists and ends at a set; no path between the sets writes memory or passes a stop with a float in it |
+| N1 | unsat | at each block of those paths: no guard holds, or two (O2's formula) |
+| N2 | unsat | a state at the entry that does not take the entry path into the set at its end. State is free at the entry but for the pending value of a pure input call, which is the entry's value of the input, as `initialConfiguration` starts it |
+| N3 | unsat | at each cut with a set: a state of the set that takes no path into a set |
+| N4 | sat | at each cut with a set: the set has a state |
+
+A path's condition (`CutPaths.h`) is its guards and the absence of every stop of the
+blocks it leaves, but for a stop with a float in it, which N0 refuses; and a path that
+goes to the exit is not among those of N3. So N3 says: from every state of a set, the
+program goes on, without a stop and without returning, to a state of a set. With N1 (that
+path is the one taken) and N2 (the run from the entry gets into a set), by induction on
+the cuts passed: the run from the entry never ends. N4 follows from N2 for the set the run
+enters and is asked of every set all the same; a witness with an empty set is refused.
+
+No path between the sets writes memory, so the memory of every configuration of the run
+is the entry's, and the fill is the value of every load in bounds (out of bounds is a
+stop of the block, in the path's condition). The entry is in the domain: defined
+parameters in the scope, every argument cell initialized.
+
+What this rests on that the replayed cycle does not: the path relation (the symbolic
+transition of a path between cuts), which O0 to O7 rest on too. The replayed cycle rests
+on the evaluator alone. O0 to O7, `adoptProofTerm` and the scope are as they were.
+
+### The search (untrusted)
+
+`TerminationRecurrence.cpp`, called from `analyzeTermination` only after replay, where
+there is no proof, no replayed cycle and no conflict, and only at the entries replay did
+not settle (no entry could be made, or the fuel ran out; an entry that returned or
+stopped is not tried). At each, with every cell 0 and then 1:
+
+1. The run is followed from cut to cut, `maxRecurrenceSteps` (4) cuts, by asking the
+   solver which path's condition holds of the one state and for the values after it.
+2. At the cuts of the last arrivals the state is generalized. Of each variable three
+   things are claimed, each weaker than the one before: it is the value it arrived with;
+   its low 4, 3, 2 or 1 bits are that value's (what a step by a multiple of 2^k keeps);
+   it is not poison. Houdini over the paths between those cuts lowers a claim a path does
+   not keep. A counter that only grows keeps none and is not mentioned: the set is over
+   the rest. At the cuts before them the set is the one state the run arrived with.
+3. The closure (N3's formula) is asked here first; what passes is given to the check.
+
+Its limits (`TerminationLimits`: entries 12, queries 600, witnesses checked 16) are the
+search's; the check reads none of them. `--recurrent-sets=false` switches it off.
+
+### What it does not find
+
+A set that needs a relation between two variables (x < y kept by both moving), an input
+that must differ from call to call, a memory that is not one value throughout, or a loop
+that writes memory. The check would take a set with a relation; the search does not make
+one. A loop that writes is refused by N0.
+
+
+### Validation (2026-12-19)
+
+Termination unit test: 158423 checks, 0 failures. lit: 52 of 52. `term_widths.mlir`
+was changed for it: its `b2_wrap` (a cycle of 2^31 steps) was expected UNKNOWN and is now
+refuted, so the test asks UNKNOWN with `--recurrent-sets=false` and the refutation by
+default. The catalogue's proofs given again to the Z3 library
+(`replay_obligations.py`, run alone): 74 proofs, 924 obligations, 0 mismatches, 9
+recurrent sets. The 61 benchmark programs (`benchmarks/cook_wdk/README.md`, "A recurrent
+set"): the proofs are as before (46 and 4 `call`, 47 and 4 `oracle`); filter.cpp and
+settings in both modes, and ecdisp, voice.cpp and wavepcistream3.cpp in the `oracle` mode,
+go from UNKNOWN to REFUTED_NONTERMINATING; replay 50 proofs and 973 obligations (`call`),
+51 and 1097 (`oracle`), 0 mismatches.
+
+## A short replay before the search (2026-12-19, base 1dc73cc)
+
+### What was slow
+
+The driver looked for a proof first (invariants, ranks, the invariants by CEGIS, the
+ranks again) and replayed afterwards. For a loop that does not terminate that search is
+made in full and finds nothing. Measured on 16 SV-COMP tasks with the expected verdict
+false that gave no answer in 60 s (below): with 300 s, 14 are refuted, each by a replay
+that repeats a configuration after 4 to 9 steps, after 63 to 282 s of which nearly all is
+the proposer's queries; 60% of the solver's time on the 16 is spent in queries it leaves
+undecided.
+
+### What is done
+
+`analyzeTermination`, after the query on the domain and before anything else: the
+boundary entries (`parameterPoints`; no model of a failed obligation exists yet) are
+replayed for at most `replayFirstFuel` steps each (4096; 16 times that in all, and never
+more than `replayFuel`). A cycle found is given to `verifyNonterminationWitness`, the
+same check as after the search; if it accepts, the verdict is REFUTED_NONTERMINATING and
+no proof is looked for. Otherwise everything is as before, the replay after the search
+and the recurrent sets included. `--replay-first=false` switches it off.
+
+Nothing trusted is changed: `TerminationLimits::replayFirst` and `replayFirstFuel` are
+read by the driver alone.
+
+### What changes with it
+
+- The witness of a refutation may be another one: the entry is a boundary value, where
+  before it could be the model of a failed obligation.
+- A refuted function reports no proposer statistics (0 queries).
+- A proof and a cycle that disagree were reported as a conflict (verdict UNKNOWN); the
+  cycle is now verified before a proof is asked for, so on this way the conflict is not
+  seen and the verdict is the refutation. The unit test with a solver that lies holds
+  both: the conflict with `replayFirst = false`, the refutation by default.
+
+### Validation (2026-12-19)
+
+Termination unit test: 158159 checks, 0 failures. lit: 53 of 53
+(`term_replay_first.mlir` is new). The 61 benchmark programs
+(`benchmarks/cook_wdk/README.md`, "A short replay before the search"): no verdict
+changes; replay 50 proofs and 973 obligations (`call`), 51 and 1097 (`oracle`), 0
+mismatches.
+
+137 SV-COMP termination tasks (sv-benchmarks 7512b3bc: the 34 of
+`BitVectors-Termination.set` and the 103 of `termination-restricted-15`; converted by
+`cook_wdk/convert.py --nondet call` for an LP64 target, 60 s of wall time each, four at a
+time; the tasks and results are not in this repository): 14 tasks go from no answer in
+60 s to a correct false in about 0.01 s each, no other answer changes, and no answer is
+wrong before or after. Correct true 78, correct false 29 to 43, without an answer 30 to
+16.
+
+## Piecewise ranks (T6, 2026-12-20)
+
+`piecewiseRanks` in `TerminationProposers.cpp`, after every other family and only where
+`TerminationLimits::piecewiseRanks` is set (`--piecewise-ranks`); the checker reads
+neither, and with the switch off every search is as it was, query for query. The
+candidates are terms with `ite`, which a certificate could always hold: nothing in
+`checkCertificate` or in the obligations changed.
+
+Each candidate is one term for every cut of the SCC, put to `attempt` like any other: the
+paths on which it goes down are the level's strict paths, the rest go to the next level,
+so `min(p, q)`, `|x|` or `-max(y, z)` can be the first component of a lexicographic rank.
+
+A rank here is not bounded by the loop's guard, as a T1 or T3 rank is; it is bounded by
+its width. For a program converted with `--signed-overflow=stop` that is the conversion's
+reading at work: `while (x > 0) y = y - 1;` ends where `y - 1` overflows, and `y` is a
+rank. T3's Farkas search already finds that rank; T6 adds shapes, not that reading. With
+wrapping arithmetic the same loop has no such rank and is refuted.
+
+`--max-rank-candidates` (default 96, the limit that was there) is for the lexicographic
+ranks whose levels each spend candidates: `aaron3-1` of SV-COMP needs more than 96.
+
+Measured (2026-12-20) on 887 SV-COMP termination tasks, converted with `--calls=inline
+--signed-overflow=stop --arrays=scalars --recursion=loop --pure-input='__VERIFIER_nondet_*'`
+and out-of-range reads left as accesses, the driver run with `--piecewise-ranks
+--max-rank-candidates=400`: 60 s wall a task, then the 59 timeouts under BenchExec at
+900 s CPU. 325 true, 143 false, 0 wrong, 793 points of 1590; the same tasks without the
+family, measured the same way, 769. The 12 tasks that changed are all expected true and
+were all unknown: `2Nested-1`, `aaron3-1`, `Copenhagen_disj-2`, `Piecewise`,
+`Pure3Phase-1`, `TelAviv-Amir-Minimum`, `WhileFalse`, both `CookSeeZuleger-TACAS2013-Fig8a`,
+`and-03`, `hh2012-ex3`, `Addition03-1`. No task lost its answer. Not measured: the
+conversion with out-of-range reads as stops; a witness validator on any of these proofs.
+BenchExec reported swapping during the 900 s run, so its times are not reliable.
+
+Tests: `test/lit/term_piecewise_ranks.mlir`.
