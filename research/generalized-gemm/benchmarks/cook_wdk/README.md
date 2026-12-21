@@ -499,3 +499,33 @@ rules' page says nothing of undefined behaviour under the termination property, 
 for overflow and for an index out of range stay this converter's reading.
 
 Tests: `convert_test.py` (class `PureInputs`) and `test/lit/term_verifier_nondet.mlir`.
+
+## `--cells=typed` (2026-12-21)
+
+Not for this benchmark. `int *p = alloca(sizeof(int));` is to clang K bytes with no type,
+and `*p` a load of an `i32` from them: a memory of bytes read as an integer, which the
+conversion refuses. With `--cells=typed` (`typed_cells`, on the module after mem2reg) such
+an `alloca` in main() is a local of the integer type of K bytes where main only loads
+that type from the pointer and stores that type to it. Every access is then to the whole
+cell at its one type, so the bytes are that integer: the same program. Left as they were,
+and refused as before: a cell whose pointer goes anywhere else (an offset, a phi, a call,
+a comparison, a store of the pointer), one read at two types, one of 3, 5, 6, 7 or more
+than 8 bytes, and an `alloca` in a cycle, which is a new cell at each pass. An `alloca`
+outside every cycle is passed once at most and moves to entry. As every other local, the
+cell starts as a parameter: read before it is written it holds any value.
+
+Without the option the output is byte for byte that of `mlir-call-pure/` (the 61 files and
+`conversion.tsv` compared).
+
+Measured on the 218 tasks of SV-COMP's `Heap-Termination.set` (outside this repository;
+sv-benchmarks 7512b3bc, every option above and `--out-of-range=access`, the driver with
+`--piecewise-ranks --max-rank-candidates=400`, 60 s wall, 4 at a time, then the 4 tasks
+out of time under BenchExec 3.38 at 900 s CPU, 15 GB, the 4-core limit not enforced): 61
+proven and 7 refuted, none against the expected answer, where 5 and 5 were without the
+option, and no task with an answer lost it. Of the 202 that are the `MainHeap` tasks of
+SV-COMP 2026: 57 and 2, 116 points, from 2. Of the 67 of them that were refused for a
+memory read at two types: 56 proven, 2 refuted, 2 with no rank found or the search out
+of queries, 1 with an obligation not discharged, 6 still refused for the same reason (an
+array beside the cells). No witness was validated.
+
+Tests: `convert_test.py` (class `TypedCells`).

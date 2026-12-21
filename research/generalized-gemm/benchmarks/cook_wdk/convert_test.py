@@ -3,7 +3,8 @@
 after an add, sub or mul that clang marked nsw, and that nothing changes without the option.
 --calls=inline: which calls end the run. --arrays=scalars: which arrays become locals, and
 what a read and a write by an index become. --recursion=loop: which functions LLVM's tail
-call elimination is given, and which come back as loops."""
+call elimination is given, and which come back as loops. --cells=typed: which alloca of
+bytes become locals."""
 import importlib.util, os, re, unittest
 
 spec = importlib.util.spec_from_file_location(
@@ -421,6 +422,77 @@ class NotOfIntegers(unittest.TestCase):
         text = COUNT_TO.replace("  %inc = add nsw i32 %c.0, 1",
                                 "  %s = select i1 %cmp, i32 %c.0, i32 7\n  %inc = add nsw i32 %c.0, 1")
         self.assertIn("arith.select", emit(text, "wrap")[0])
+
+
+# int *i = alloca(sizeof(int)); int *c = alloca(sizeof(int)); *i = 0; while (*i <= 10) { (*i)++; }
+# and four more cells, each with one thing done to it that keeps it in memory
+CELLS = """define dso_local i32 @main(i32 %nd.n) #0 {
+entry:
+  %0 = alloca i8, i64 4, align 16
+  %1 = alloca i8, i64 4, align 16
+  %2 = alloca i8, i64 4, align 16
+  %3 = alloca i8, i64 3, align 16
+  %4 = alloca i8, i64 8, align 16
+  %5 = alloca i8, i64 4, align 16
+  store i32 0, ptr %0, align 4
+  %b = load i8, ptr %1, align 1
+  %q = getelementptr inbounds i8, ptr %2, i64 1
+  store i64 0, ptr %4, align 8
+  store ptr %5, ptr %4, align 8
+  br label %while.cond
+
+while.cond:
+  %i = load i32, ptr %0, align 4
+  %w = load i32, ptr %1, align 4
+  %cmp = icmp sle i32 %i, 10
+  br i1 %cmp, label %while.body, label %while.end
+
+while.body:
+  %6 = alloca i8, i64 4, align 16
+  store i32 %i, ptr %6, align 4
+  %inc = add nsw i32 %i, 1
+  store i32 %inc, ptr %0, align 4
+  br label %while.cond
+
+while.end:
+  %7 = alloca i8, i64 2, align 16
+  %8 = load i16, ptr %7, align 2
+  ret i32 0
+}
+"""
+
+
+class TypedCells(unittest.TestCase):
+    def body(self, text):
+        return [l.strip() for l in text.split("\n")]
+
+    def test_which_cells(self):
+        text, made = convert.typed_cells(CELLS)
+        body = self.body(text)
+        self.assertEqual(made, 2)
+        # read and written as one i32, and as one i16 outside every cycle (moved to entry)
+        self.assertIn("%0 = alloca i32, align 4", body)
+        # (and given a name: a number cannot be defined before the numbers under it)
+        self.assertIn("%nd.cell.7 = alloca i16, align 2", body)
+        self.assertLess(body.index("%nd.cell.7 = alloca i16, align 2"), body.index("while.cond:"))
+        self.assertIn("%8 = load i16, ptr %nd.cell.7, align 2", body)
+        self.assertNotIn("%7", text)
+        # read at two types; an offset; no integer of 3 bytes; the pointer itself stored,
+        # and the cell it is stored in; a cell made in a cycle
+        for kept, size in (("%1", 4), ("%2", 4), ("%3", 3), ("%4", 8), ("%5", 4), ("%6", 4)):
+            self.assertIn(f"{kept} = alloca i8, i64 {size}, align 16", body)
+
+    def test_a_cell_starts_as_a_parameter(self):
+        text, _ = convert.typed_cells(CELLS)
+        body = self.body(text)
+        self.assertIn("define dso_local i32 @main(i32 %nd.n, i32 %nd.bytes0, i16 %nd.bytes1) #0 {", body)
+        self.assertIn("store i32 %nd.bytes0, ptr %0, align 4", body)
+        self.assertIn("store i16 %nd.bytes1, ptr %nd.cell.7, align 2", body)
+        # the parameter is stored before the program's own first store
+        self.assertLess(body.index("store i32 %nd.bytes0, ptr %0, align 4"), body.index("store i32 0, ptr %0, align 4"))
+
+    def test_nothing_to_do_is_the_same_text(self):
+        self.assertEqual(convert.typed_cells(COUNT_TO), (COUNT_TO, 0))
 
 
 if __name__ == "__main__":

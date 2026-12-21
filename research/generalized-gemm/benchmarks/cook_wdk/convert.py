@@ -3,7 +3,8 @@
 
     convert.py --clang-dir DIR --out DIR [--nondet call|oracle] [--pure-input NAME]...
                [--signed-overflow wrap|stop] [--calls refuse|inline [--recursion refuse|loop]]
-               [--arrays memory|scalars [--out-of-range access|stop]] file.c ...
+               [--arrays memory|scalars [--out-of-range access|stop]] [--cells memory|typed]
+               file.c ...
 
 One MLIR function @wdk_<name> per C file, from its main(). What the conversion decides:
 
@@ -57,6 +58,9 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     that what is said of the program is what was said with the array in memory.
     --out-of-range=stop instead ends the run there, with no access: another program,
     as --signed-overflow=stop is.
+  * --cells=typed (not for this benchmark): `int *p = alloca(sizeof(int))`, K bytes with
+    no type to clang, is a local of the integer type of that size where main only loads
+    and stores that type at p (typed_cells). Anything else done with p leaves it as it was.
   * Arrays, address-taken locals, struct fields and globals are memrefs; a pointer is a
     (memref, index) pair followed through getelementptr. Anything else is refused, by name.
 """
@@ -282,6 +286,78 @@ def loop_recursion(text, clang_dir, overflow="wrap"):
             out = passes(before_ - reordered) if before_ - reordered else text
     after_ = calls_itself(out)
     return out, sorted(before_ - after_), sorted(before_ & after_)
+
+
+def typed_cells(text):
+    """--cells=typed, on the module after mem2reg: `alloca i8, iW K` in main() (what
+    `int *p = alloca(sizeof(int))` is to clang: K bytes with no type) becomes `alloca iN`,
+    a local, where N = 8 K and main only ever loads an iN from the pointer and stores an
+    iN to it: every access is then to the whole cell at its own type, and the bytes are
+    one integer. Not touched: a cell whose pointer goes anywhere else (an offset, a phi,
+    a call, a comparison, a store of the pointer itself), one read at two types, one of
+    a size that is no integer's, and an alloca in a cycle, which is a new cell at each
+    pass. An alloca outside every cycle is passed once at most, and is moved to entry.
+    As any other local, the cell starts as a parameter: read before it is written, it
+    holds any value. Returns (text, the cells made locals)."""
+    before, header, body, after = main_body(text)
+    blocks = [(l, merge_switch(i)) for l, i in blocks_of(body)]
+    cyclic = in_cycle(blocks)
+    cells = {}                      # pointer -> [bytes, type or None, good]
+    moved = []                      # those not in entry
+    for i, (label, instructions) in enumerate(blocks):
+        for ins in instructions:
+            m = re.match(r"^(%[-\w.$]+) = alloca i8, i\d+ (\d+)(?:, align \d+)?$", ins)
+            if m and label not in cyclic and int(m.group(2)) in (1, 2, 4, 8):
+                cells[m.group(1)] = [int(m.group(2)), None, True]
+                if i:
+                    moved.append(m.group(1))
+    if not cells:
+        return text, 0
+    NAME = re.compile(r"%[-\w.$]+")
+    for label, instructions in blocks:
+        for ins in instructions:
+            used = [n for n in NAME.findall(ins) if n in cells]
+            if not used or re.match(r"^%[-\w.$]+ = alloca i8, ", ins):
+                continue
+            m = (re.match(r"^%[-\w.$]+ = load (i\d+), ptr (%[-\w.$]+)(?:, align \d+)?$", ins)
+                 or re.match(r"^store (i\d+) \S+, ptr (%[-\w.$]+)(?:, align \d+)?$", ins))
+            if m and len(used) == 1 and used[0] == m.group(2):
+                cell = cells[used[0]]
+                if int(m.group(1)[1:]) != 8 * cell[0] or cell[1] not in (None, m.group(1)):
+                    cell[2] = False
+                cell[1] = m.group(1)
+            else:
+                for n in used:
+                    cells[n][2] = False
+    good = {n: c[1] for n, c in cells.items() if c[2] and c[1]}
+    if not good:
+        return text, 0
+    # A value with a number for a name cannot be defined before the numbers under it:
+    # a cell that moves to entry gets a name.
+    names = {n: f"%nd.cell.{n[1:]}" for n in moved if n in good and n[1:].isdigit()}
+    if names:
+        swap = lambda ins: re.sub(r"%[-\w.$]+", lambda m: names.get(m.group(0), m.group(0)), ins)
+        blocks = [(label, [swap(ins) for ins in instructions]) for label, instructions in blocks]
+        good = {names.get(n, n): t for n, t in good.items()}
+    params, allocas, stores = [], [], []
+    for k, (n, type_) in enumerate(good.items()):
+        allocas.append(f"{n} = alloca {type_}, align {int(type_[1:]) // 8}")
+        params.append(f"{type_} %nd.bytes{k}")
+        stores.append(f"store {type_} %nd.bytes{k}, ptr {n}, align {int(type_[1:]) // 8}")
+    lines = []
+    for i, (label, instructions) in enumerate(blocks):
+        lines.append(f"{label}:")
+        kept = [ins for ins in instructions if ins.split(" = ")[0] not in good or " = alloca " not in ins]
+        if i == 0:
+            k = 0
+            while k < len(kept) and " = alloca " in kept[k]:
+                k += 1
+            kept = allocas + kept[:k] + stores + kept[k:]
+        lines += ["  " + ins for ins in kept]
+    m = re.search(r"@main\(([^)]*)\)", header)
+    header = header[:m.start()] + "@main(" + ", ".join(([m.group(1)] if m.group(1) else []) + params) + ")" \
+        + header[m.end():]
+    return "\n".join(before + [header] + lines + after), len(good)
 
 
 def scalar_arrays(text, limit=16, out_of_range="access"):
@@ -925,7 +1001,7 @@ class Emitter:
 
 
 def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap", calls="refuse",
-            arrays="memory", out_of_range="access", recursion="refuse"):
+            arrays="memory", out_of_range="access", recursion="refuse", cells="memory"):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
     def clang(std):
@@ -960,6 +1036,15 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
                           input=prepared, capture_output=True, text=True)
     if done.returncode != 0:
         raise Refused("opt: " + done.stderr[:400])
+    if cells == "typed":
+        typed, made = typed_cells(done.stdout)
+        if made:
+            notes.append(f"cells: {made} alloca of bytes, each only read and written as one integer "
+                         f"of its size, made locals")
+            done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
+                                  input=typed, capture_output=True, text=True)
+            if done.returncode != 0:
+                raise Refused("opt (after --cells=typed): " + done.stderr[:400])
     if arrays == "scalars":
         scalars, made, tests = scalar_arrays(done.stdout, 16, out_of_range)
         if made:
@@ -1030,6 +1115,10 @@ def main():
                     help="with --arrays=scalars, an index out of its range. access: the access is "
                          "written as it was, out of range. stop: the run ends there (not the same "
                          "program: C leaves such a run undefined)")
+    ap.add_argument("--cells", choices=["memory", "typed"], default="memory",
+                    help="memory: `alloca` of a number of bytes is a memref of bytes. typed: where "
+                         "it is the size of an integer and main only loads and stores that integer "
+                         "at it, it is a local of that type")
     ap.add_argument("--keep-ll")
     ap.add_argument("--mlir-opt", help="path of mlir-opt: every converted file is passed through "
                                        "its --mem2reg (see promote)")
@@ -1047,7 +1136,7 @@ def main():
             try:
                 name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll, listed,
                                                       a.signed_overflow, a.calls, a.arrays,
-                                                      a.out_of_range, a.recursion)
+                                                      a.out_of_range, a.recursion, a.cells)
                 made = f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}"
                 made += "".join(f" --pure-input={n}" for n in a.pure_input)
                 if a.signed_overflow != "wrap":
@@ -1060,6 +1149,8 @@ def main():
                     made += f" --arrays={a.arrays}"
                     if a.out_of_range != "access":
                         made += f" --out-of-range={a.out_of_range}"
+                if a.cells != "memory":
+                    made += f" --cells={a.cells}"
                 if a.mlir_opt:
                     cells = len(re.findall(r"= memref\.alloca\(", text))
                     promoted = promote(a.mlir_opt, text)
