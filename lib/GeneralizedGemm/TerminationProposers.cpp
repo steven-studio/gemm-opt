@@ -828,6 +828,26 @@ Proposer::CandidateList Proposer::invariantCandidates(unsigned cut) {
       higherMade += out.size() - beforeHigher;
     }
   }
+  // "s is below the extent d", unsigned, for the states a run at the cut may still read and
+  // each extent that is a parameter (a memory whose size the caller gives), sixteen at most.
+  // An offset that the loop does not move (where a string's end was written) is such a state,
+  // and that it is in range is what puts every offset at or under it in range. Made last: a
+  // program with no such extent gets no candidate here, and the lists above are as they were.
+  {
+    auto found = live.find(cut);
+    unsigned made = 0;
+    for (const Parameter &p : program.parameters) {
+      if (p.kind != Parameter::Dimension || p.sort.kind != Sort::BV || found == live.end())
+        continue;
+      for (unsigned id : found->second) {
+        const StateVar &state = program.state[id];
+        if (state.sort != p.sort || made >= 16)
+          continue;
+        addFact(terms.icmp(Predicate::Ult, terms.state(id, state.sort), terms.param(p.id, p.sort)));
+        ++made;
+      }
+    }
+  }
   candidatesMade += out.size();
   return out;
 }
