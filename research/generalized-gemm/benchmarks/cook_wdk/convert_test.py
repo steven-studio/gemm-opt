@@ -3,7 +3,9 @@
 after an add, sub or mul that clang marked nsw, and that nothing changes without the option.
 --calls=inline: which calls end the run. --arrays=scalars: which arrays become locals, and
 what a read and a write by an index become. --recursion=loop: which functions LLVM's tail
-call elimination is given, and which come back as loops."""
+call elimination is given, and which come back as loops. --cells=typed: which alloca of
+bytes become locals. --allocas=arguments: pointers as offsets, the forwarded store, the
+memory as an argument."""
 import importlib.util, os, re, unittest
 
 spec = importlib.util.spec_from_file_location(
@@ -421,6 +423,236 @@ class NotOfIntegers(unittest.TestCase):
         text = COUNT_TO.replace("  %inc = add nsw i32 %c.0, 1",
                                 "  %s = select i1 %cmp, i32 %c.0, i32 7\n  %inc = add nsw i32 %c.0, 1")
         self.assertIn("arith.select", emit(text, "wrap")[0])
+
+
+# int *i = alloca(sizeof(int)); int *c = alloca(sizeof(int)); *i = 0; while (*i <= 10) { (*i)++; }
+# and four more cells, each with one thing done to it that keeps it in memory
+CELLS = """define dso_local i32 @main(i32 %nd.n) #0 {
+entry:
+  %0 = alloca i8, i64 4, align 16
+  %1 = alloca i8, i64 4, align 16
+  %2 = alloca i8, i64 4, align 16
+  %3 = alloca i8, i64 3, align 16
+  %4 = alloca i8, i64 8, align 16
+  %5 = alloca i8, i64 4, align 16
+  store i32 0, ptr %0, align 4
+  %b = load i8, ptr %1, align 1
+  %q = getelementptr inbounds i8, ptr %2, i64 1
+  store i64 0, ptr %4, align 8
+  store ptr %5, ptr %4, align 8
+  br label %while.cond
+
+while.cond:
+  %i = load i32, ptr %0, align 4
+  %w = load i32, ptr %1, align 4
+  %cmp = icmp sle i32 %i, 10
+  br i1 %cmp, label %while.body, label %while.end
+
+while.body:
+  %6 = alloca i8, i64 4, align 16
+  store i32 %i, ptr %6, align 4
+  %inc = add nsw i32 %i, 1
+  store i32 %inc, ptr %0, align 4
+  br label %while.cond
+
+while.end:
+  %7 = alloca i8, i64 2, align 16
+  %8 = load i16, ptr %7, align 2
+  ret i32 0
+}
+"""
+
+
+class TypedCells(unittest.TestCase):
+    def body(self, text):
+        return [l.strip() for l in text.split("\n")]
+
+    def test_which_cells(self):
+        text, made = convert.typed_cells(CELLS)
+        body = self.body(text)
+        self.assertEqual(made, 2)
+        # read and written as one i32, and as one i16 outside every cycle (moved to entry)
+        self.assertIn("%0 = alloca i32, align 4", body)
+        # (and given a name: a number cannot be defined before the numbers under it)
+        self.assertIn("%nd.cell.7 = alloca i16, align 2", body)
+        self.assertLess(body.index("%nd.cell.7 = alloca i16, align 2"), body.index("while.cond:"))
+        self.assertIn("%8 = load i16, ptr %nd.cell.7, align 2", body)
+        self.assertNotIn("%7", text)
+        # read at two types; an offset; no integer of 3 bytes; the pointer itself stored,
+        # and the cell it is stored in; a cell made in a cycle
+        for kept, size in (("%1", 4), ("%2", 4), ("%3", 3), ("%4", 8), ("%5", 4), ("%6", 4)):
+            self.assertIn(f"{kept} = alloca i8, i64 {size}, align 16", body)
+
+    def test_a_cell_starts_as_a_parameter(self):
+        text, _ = convert.typed_cells(CELLS)
+        body = self.body(text)
+        self.assertIn("define dso_local i32 @main(i32 %nd.n, i32 %nd.bytes0, i16 %nd.bytes1) #0 {", body)
+        self.assertIn("store i32 %nd.bytes0, ptr %0, align 4", body)
+        self.assertIn("store i16 %nd.bytes1, ptr %nd.cell.7, align 2", body)
+        # the parameter is stored before the program's own first store
+        self.assertLess(body.index("store i32 %nd.bytes0, ptr %0, align 4"), body.index("store i32 0, ptr %0, align 4"))
+
+    def test_nothing_to_do_is_the_same_text(self):
+        self.assertEqual(convert.typed_cells(COUNT_TO), (COUNT_TO, 0))
+
+
+# int n = nondet(); if (n < 1) return 0; char *s = alloca(n); s[n-1] = 0;
+# char *p = s; while (*p != 0) p++; return (int)p;
+WALK = """define dso_local i32 @main(i32 %nd.n) #0 {
+entry:
+  %cmp = icmp slt i32 %nd.n, 1
+  br i1 %cmp, label %out, label %make
+
+make:
+  %conv = sext i32 %nd.n to i64
+  %0 = alloca i8, i64 %conv, align 16
+  %sub = sub i32 %nd.n, 1
+  %idx = sext i32 %sub to i64
+  %end = getelementptr inbounds i8, ptr %0, i64 %idx
+  store i8 0, ptr %end, align 1
+  br label %while.cond
+
+while.cond:
+  %p = phi ptr [ %0, %make ], [ %next, %while.body ]
+  %1 = load i8, ptr %p, align 1
+  %go = icmp ne i8 %1, 0
+  br i1 %go, label %while.body, label %done
+
+while.body:
+  %next = getelementptr inbounds i8, ptr %p, i32 1
+  br label %while.cond
+
+done:
+  %r = ptrtoint ptr %p to i32
+  br label %out
+
+out:
+  %ret = phi i32 [ 0, %entry ], [ %r, %done ]
+  ret i32 %ret
+}
+"""
+
+
+class OffsetPointers(unittest.TestCase):
+    def body(self, text):
+        return [l.strip() for l in text.split("\n")]
+
+    def test_a_pointer_is_an_offset(self):
+        text, made, forwarded = convert.offset_pointers(WALK)
+        body = self.body(text)
+        self.assertEqual(made, ["%0"])
+        # the alloca: that many elements of the type it is read at
+        self.assertIn("%0 = alloca i8, i64 %conv", body)
+        # getelementptr adds, with the index at 64 bits; a phi of pointers is a phi of offsets
+        self.assertIn("%off.end = add i64 0, %idx", body)
+        self.assertIn("%off.next = add i64 %off.p, 1", body)
+        self.assertIn("%off.p = phi i64 [ 0, %make ], [ %off.next, %while.body ]", body)
+        # an access is at (memory, offset)
+        self.assertIn("%at.1 = getelementptr i8, ptr %0, i64 %off.end", body)
+        self.assertIn("store i8 0, ptr %at.1", body)
+        self.assertNotIn("ptr %p", text)
+
+    def test_what_main_returns_is_dropped(self):
+        text, _, _ = convert.offset_pointers(WALK)
+        self.assertIn("ret i32 0", text)
+        self.assertNotIn("ptrtoint", text)
+        self.assertNotIn("%ret = phi", text)
+
+    def test_a_difference_of_pointers_that_is_only_returned_is_dropped(self):
+        # strlen: return p - s
+        text = WALK.replace("  %r = ptrtoint ptr %p to i32",
+                            "  %a = ptrtoint ptr %p to i64\n  %b = ptrtoint ptr %0 to i64\n"
+                            "  %d = sub i64 %a, %b\n  %r = trunc i64 %d to i32")
+        text, made, _ = convert.offset_pointers(text)
+        self.assertEqual(made, ["%0"])
+        self.assertNotIn("ptrtoint", text)
+        self.assertNotIn("%d = sub", text)
+
+    def test_values_that_only_read_each_other_are_dropped(self):
+        # strrchr: the last place found, null at first, carried round the loop and returned
+        text = WALK.replace("  %1 = load i8, ptr %p, align 1",
+                            "  %last = phi ptr [ null, %make ], [ %seen, %while.body ]\n  %1 = load i8, ptr %p, align 1") \
+                   .replace("  %next = getelementptr inbounds i8, ptr %p, i32 1",
+                            "  %hit = icmp eq i8 %1, 47\n  %seen = select i1 %hit, ptr %p, ptr %last\n"
+                            "  %next = getelementptr inbounds i8, ptr %p, i32 1") \
+                   .replace("  %r = ptrtoint ptr %p to i32", "  %r = ptrtoint ptr %last to i32")
+        text, made, _ = convert.offset_pointers(text)
+        self.assertEqual(made, ["%0"])
+        self.assertNotIn("%last", text)
+        self.assertNotIn("%seen", text)
+
+    def test_arithmetic_that_can_end_a_run_stays(self):
+        # under --signed-overflow=stop a run ends where nsw arithmetic overflows; a division traps
+        for kept in ("%d = sub nsw i64 %a, %b", "%d = add nuw i64 %a, %b", "%d = sdiv i64 %a, %b"):
+            text = WALK.replace("  %r = ptrtoint ptr %p to i32",
+                                "  %a = ptrtoint ptr %p to i64\n  %b = ptrtoint ptr %0 to i64\n"
+                                f"  {kept}\n  %r = trunc i64 %d to i32")
+            out, made, _ = convert.offset_pointers(text)
+            self.assertEqual(made, [], kept)       # the memory is left: its pointer is made an integer
+            self.assertEqual(out, text, kept)
+
+    def test_the_store_is_forwarded_and_the_load_stays(self):
+        text, _, forwarded = convert.offset_pointers(WALK)
+        body = self.body(text)
+        self.assertEqual(forwarded, 1)
+        at = body.index("%at.2 = getelementptr i8, ptr %0, i64 %off.p")
+        self.assertEqual(body[at + 1:at + 4],
+                         ["%fwd.1.mem = load i8, ptr %at.2",
+                          "%fwd.1.hit = icmp eq i64 %off.p, %off.end",
+                          "%1 = select i1 %fwd.1.hit, i8 0, i8 %fwd.1.mem"])
+
+    def test_another_store_on_the_way_stops_the_forwarding(self):
+        # the loop also writes the memory: what was stored at the end may be gone
+        text = WALK.replace("  %next = getelementptr inbounds i8, ptr %p, i32 1",
+                            "  store i8 7, ptr %p, align 1\n  %next = getelementptr inbounds i8, ptr %p, i32 1")
+        self.assertEqual(convert.offset_pointers(text)[2], 0)
+        # a store after the loop is on no way to the load
+        text = WALK.replace("  %r = ptrtoint ptr %p to i32", "  store i8 7, ptr %p, align 1\n  %r = ptrtoint ptr %p to i32")
+        self.assertEqual(convert.offset_pointers(text)[2], 1)
+
+    def test_a_store_in_a_cycle_is_not_forwarded(self):
+        text = WALK.replace("  %1 = load i8, ptr %p, align 1", "  store i8 0, ptr %p, align 1\n  %1 = load i8, ptr %p, align 1") \
+                   .replace("  store i8 0, ptr %end, align 1\n", "")
+        self.assertEqual(convert.offset_pointers(text)[2], 0)
+
+    def test_which_memories_are_left(self):
+        left = lambda text: convert.offset_pointers(text)[1] == []
+        call = WALK.replace("  %r = ptrtoint ptr %p to i32", "  %r = call i32 @f(ptr %p)")
+        self.assertTrue(left(call))                                   # passed to a call
+        kept = WALK.replace("  br label %while.cond\n\nwhile.cond:",
+                            "  store ptr %0, ptr @g, align 8\n  br label %while.cond\n\nwhile.cond:")
+        self.assertTrue(left(kept))                                   # the pointer stored
+        two = WALK.replace("  %go = icmp ne i8 %1, 0", "  %w = load i32, ptr %p, align 4\n  %go = icmp ne i8 %1, 0") \
+                  .replace("  %r = ptrtoint ptr %p to i32", "  %r = add i32 %w, 0")
+        self.assertTrue(left(two))                                    # read at two types
+        wide = WALK.replace("getelementptr inbounds i8, ptr %p, i32 1", "getelementptr inbounds i32, ptr %p, i32 1")
+        self.assertTrue(left(wide))                                   # moved by another element size
+        null = WALK.replace("[ %next, %while.body ]", "[ null, %while.body ]")
+        self.assertTrue(left(null))                                   # joined with what is no pointer into it
+        loop = WALK.replace("  %1 = load i8, ptr %p, align 1", "  %2 = alloca i8, i64 %conv, align 16\n  %1 = load i8, ptr %p, align 1")
+        self.assertEqual(convert.offset_pointers(loop)[1], ["%0"])    # an alloca in a cycle: not that one
+        self.assertEqual(convert.offset_pointers(COUNT_TO), (COUNT_TO, [], 0))
+
+    def test_the_memory_is_an_argument(self):
+        text, made, _ = convert.offset_pointers(WALK)
+        notes = []
+        mlir = convert.Emitter("f", text, notes, "wrap", made).emit()[0]
+        self.assertIn("%m_0: memref<?xi8> {llvm.noalias}", mlir)
+        self.assertNotIn("memref.alloca", mlir)
+        # a run goes on only where the count is the extent the caller gave
+        self.assertRegex(mlir, r"%ext1 = memref\.dim %m_0, %c_index_0 : memref<\?xi8>\n"
+                               r"  %cnt1 = arith\.index_cast %conv : i64 to index\n"
+                               r"  %fit1 = arith\.cmpi eq, %cnt1, %ext1 : index\n"
+                               r"  cf\.cond_br %fit1, \^allocated_1, \^stop_other_extent")
+        self.assertIn("^stop_other_extent:\n  return", mlir)
+        self.assertIn("memref.load %m_0[", mlir)
+
+    def test_an_alloca_of_several_elements_is_refused(self):
+        # without the option it was taken for one element
+        with self.assertRaisesRegex(convert.Refused, "alloca of a number of elements"):
+            emit(WALK.replace("  %r = ptrtoint ptr %p to i32", "  %r = add i32 0, 0")
+                     .replace("%p = phi ptr [ %0, %make ], [ %next, %while.body ]", "%i = phi i64 [ 0, %make ], [ %n2, %while.body ]\n  %p = getelementptr i8, ptr %0, i64 %i")
+                     .replace("  %next = getelementptr inbounds i8, ptr %p, i32 1", "  %n2 = add i64 %i, 1"), "wrap")
 
 
 if __name__ == "__main__":

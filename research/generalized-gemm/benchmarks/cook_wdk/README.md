@@ -499,3 +499,136 @@ rules' page says nothing of undefined behaviour under the termination property, 
 for overflow and for an index out of range stay this converter's reading.
 
 Tests: `convert_test.py` (class `PureInputs`) and `test/lit/term_verifier_nondet.mlir`.
+
+## `--cells=typed` (2026-12-21)
+
+Not for this benchmark. `int *p = alloca(sizeof(int));` is to clang K bytes with no type,
+and `*p` a load of an `i32` from them: a memory of bytes read as an integer, which the
+conversion refuses. With `--cells=typed` (`typed_cells`, on the module after mem2reg) such
+an `alloca` in main() is a local of the integer type of K bytes where main only loads
+that type from the pointer and stores that type to it. Every access is then to the whole
+cell at its one type, so the bytes are that integer: the same program. Left as they were,
+and refused as before: a cell whose pointer goes anywhere else (an offset, a phi, a call,
+a comparison, a store of the pointer), one read at two types, one of 3, 5, 6, 7 or more
+than 8 bytes, and an `alloca` in a cycle, which is a new cell at each pass. An `alloca`
+outside every cycle is passed once at most and moves to entry. As every other local, the
+cell starts as a parameter: read before it is written it holds any value.
+
+Without the option the output is byte for byte that of `mlir-call-pure/` (the 61 files and
+`conversion.tsv` compared).
+
+Measured on the 218 tasks of SV-COMP's `Heap-Termination.set` (outside this repository;
+sv-benchmarks 7512b3bc, every option above and `--out-of-range=access`, the driver with
+`--piecewise-ranks --max-rank-candidates=400`, 60 s wall, 4 at a time, then the 4 tasks
+out of time under BenchExec 3.38 at 900 s CPU, 15 GB, the 4-core limit not enforced): 61
+proven and 7 refuted, none against the expected answer, where 5 and 5 were without the
+option, and no task with an answer lost it. Of the 202 that are the `MainHeap` tasks of
+SV-COMP 2026: 57 and 2, 116 points, from 2. (One of these answers, `skip_to`, and the 2
+points before the option were not soundly derived: see the next section.) Of the 67 of them that were refused for a
+memory read at two types: 56 proven, 2 refuted, 2 with no rank found or the search out
+of queries, 1 with an obligation not discharged, 6 still refused for the same reason (an
+array beside the cells). No witness was validated.
+
+Tests: `convert_test.py` (class `TypedCells`).
+
+## `--allocas=arguments`, and an alloca of several elements (2026-12-21)
+
+Not for this benchmark.
+
+**What was wrong.** `char *s = alloca(n)`, n not a constant, is `alloca i8, i64 %n` to
+clang. The emitter read the type and not the count, and wrote a memory of one element;
+`mlir-opt --mem2reg` then took every access to it for an access to that element, in
+range or not, and a loop that walks the memory read what was last stored at every index.
+Every task with an answer in the measurements above (536 answers) was converted again
+without mem2reg and searched for a memory of one element accessed at an index that is
+not a constant: one, SV-COMP's `termination-dietlibc/skip_to`, answered true as expected,
+by that. Now: an `alloca` of a number of elements other than 1 is refused ("alloca of a
+number of elements"), and mem2reg is not applied to a file with a memory of one element
+accessed at an index that is not a constant. The 61 files of this benchmark are byte for
+byte as before.
+
+**The option** (`offset_pointers`, on the module after mem2reg):
+
+1. An `alloca` of a number of bytes that is not a constant, outside every cycle, is an
+   argument of the function: `memref<?xT> {llvm.noalias}`, T the one integer type it is
+   read and written at. Its contents are any values: what is allocated is not
+   initialized, and this conversion reads an element that was never written as any value
+   (as it does a local). No other memory overlaps it: in the source they are two
+   allocations. Its extent is the caller's, so the run goes on only where the count is
+   that extent, and ends at the `alloca` otherwise; every count has its caller, so no
+   run of the program is left out.
+2. A pointer into such a memory is its offset in elements, a 64-bit integer: a
+   getelementptr adds, a phi of pointers into one memory is a phi of offsets, two
+   pointers into one memory compare as their offsets do, and against null a pointer into
+   an `alloca` is not null.
+3. A store of v at offset e that a run passes once at most, and that a load is sure to
+   come after (it dominates the load), with no other store to that memory on any way
+   between them, is forwarded: the load's value is v where its offset is e, and what the
+   memory holds otherwise. The load stays where it was, so an access out of range is
+   still one. This is what lets the analysis see that `while (*p) p++` ends at the 0
+   written at `s[n-1]`: a certificate may not read memory, and after the forwarding the
+   facts it needs are about integers.
+
+A memory is left as it was, and refused, where a pointer into it does anything else: is
+passed to a call, stored, converted to an integer, selected, compared or joined by a phi
+with a pointer that is not into it, read at two types, moved by a getelementptr of
+another element size. What main returns is not used by the conversion: `ret` is given 0,
+and what no instruction that stays uses is dropped: a phi, getelementptr, cast, select or
+icmp, and (since the section below) arithmetic that cannot end a run.
+
+With it the proposer has one more kind of invariant candidate, made only for a program
+with a memory whose extent is a parameter: "a state is below the extent"
+(`TerminationProposers.cpp`, at the end of `invariantCandidates`).
+
+Measured (outside this repository; sv-benchmarks 7512b3bc; every option above and
+`--out-of-range=access`; the driver with `--piecewise-ranks --max-rank-candidates=400`;
+60 s wall, 4 at a time, then BenchExec 3.38 at 900 s CPU for the tasks out of time):
+
+| | proven | refuted | against the expected answer |
+|---|---|---|---|
+| `Heap-Termination.set`, 218 tasks, `--cells=typed` alone, without `skip_to` | 60 | 7 | 0 |
+| the same with `--allocas=arguments` | 92 | 7 | 0 |
+| the 887 tasks of the other sets, before | 325 | 143 | 0 |
+| the same with both options | 337 | 143 | 0 |
+
+No task with an answer lost it. Of the 202 `MainHeap` tasks of SV-COMP 2026: 88 proven
+and 2 refuted, 178 points. Of the 77 of them that were refused for a phi of pointers: 31
+proven, 15 proven under a condition (an access out of range was not excluded), 22 still
+refused, 5 with no rank found or the search out of queries, 3 with a type the analysis
+does not take, 1 with an obligation not discharged. The 39 that call `malloc` are
+refused as before. For the 887, 59 of the 61 tasks out of time at 60 s have the answer
+measured at 900 s before this change, their MLIR being the same and holding no memory of
+a dynamic extent; the 2 others count as unknown. No witness was validated.
+
+Tests: `convert_test.py` (class `OffsetPointers`) and
+`test/lit/term_alloca_argument.mlir`.
+
+## `--allocas=arguments`: what nothing uses is dropped (2026-12-21, on the section above)
+
+Not for this benchmark. Of the 22 `MainHeap` tasks still refused for a phi of pointers,
+20 had a pointer into the memory made an integer or joined with null, and in 19 of them
+by something only main's return read: `return p - s` (two `ptrtoint` and a `sub`), or
+the last place found, null at first, carried round the loop by two phis that read each
+other. The step that drops what is dead after `ret` is given 0 looked one instruction at
+a time and at no arithmetic. Now: what no instruction that stays reads, directly or
+through others that are dropped, goes; and `add`, `sub`, `mul`, `shl` without `nsw` or
+`nuw`, `and`, `or`, `xor`, `lshr`, `ashr` are among what may go. Arithmetic with `nsw` or
+`nuw` stays (under `--signed-overflow=stop` a run ends where it overflows), and so does a
+division (it can trap). Only inside `offset_pointers`, so only with the option.
+
+Measured as in the section above (60 s wall, 4 at a time; the answers at 900 s of the
+section above kept for the tasks whose outcome at 60 s is the same):
+
+| | proven | refuted | against the expected answer |
+|---|---|---|---|
+| `Heap-Termination.set`, 218 tasks, before | 92 | 7 | 0 |
+| the same, now | 108 | 7 | 0 |
+| the 887 tasks of the other sets, before | 337 | 143 | 0 |
+| the same, now | 342 | 143 | 0 |
+
+No task with an answer lost it. 18 and 7 tasks are converted that were refused: 16 and 5
+proven, 2 and 2 proven under a condition. Of the MLIR files made before, 142 of 145 and
+623 of 623 are byte for byte the same after the first line; the 3 others (dietlibc's
+`strlen`, `strspn`, `strcspn`) lost a counter nothing read, and are proven as before. Of
+the 202 `MainHeap` tasks of SV-COMP 2026: 210 points (178 before). No witness was
+validated.

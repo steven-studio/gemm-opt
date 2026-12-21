@@ -3,7 +3,8 @@
 
     convert.py --clang-dir DIR --out DIR [--nondet call|oracle] [--pure-input NAME]...
                [--signed-overflow wrap|stop] [--calls refuse|inline [--recursion refuse|loop]]
-               [--arrays memory|scalars [--out-of-range access|stop]] file.c ...
+               [--arrays memory|scalars [--out-of-range access|stop]] [--cells memory|typed]
+               [--allocas memory|arguments] file.c ...
 
 One MLIR function @wdk_<name> per C file, from its main(). What the conversion decides:
 
@@ -57,6 +58,14 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     that what is said of the program is what was said with the array in memory.
     --out-of-range=stop instead ends the run there, with no access: another program,
     as --signed-overflow=stop is.
+  * --cells=typed (not for this benchmark): `int *p = alloca(sizeof(int))`, K bytes with
+    no type to clang, is a local of the integer type of that size where main only loads
+    and stores that type at p (typed_cells). Anything else done with p leaves it as it was.
+  * --allocas=arguments (not for this benchmark): `char *s = alloca(n)` is an argument of
+    the function, a memory of n elements of any contents that no other memory overlaps;
+    a pointer into it is an offset, and a store that a load is sure to come after, with
+    no other store between, is forwarded to it (offset_pointers). That what was
+    allocated holds any values where it was not written is this conversion's reading.
   * Arrays, address-taken locals, struct fields and globals are memrefs; a pointer is a
     (memref, index) pair followed through getelementptr. Anything else is refused, by name.
 """
@@ -282,6 +291,325 @@ def loop_recursion(text, clang_dir, overflow="wrap"):
             out = passes(before_ - reordered) if before_ - reordered else text
     after_ = calls_itself(out)
     return out, sorted(before_ - after_), sorted(before_ & after_)
+
+
+def typed_cells(text):
+    """--cells=typed, on the module after mem2reg: `alloca i8, iW K` in main() (what
+    `int *p = alloca(sizeof(int))` is to clang: K bytes with no type) becomes `alloca iN`,
+    a local, where N = 8 K and main only ever loads an iN from the pointer and stores an
+    iN to it: every access is then to the whole cell at its own type, and the bytes are
+    one integer. Not touched: a cell whose pointer goes anywhere else (an offset, a phi,
+    a call, a comparison, a store of the pointer itself), one read at two types, one of
+    a size that is no integer's, and an alloca in a cycle, which is a new cell at each
+    pass. An alloca outside every cycle is passed once at most, and is moved to entry.
+    As any other local, the cell starts as a parameter: read before it is written, it
+    holds any value. Returns (text, the cells made locals)."""
+    before, header, body, after = main_body(text)
+    blocks = [(l, merge_switch(i)) for l, i in blocks_of(body)]
+    cyclic = in_cycle(blocks)
+    cells = {}                      # pointer -> [bytes, type or None, good]
+    moved = []                      # those not in entry
+    for i, (label, instructions) in enumerate(blocks):
+        for ins in instructions:
+            m = re.match(r"^(%[-\w.$]+) = alloca i8, i\d+ (\d+)(?:, align \d+)?$", ins)
+            if m and label not in cyclic and int(m.group(2)) in (1, 2, 4, 8):
+                cells[m.group(1)] = [int(m.group(2)), None, True]
+                if i:
+                    moved.append(m.group(1))
+    if not cells:
+        return text, 0
+    NAME = re.compile(r"%[-\w.$]+")
+    for label, instructions in blocks:
+        for ins in instructions:
+            used = [n for n in NAME.findall(ins) if n in cells]
+            if not used or re.match(r"^%[-\w.$]+ = alloca i8, ", ins):
+                continue
+            m = (re.match(r"^%[-\w.$]+ = load (i\d+), ptr (%[-\w.$]+)(?:, align \d+)?$", ins)
+                 or re.match(r"^store (i\d+) \S+, ptr (%[-\w.$]+)(?:, align \d+)?$", ins))
+            if m and len(used) == 1 and used[0] == m.group(2):
+                cell = cells[used[0]]
+                if int(m.group(1)[1:]) != 8 * cell[0] or cell[1] not in (None, m.group(1)):
+                    cell[2] = False
+                cell[1] = m.group(1)
+            else:
+                for n in used:
+                    cells[n][2] = False
+    good = {n: c[1] for n, c in cells.items() if c[2] and c[1]}
+    if not good:
+        return text, 0
+    # A value with a number for a name cannot be defined before the numbers under it:
+    # a cell that moves to entry gets a name.
+    names = {n: f"%nd.cell.{n[1:]}" for n in moved if n in good and n[1:].isdigit()}
+    if names:
+        swap = lambda ins: re.sub(r"%[-\w.$]+", lambda m: names.get(m.group(0), m.group(0)), ins)
+        blocks = [(label, [swap(ins) for ins in instructions]) for label, instructions in blocks]
+        good = {names.get(n, n): t for n, t in good.items()}
+    params, allocas, stores = [], [], []
+    for k, (n, type_) in enumerate(good.items()):
+        allocas.append(f"{n} = alloca {type_}, align {int(type_[1:]) // 8}")
+        params.append(f"{type_} %nd.bytes{k}")
+        stores.append(f"store {type_} %nd.bytes{k}, ptr {n}, align {int(type_[1:]) // 8}")
+    lines = []
+    for i, (label, instructions) in enumerate(blocks):
+        lines.append(f"{label}:")
+        kept = [ins for ins in instructions if ins.split(" = ")[0] not in good or " = alloca " not in ins]
+        if i == 0:
+            k = 0
+            while k < len(kept) and " = alloca " in kept[k]:
+                k += 1
+            kept = allocas + kept[:k] + stores + kept[k:]
+        lines += ["  " + ins for ins in kept]
+    m = re.search(r"@main\(([^)]*)\)", header)
+    header = header[:m.start()] + "@main(" + ", ".join(([m.group(1)] if m.group(1) else []) + params) + ")" \
+        + header[m.end():]
+    return "\n".join(before + [header] + lines + after), len(good)
+
+
+def offset_pointers(text):
+    """--allocas=arguments, on the module after mem2reg. Three things, on main():
+
+    1. An `alloca` of a number of bytes that is not a constant (`char *s = alloca(n)`),
+       outside every cycle, is written `alloca E, i64 count`, which the emitter makes an
+       argument of the function: a memory of `count` elements of E whose contents are any
+       values (what was allocated is not initialized), separate from every other memory
+       (llvm.noalias: in the source they are two allocations), and of the extent the
+       caller gave it, so that a run goes on only where count is that extent. Every count
+       has its caller, so no run is lost. E is the one integer type the memory is read
+       and written at; count is the bytes divided by the size of E.
+    2. A pointer into such a memory is its offset, in elements, a 64-bit integer: a
+       getelementptr adds, a phi of pointers into one memory is a phi of offsets, two
+       pointers into one memory compare as their offsets do, and against null a pointer
+       into an alloca is not null. A load or a store is at (memory, offset).
+    3. A store of v at offset e that every run passes once at most, and before a load
+       (it dominates the load), with no other store to that memory on any way from it
+       to the load, is forwarded: the load's value is v where its offset is e, and what
+       is read otherwise. The load stays, so an access out of range is still one.
+
+    A memory is left as it was, and refused by the emitter as before, where a pointer
+    into it does anything else: is passed to a call, stored, converted to an integer,
+    selected, compared with a pointer into another memory, joined by a phi with one, read
+    at two types, or moved by a getelementptr of another element size.
+
+    What main returns is not used by the conversion: `ret` is given 0 first, and then
+    what nothing that stays uses is dropped (phi, getelementptr, casts, select, icmp,
+    and arithmetic without nsw or nuw: none of them can stop a run), which is where a
+    returned pointer goes, and the difference of two pointers that is only returned.
+    Returns (text, the allocas made arguments, loads a store was forwarded to)."""
+    before, header, body, after = main_body(text)
+    blocks = [(l, merge_switch(i)) for l, i in blocks_of(body)]
+    cyclic = in_cycle(blocks)
+    NAME = r"%[-\w.$]+"
+    SIZE = {"i8": 1, "i16": 2, "i32": 4, "i64": 8}
+
+    # 0. ret 0, and what is dead after it
+    blocks = [(l, [re.sub(r"^ret (i\d+) .*$", r"ret \1 0", ins) for ins in instructions])
+              for l, instructions in blocks]
+    # What is dropped computes a value and can do nothing else. Arithmetic with nsw or nuw
+    # stays: under --signed-overflow=stop it is where a run ends. A division stays: it can trap.
+    DEAD = re.compile(rf"^({NAME}) = (?:phi|getelementptr|ptrtoint|inttoptr|bitcast|select|icmp|sext|zext|trunc"
+                      rf"|(?:add|sub|mul|shl)(?! n[su]w)|and|or|xor|lshr|ashr) ")
+    # Used is what an instruction that stays reads, and what those read in turn: values
+    # that only read each other (two phis of a pointer that is only returned) are not used.
+    made, used, work = {}, set(), []
+    for _, instructions in blocks:
+        for ins in instructions:
+            m = DEAD.match(ins)
+            if m:
+                made[m.group(1)] = ins
+            else:
+                names = re.findall(NAME, ins)
+                work += names[1:] if re.match(rf"^({NAME}) = ", ins) else names
+    while work:
+        n = work.pop()
+        if n not in used:
+            used.add(n)
+            if n in made:
+                work += re.findall(NAME, made[n])[1:]
+    blocks = [(l, [ins for ins in instructions
+                   if not (DEAD.match(ins) and DEAD.match(ins).group(1) not in used)])
+              for l, instructions in blocks]
+
+    # 1. the memories, and the pointers into each
+    root_of, size_of = {}, {}
+    for label, instructions in blocks:
+        for ins in instructions:
+            m = re.match(rf"^({NAME}) = alloca i8, (i\d+) ({NAME})(?:, align \d+)?$", ins)
+            if m and label not in cyclic:
+                root_of[m.group(1)] = m.group(1)
+                size_of[m.group(1)] = (m.group(2), m.group(3))
+    if not size_of:
+        return text, [], 0
+    geps, phis = {}, {}
+    for label, instructions in blocks:
+        for ins in instructions:
+            m = re.match(rf"^({NAME}) = getelementptr (?:inbounds )?(?:nuw )?(i\d+), ptr ({NAME}), (i\d+) (\S+)$", ins)
+            if m:
+                geps[m.group(1)] = (m.group(2), m.group(3), m.group(4), m.group(5))
+            m = re.match(rf"^({NAME}) = phi ptr (.*)$", ins)
+            if m:
+                phis[m.group(1)] = re.findall(r"\[\s*([^,\]]+?),\s*%([-\w.$]+)\s*\]", m.group(2))
+    changed = True
+    while changed:                  # a phi is in the memory of any incoming pointer, for now
+        changed = False
+        for p, (_, base, _, _) in geps.items():
+            if p not in root_of and base in root_of:
+                root_of[p], changed = root_of[base], True
+        for p, incoming in phis.items():
+            known = [root_of[v] for v, _ in incoming if v in root_of]
+            if p not in root_of and known:
+                root_of[p], changed = known[0], True
+    bad = set()
+    for p, incoming in phis.items():
+        if p in root_of and any(root_of.get(v) != root_of[p] for v, _ in incoming):
+            bad.add(root_of[p])
+            bad.update(root_of[v] for v, _ in incoming if v in root_of)
+    element = {}
+    def read_at(root, type_):
+        if type_ not in SIZE or element.setdefault(root, type_) != type_:
+            bad.add(root)
+    for label, instructions in blocks:
+        for ins in instructions:
+            here = [n for n in re.findall(NAME, ins) if n in root_of]
+            if not here:
+                continue
+            result = re.match(rf"^({NAME}) = ", ins)
+            if result and result.group(1) in size_of and " = alloca " in ins:
+                continue
+            m = re.match(rf"^{NAME} = load (i\d+), ptr ({NAME})(?:, align \d+)?$", ins) \
+                or re.match(rf"^store (i\d+) \S+, ptr ({NAME})(?:, align \d+)?$", ins)
+            if m and here == [m.group(2)]:
+                read_at(root_of[m.group(2)], m.group(1))
+                continue
+            if result and result.group(1) in geps and here[1:] == [geps[result.group(1)][1]]:
+                continue            # the element size is looked at below
+            if result and result.group(1) in phis and \
+                    all(v in root_of for v, _ in phis[result.group(1)]):
+                continue
+            m = re.match(rf"^{NAME} = icmp (eq|ne|ult|ule|ugt|uge) ptr ({NAME}), (\S+)$", ins)
+            if m and (m.group(3) == "null" and m.group(1) in ("eq", "ne") and here == [m.group(2)]
+                      or root_of.get(m.group(3)) == root_of[m.group(2)]):
+                continue
+            bad.update(root_of[n] for n in here)
+    for p, (type_, base, _, _) in geps.items():
+        if p in root_of and SIZE.get(type_) != SIZE.get(element.get(root_of[p])):
+            bad.add(root_of[p])
+    good = [r for r in size_of if r not in bad and r in element]
+    if not good:
+        return text, [], 0
+
+    # 2. offsets
+    tag = lambda n: re.sub(r"^%", "", n)
+    def off(p):
+        return "0" if p in size_of else f"%off.{tag(p)}"
+    SIGNED = {"eq": "eq", "ne": "ne", "ult": "slt", "ule": "sle", "ugt": "sgt", "uge": "sge"}
+    accesses = []                   # (root, "load"|"store", block, position, offset, value or result)
+    out, serial = [], 0
+    for label, instructions in blocks:
+        new = []
+        for ins in instructions:
+            result = re.match(rf"^({NAME}) = ", ins)
+            r = result.group(1) if result else None
+            if r in size_of and r in good and " = alloca " in ins:
+                width, bytes_ = size_of[r]
+                count = bytes_
+                if width != "i64":
+                    new.append(f"%cnt.{tag(r)}.w = zext {width} {bytes_} to i64")
+                    count = f"%cnt.{tag(r)}.w"
+                if SIZE[element[r]] != 1:
+                    new.append(f"%cnt.{tag(r)} = udiv i64 {count}, {SIZE[element[r]]}")
+                    count = f"%cnt.{tag(r)}"
+                new.append(f"{r} = alloca {element[r]}, i64 {count}")
+                continue
+            if r in geps and root_of.get(r) in good:
+                _, base, width, k = geps[r]
+                if k.startswith("%") and width != "i64":
+                    new.append(f"%off.{tag(r)}.k = sext {width} {k} to i64")
+                    k = f"%off.{tag(r)}.k"
+                new.append(f"{off(r)} = add i64 {off(base)}, {k}")
+                continue
+            if r in phis and root_of.get(r) in good:
+                new.append(f"{off(r)} = phi i64 " + ", ".join(f"[ {off(v)}, %{b} ]" for v, b in phis[r]))
+                continue
+            m = re.match(rf"^({NAME}) = load (i\d+), ptr ({NAME})(?:, align \d+)?$", ins)
+            if m and root_of.get(m.group(3)) in good:
+                serial += 1
+                root = root_of[m.group(3)]
+                new.append(f"%at.{serial} = getelementptr {m.group(2)}, ptr {root}, i64 {off(m.group(3))}")
+                accesses.append((root, "load", label, len(new), off(m.group(3)), m.group(1)))
+                new.append(f"{m.group(1)} = load {m.group(2)}, ptr %at.{serial}")
+                continue
+            m = re.match(rf"^store (i\d+) (\S+), ptr ({NAME})(?:, align \d+)?$", ins)
+            if m and root_of.get(m.group(3)) in good:
+                serial += 1
+                root = root_of[m.group(3)]
+                new.append(f"%at.{serial} = getelementptr {m.group(1)}, ptr {root}, i64 {off(m.group(3))}")
+                accesses.append((root, "store", label, len(new), off(m.group(3)), m.group(2)))
+                new.append(f"store {m.group(1)} {m.group(2)}, ptr %at.{serial}")
+                continue
+            m = re.match(rf"^({NAME}) = icmp (\w+) ptr ({NAME}), (\S+)$", ins)
+            if m and root_of.get(m.group(3)) in good:
+                if m.group(4) == "null":
+                    new.append(f"{m.group(1)} = icmp {'ne' if m.group(2) == 'eq' else 'eq'} i64 0, 0")
+                else:
+                    new.append(f"{m.group(1)} = icmp {SIGNED[m.group(2)]} i64 {off(m.group(3))}, {off(m.group(4))}")
+                continue
+            new.append(ins)
+        out.append((label, new))
+
+    # 3. forwarding
+    succ = {label: successors(ins) for label, ins in out}
+    after_block = {}                # label -> the blocks a run can be in after leaving it
+    for label in succ:
+        seen, stack = set(), list(succ[label])
+        while stack:
+            b = stack.pop()
+            if b not in seen:
+                seen.add(b)
+                stack.extend(succ.get(b, []))
+        after_block[label] = seen
+    labels = [l for l, _ in out]
+    preds = {l: [a for a in labels if l in succ[a]] for l in labels}
+    dom = {l: set(labels) for l in labels}
+    dom[labels[0]] = {labels[0]}
+    changed = True
+    while changed:
+        changed = False
+        for l in labels[1:]:
+            new = {l} | (set.intersection(*(dom[a] for a in preds[l])) if preds[l] else set())
+            if new != dom[l]:
+                dom[l], changed = new, True
+    def later(a, b):                # a run can be at point b after point a
+        return (a[0] == b[0] and a[1] < b[1]) or b[0] in after_block[a[0]]
+    forward = {}                    # (block, position of the load) -> (offset, value)
+    for root, kind, label, position, at, value in accesses:
+        if kind != "store" or label in cyclic:
+            continue
+        s = (label, position)
+        for root2, kind2, label2, position2, at2, _ in accesses:
+            if root2 != root or kind2 != "load":
+                continue
+            l = (label2, position2)
+            if not (label in dom[label2] and (label != label2 or position < position2)):
+                continue
+            if any(r3 == root and k3 == "store" and (b3, p3) != s and later(s, (b3, p3)) and later((b3, p3), l)
+                   for r3, k3, b3, p3, _, _ in accesses):
+                continue
+            forward[l] = (at, value)
+    lines = []
+    for label, instructions in out:
+        lines.append(f"{label}:")
+        for position, ins in enumerate(instructions):
+            if (label, position) in forward:
+                at, value = forward[(label, position)]
+                m = re.match(rf"^({NAME}) = load (i\d+), ptr ({NAME})$", ins)
+                r, type_ = m.group(1), m.group(2)
+                root_at = instructions[position - 1].rsplit("i64 ", 1)[1]
+                lines.append(f"  %fwd.{tag(r)}.mem = load {type_}, ptr {m.group(3)}")
+                lines.append(f"  %fwd.{tag(r)}.hit = icmp eq i64 {root_at}, {at}")
+                lines.append(f"  {r} = select i1 %fwd.{tag(r)}.hit, {type_} {value}, {type_} %fwd.{tag(r)}.mem")
+            else:
+                lines.append("  " + ins)
+    return "\n".join(before + [header] + lines + after), good, len(forward)
 
 
 def scalar_arrays(text, limit=16, out_of_range="access"):
@@ -570,8 +898,9 @@ def prepare(text, nondet, listed=PURE_INPUTS):
 
 
 class Emitter:
-    def __init__(self, name, text, notes, overflow="wrap"):
+    def __init__(self, name, text, notes, overflow="wrap", arguments=()):
         self.name, self.notes = name, notes
+        self.arguments = set(arguments)   # the allocas offset_pointers made memories of i64 elements
         self.overflow, self.stops = overflow, 0
         self.globals = {}
         for m in re.finditer(r"^@([-\w.$]+) = .*?global (i\d+) (\S+),", text, re.M):
@@ -587,6 +916,7 @@ class Emitter:
         self.entry_lines = []
         self.externals = set()
         self.extra_params = []
+        self.memories = []    # arguments that are memories (offset_pointers)
         self.used = set()
         self.fresh = 0
 
@@ -794,6 +1124,27 @@ class Emitter:
             self.rename[self.v(result)] = name
             return
         if op == "alloca":
+            dynamic = re.match(r"^(i\d+), (i\d+) ([^,\s]+)(?:, align \d+)?$", rest)
+            if dynamic and result not in self.arguments:
+                # `alloca T, iW n` is n elements. It was taken for one, and mlir-opt --mem2reg
+                # then made every access to it an access to that one, in range or not.
+                if dynamic.group(3) != "1":
+                    raise Refused("alloca of a number of elements")
+                dynamic = None
+            if dynamic:
+                # offset_pointers: a memory of that many elements, an argument of the function
+                key, element, count = result[1:], dynamic.group(1), self.operand("i64", dynamic.group(3))
+                name = "%m_" + re.sub(r"[^\w]", "_", key)
+                self.roots[key] = (name, "?", element)
+                self.pointers[result] = (key, "?", None)
+                self.memories.append(f"{name}: memref<?x{element}> {{llvm.noalias}}")
+                k = len(self.memories)
+                out.append(f"  %ext{k} = memref.dim {name}, {self.constant('index', 0)} : memref<?x{element}>")
+                out.append(f"  %cnt{k} = arith.index_cast {count} : i64 to index")
+                out.append(f"  %fit{k} = arith.cmpi eq, %cnt{k}, %ext{k} : index")
+                out.append(f"  cf.cond_br %fit{k}, ^allocated_{k}, ^stop_other_extent")
+                out.append(f"^allocated_{k}:")
+                return
             type_ = rest.split(",")[0].strip()
             array = re.match(r"^\[(\d+) x (i\d+)\]$", type_)
             if array:
@@ -908,6 +1259,10 @@ class Emitter:
         if self.stops:
             body.append(["^stop_signed_overflow:", "  return"])
             self.notes.append(f"signed overflow: {self.stops} add/sub/mul end the run where they overflow")
+        if self.memories:
+            body.append(["^stop_other_extent:", "  return"])
+            self.notes.append(f"allocas: {len(self.memories)} arguments of any contents and of the "
+                              f"extent allocated; a run with another extent ends at the alloca")
         text = "\n".join("\n".join(b) for b in body)
         for old, new in self.rename.items():
             text = re.sub(re.escape(old) + r"(?![\w])", new, text)
@@ -915,6 +1270,7 @@ class Emitter:
         params = [(t, n) for t, n in params if re.search(re.escape(n) + r"(?![\w])", text)]
         args = [f"{n}: {t}" for t, n in params]
         args += [f"%oracle_{t}: memref<{ORACLE}x{t}>" for t in sorted(self.oracles)]
+        args += self.memories
         constants = []
         for (type_, value), name in sorted(self.constants.items(), key=lambda kv: kv[1]):
             constants.append(f"  {name} = arith.constant {value}" + ("" if type_ == "i1" else f" : {type_}"))
@@ -925,7 +1281,8 @@ class Emitter:
 
 
 def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap", calls="refuse",
-            arrays="memory", out_of_range="access", recursion="refuse"):
+            arrays="memory", out_of_range="access", recursion="refuse", cells="memory",
+            allocas="memory"):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
     def clang(std):
@@ -960,6 +1317,26 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
                           input=prepared, capture_output=True, text=True)
     if done.returncode != 0:
         raise Refused("opt: " + done.stderr[:400])
+    if cells == "typed":
+        typed, made = typed_cells(done.stdout)
+        if made:
+            notes.append(f"cells: {made} alloca of bytes, each only read and written as one integer "
+                         f"of its size, made locals")
+            done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
+                                  input=typed, capture_output=True, text=True)
+            if done.returncode != 0:
+                raise Refused("opt (after --cells=typed): " + done.stderr[:400])
+    arguments = ()
+    if allocas == "arguments":
+        offsets, arguments, forwarded = offset_pointers(done.stdout)
+        made = len(arguments)
+        if made:
+            notes.append(f"allocas: {made} of a number of bytes that is not a constant made arguments, "
+                         f"pointers into them offsets; a store forwarded to {forwarded} loads")
+            done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=verify", "-o", "-"],
+                                  input=offsets, capture_output=True, text=True)
+            if done.returncode != 0:
+                raise Refused("opt (after --allocas=arguments): " + done.stderr[:400])
     if arrays == "scalars":
         scalars, made, tests = scalar_arrays(done.stdout, 16, out_of_range)
         if made:
@@ -973,7 +1350,7 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
     if keep:
         with open(os.path.join(keep, base + ".ll"), "w") as f:
             f.write(done.stdout)
-    emitter = Emitter(name, done.stdout, notes, overflow)
+    emitter = Emitter(name, done.stdout, notes, overflow, arguments)
     text, params = emitter.emit()
     return name, text, notes, params
 
@@ -1030,6 +1407,15 @@ def main():
                     help="with --arrays=scalars, an index out of its range. access: the access is "
                          "written as it was, out of range. stop: the run ends there (not the same "
                          "program: C leaves such a run undefined)")
+    ap.add_argument("--cells", choices=["memory", "typed"], default="memory",
+                    help="memory: `alloca` of a number of bytes is a memref of bytes. typed: where "
+                         "it is the size of an integer and main only loads and stores that integer "
+                         "at it, it is a local of that type")
+    ap.add_argument("--allocas", choices=["memory", "arguments"], default="memory",
+                    help="memory: `alloca` of a number of bytes that is not a constant is refused. "
+                         "arguments: it is an argument of the function, a memory of any contents; "
+                         "pointers into it are offsets, and a store is forwarded to the loads it "
+                         "reaches (offset_pointers)")
     ap.add_argument("--keep-ll")
     ap.add_argument("--mlir-opt", help="path of mlir-opt: every converted file is passed through "
                                        "its --mem2reg (see promote)")
@@ -1047,7 +1433,8 @@ def main():
             try:
                 name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll, listed,
                                                       a.signed_overflow, a.calls, a.arrays,
-                                                      a.out_of_range, a.recursion)
+                                                      a.out_of_range, a.recursion, a.cells,
+                                                      a.allocas)
                 made = f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}"
                 made += "".join(f" --pure-input={n}" for n in a.pure_input)
                 if a.signed_overflow != "wrap":
@@ -1060,7 +1447,15 @@ def main():
                     made += f" --arrays={a.arrays}"
                     if a.out_of_range != "access":
                         made += f" --out-of-range={a.out_of_range}"
-                if a.mlir_opt:
+                if a.cells != "memory":
+                    made += f" --cells={a.cells}"
+                if a.allocas != "memory":
+                    made += f" --allocas={a.allocas}"
+                if a.mlir_opt and re.search(r"\[%ix\d+\] : memref<1x", text):
+                    # mem2reg takes every access to a memory of one element for an access to
+                    # that element: one at an index that is not a constant would lose its range.
+                    notes = notes + ["mem2reg: not applied, a cell is accessed at an index that is not a constant"]
+                elif a.mlir_opt:
                     cells = len(re.findall(r"= memref\.alloca\(", text))
                     promoted = promote(a.mlir_opt, text)
                     if promoted is None:

@@ -810,3 +810,18 @@ conversion with out-of-range reads as stops; a witness validator on any of these
 BenchExec reported swapping during the 900 s run, so its times are not reliable.
 
 Tests: `test/lit/term_piecewise_ranks.mlir`.
+
+## A state below an extent (2026-12-21)
+
+At the end of `invariantCandidates`: for each parameter that is the extent of a memory
+(`Parameter::Dimension`) and each state of its sort that a run at the cut may still read,
+sixteen at most, the candidate `s <u extent`. A program with no such parameter gets none,
+and its candidate lists are as they were. They are for the programs `convert.py
+--allocas=arguments` makes: the offset where a string's end was written is a state the
+loop does not move, and that it is in range is what, with `offset <= that state`, puts
+every access of the loop in range (O7). Like every invariant it is a suggestion, kept by
+Houdini where it is inductive and checked again with the certificate.
+
+Tests: `test/lit/term_alloca_argument.mlir` (without these candidates the first function
+is only proven under a condition).
+
