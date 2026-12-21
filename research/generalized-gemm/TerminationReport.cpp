@@ -74,6 +74,13 @@ static cl::opt<bool> farkasRanks(
 static cl::opt<bool> periodicRanks(
     "periodic-ranks", cl::init(true),
     cl::desc("search a modular distance by residue class (T2p) when the other families give none"));
+static cl::opt<unsigned> maxRankCandidates(
+    "max-rank-candidates", cl::init(96),
+    cl::desc("rank candidates the proposers may put to the solver for one function"));
+static cl::opt<bool> piecewiseRanks(
+    "piecewise-ranks", cl::init(false),
+    cl::desc("search a rank among the variables, their absolute values, minima, maxima and "
+             "distances (T6) when the other families give none"));
 static cl::opt<bool> perCutRanks(
     "per-cut-ranks", cl::init(true),
     cl::desc("search a linear rank per cut by Farkas' lemma (T5) for an SCC of several cuts, "
@@ -345,6 +352,8 @@ int main(int argc, char **argv) {
     options.limits.farkasRanks = farkasRanks && leastRounds != 0;
     options.limits.periodicRanks = periodicRanks;
     options.limits.perCutRanks = perCutRanks;
+    options.limits.piecewiseRanks = piecewiseRanks;
+    options.limits.maxRankCandidates = maxRankCandidates;
     options.limits.recurrentSets = recurrentSets;
     options.limits.maxInvariantCegisRounds = invariantCegisRounds;
     options.limits.maxInvariantCegisQueries = invariantCegisQueries;

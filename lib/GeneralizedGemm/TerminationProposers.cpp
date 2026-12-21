@@ -148,6 +148,8 @@ private:
   std::vector<Term> affineAtoms(llvm::ArrayRef<unsigned> component,
                                 llvm::ArrayRef<unsigned> inside);
   std::vector<std::pair<Term, std::string>>
+  piecewiseRanks(llvm::ArrayRef<unsigned> component, llvm::ArrayRef<unsigned> inside);
+  std::vector<std::pair<Term, std::string>>
   farkasRanks(llvm::ArrayRef<unsigned> component, llvm::ArrayRef<unsigned> inside);
   std::optional<Term> farkasRank(bool isSigned, llvm::ArrayRef<unsigned> inside,
                                  const std::set<unsigned> &strict);
@@ -1950,6 +1952,57 @@ Proposer::affineRanks(llvm::ArrayRef<unsigned> component,
   return out;
 }
 
+/// T6: values that may only go down, with no bound asked of the guard. Over the atoms of
+/// the affine search, read as signed numbers of w bits and written in w + 3: v and -v, |v|,
+/// then for two of them min, max, their negations and |a - b|. Each is within 2^w of zero,
+/// and 2^(w+1) is added, so the candidate is its own value as an unsigned number and goes
+/// down exactly where the value does. Nothing here is proved: attempt asks, path by path,
+/// whether the candidate goes down, and a candidate that goes down on some paths and never
+/// up on the others is the first component of a lexicographic rank, as for every family.
+std::vector<std::pair<Term, std::string>>
+Proposer::piecewiseRanks(llvm::ArrayRef<unsigned> component,
+                         llvm::ArrayRef<unsigned> inside) {
+  std::vector<std::pair<Term, std::string>> out;
+  std::vector<Term> atoms = affineAtoms(component, inside);
+  unsigned source = 1;
+  for (Term atom : atoms)
+    source = std::max(source, atom->sort.width);
+  const unsigned width = source + 3;
+  // A constant first: it is a rank exactly where no path of the SCC can be taken at all
+  // (while (0) { }), and then nothing varies and there is no atom to write another over.
+  out.push_back({terms.bv(APInt(width, 0)), "T6 piecewise, a constant"});
+  Term zero = terms.bv(APInt(width, 0));
+  Term bias = terms.bv(APInt::getOneBitSet(width, source + 1));
+  auto negated = [&](Term t) { return terms.binary(TermOp::Sub, zero, t); };
+  auto absolute = [&](Term t) {
+    return terms.ite(terms.icmp(Predicate::Slt, t, zero), negated(t), t);
+  };
+  auto add = [&](Term value, const char *what) {
+    out.push_back({terms.binary(TermOp::Add, value, bias),
+                   std::string("T6 piecewise, ") + what});
+  };
+  std::vector<Term> wide;
+  for (Term atom : atoms)
+    wide.push_back(extended(terms, atom, /*isSigned=*/true, width));
+  for (Term v : wide) {
+    add(v, "a variable");
+    add(negated(v), "a variable negated");
+  }
+  for (Term v : wide)
+    add(absolute(v), "an absolute value");
+  for (unsigned a = 0; a < wide.size(); ++a)
+    for (unsigned b = a + 1; b < wide.size(); ++b) {
+      Term less = terms.icmp(Predicate::Slt, wide[a], wide[b]);
+      Term low = terms.ite(less, wide[a], wide[b]), high = terms.ite(less, wide[b], wide[a]);
+      add(low, "a minimum");
+      add(high, "a maximum");
+      add(negated(low), "a minimum negated");
+      add(negated(high), "a maximum negated");
+      add(absolute(terms.binary(TermOp::Sub, wide[a], wide[b])), "a distance");
+    }
+  return out;
+}
+
 /// T3 by Farkas' lemma: a linear rank of the SCC, its coefficients solved for, not sampled
 /// and not listed.
 ///
@@ -2920,7 +2973,10 @@ bool Proposer::solveComponent(llvm::ArrayRef<unsigned> component,
          (!spent() && in.limits.farkasRanks && tryAll(farkasRanks(component, inside))) ||
          // T2p after everything: what had a rank before it keeps that rank and its queries.
          (!spent() && in.limits.periodicRanks &&
-          tryAll(periodicDistances(component, inside)));
+          tryAll(periodicDistances(component, inside))) ||
+         // T6 after everything, and only where asked for: nothing proved without it changes.
+         (!spent() && in.limits.piecewiseRanks &&
+          tryAll(piecewiseRanks(component, inside)));
 }
 
 bool Proposer::solve(llvm::ArrayRef<unsigned> current, std::vector<RankLevel> &out) {

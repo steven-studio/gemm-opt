@@ -402,5 +402,26 @@ class PureInputs(unittest.TestCase):
         self.assertEqual(convert.pure_input("ab", "", ("a*b",))[0], False)
 
 
+class NotOfIntegers(unittest.TestCase):
+    """What the emitter has no words for is refused: it used to end in an AttributeError,
+    and one such file ended a whole run."""
+    def test_select_of_pointers(self):
+        text = COUNT_TO.replace("  %inc = add nsw i32 %c.0, 1",
+                                "  %p = select i1 %cmp, ptr null, ptr null\n  %inc = add nsw i32 %c.0, 1")
+        with self.assertRaisesRegex(convert.Refused, "select that is not of integers"):
+            emit(text, "wrap")
+
+    def test_cast_of_a_vector(self):
+        text = COUNT_TO.replace("  %inc = add nsw i32 %c.0, 1",
+                                "  %w = zext <2 x i8> zeroinitializer to <2 x i32>\n  %inc = add nsw i32 %c.0, 1")
+        with self.assertRaisesRegex(convert.Refused, "zext that is not between integers"):
+            emit(text, "wrap")
+
+    def test_integers_are_as_before(self):
+        text = COUNT_TO.replace("  %inc = add nsw i32 %c.0, 1",
+                                "  %s = select i1 %cmp, i32 %c.0, i32 7\n  %inc = add nsw i32 %c.0, 1")
+        self.assertIn("arith.select", emit(text, "wrap")[0])
+
+
 if __name__ == "__main__":
     unittest.main()
