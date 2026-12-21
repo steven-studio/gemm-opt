@@ -558,6 +558,39 @@ class OffsetPointers(unittest.TestCase):
         self.assertNotIn("ptrtoint", text)
         self.assertNotIn("%ret = phi", text)
 
+    def test_a_difference_of_pointers_that_is_only_returned_is_dropped(self):
+        # strlen: return p - s
+        text = WALK.replace("  %r = ptrtoint ptr %p to i32",
+                            "  %a = ptrtoint ptr %p to i64\n  %b = ptrtoint ptr %0 to i64\n"
+                            "  %d = sub i64 %a, %b\n  %r = trunc i64 %d to i32")
+        text, made, _ = convert.offset_pointers(text)
+        self.assertEqual(made, ["%0"])
+        self.assertNotIn("ptrtoint", text)
+        self.assertNotIn("%d = sub", text)
+
+    def test_values_that_only_read_each_other_are_dropped(self):
+        # strrchr: the last place found, null at first, carried round the loop and returned
+        text = WALK.replace("  %1 = load i8, ptr %p, align 1",
+                            "  %last = phi ptr [ null, %make ], [ %seen, %while.body ]\n  %1 = load i8, ptr %p, align 1") \
+                   .replace("  %next = getelementptr inbounds i8, ptr %p, i32 1",
+                            "  %hit = icmp eq i8 %1, 47\n  %seen = select i1 %hit, ptr %p, ptr %last\n"
+                            "  %next = getelementptr inbounds i8, ptr %p, i32 1") \
+                   .replace("  %r = ptrtoint ptr %p to i32", "  %r = ptrtoint ptr %last to i32")
+        text, made, _ = convert.offset_pointers(text)
+        self.assertEqual(made, ["%0"])
+        self.assertNotIn("%last", text)
+        self.assertNotIn("%seen", text)
+
+    def test_arithmetic_that_can_end_a_run_stays(self):
+        # under --signed-overflow=stop a run ends where nsw arithmetic overflows; a division traps
+        for kept in ("%d = sub nsw i64 %a, %b", "%d = add nuw i64 %a, %b", "%d = sdiv i64 %a, %b"):
+            text = WALK.replace("  %r = ptrtoint ptr %p to i32",
+                                "  %a = ptrtoint ptr %p to i64\n  %b = ptrtoint ptr %0 to i64\n"
+                                f"  {kept}\n  %r = trunc i64 %d to i32")
+            out, made, _ = convert.offset_pointers(text)
+            self.assertEqual(made, [], kept)       # the memory is left: its pointer is made an integer
+            self.assertEqual(out, text, kept)
+
     def test_the_store_is_forwarded_and_the_load_stays(self):
         text, _, forwarded = convert.offset_pointers(WALK)
         body = self.body(text)

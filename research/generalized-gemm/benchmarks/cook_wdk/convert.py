@@ -391,8 +391,9 @@ def offset_pointers(text):
     at two types, or moved by a getelementptr of another element size.
 
     What main returns is not used by the conversion: `ret` is given 0 first, and then
-    what nothing uses any more is dropped (phi, getelementptr, casts, select, icmp: none
-    of them can stop a run), which is where a returned pointer goes.
+    what nothing that stays uses is dropped (phi, getelementptr, casts, select, icmp,
+    and arithmetic without nsw or nuw: none of them can stop a run), which is where a
+    returned pointer goes, and the difference of two pointers that is only returned.
     Returns (text, the allocas made arguments, loads a store was forwarded to)."""
     before, header, body, after = main_body(text)
     blocks = [(l, merge_switch(i)) for l, i in blocks_of(body)]
@@ -403,20 +404,30 @@ def offset_pointers(text):
     # 0. ret 0, and what is dead after it
     blocks = [(l, [re.sub(r"^ret (i\d+) .*$", r"ret \1 0", ins) for ins in instructions])
               for l, instructions in blocks]
-    DEAD = re.compile(rf"^({NAME}) = (?:phi|getelementptr|ptrtoint|inttoptr|bitcast|select|icmp|sext|zext|trunc) ")
-    while True:
-        used = set()
-        for _, instructions in blocks:
-            for ins in instructions:
-                m = re.match(rf"^({NAME}) = ", ins)
+    # What is dropped computes a value and can do nothing else. Arithmetic with nsw or nuw
+    # stays: under --signed-overflow=stop it is where a run ends. A division stays: it can trap.
+    DEAD = re.compile(rf"^({NAME}) = (?:phi|getelementptr|ptrtoint|inttoptr|bitcast|select|icmp|sext|zext|trunc"
+                      rf"|(?:add|sub|mul|shl)(?! n[su]w)|and|or|xor|lshr|ashr) ")
+    # Used is what an instruction that stays reads, and what those read in turn: values
+    # that only read each other (two phis of a pointer that is only returned) are not used.
+    made, used, work = {}, set(), []
+    for _, instructions in blocks:
+        for ins in instructions:
+            m = DEAD.match(ins)
+            if m:
+                made[m.group(1)] = ins
+            else:
                 names = re.findall(NAME, ins)
-                used.update(names[1:] if m else names)
-        kept = [(l, [ins for ins in instructions
-                     if not (DEAD.match(ins) and DEAD.match(ins).group(1) not in used)])
-                for l, instructions in blocks]
-        if kept == blocks:
-            break
-        blocks = kept
+                work += names[1:] if re.match(rf"^({NAME}) = ", ins) else names
+    while work:
+        n = work.pop()
+        if n not in used:
+            used.add(n)
+            if n in made:
+                work += re.findall(NAME, made[n])[1:]
+    blocks = [(l, [ins for ins in instructions
+                   if not (DEAD.match(ins) and DEAD.match(ins).group(1) not in used)])
+              for l, instructions in blocks]
 
     # 1. the memories, and the pointers into each
     root_of, size_of = {}, {}

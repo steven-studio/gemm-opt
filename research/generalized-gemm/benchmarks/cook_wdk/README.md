@@ -573,7 +573,8 @@ A memory is left as it was, and refused, where a pointer into it does anything e
 passed to a call, stored, converted to an integer, selected, compared or joined by a phi
 with a pointer that is not into it, read at two types, moved by a getelementptr of
 another element size. What main returns is not used by the conversion: `ret` is given 0,
-and a phi, getelementptr, cast, select or icmp that nothing uses any more is dropped.
+and what no instruction that stays uses is dropped: a phi, getelementptr, cast, select or
+icmp, and (since the section below) arithmetic that cannot end a run.
 
 With it the proposer has one more kind of invariant candidate, made only for a program
 with a memory whose extent is a parameter: "a state is below the extent"
@@ -601,3 +602,33 @@ a dynamic extent; the 2 others count as unknown. No witness was validated.
 
 Tests: `convert_test.py` (class `OffsetPointers`) and
 `test/lit/term_alloca_argument.mlir`.
+
+## `--allocas=arguments`: what nothing uses is dropped (2026-12-21, on the section above)
+
+Not for this benchmark. Of the 22 `MainHeap` tasks still refused for a phi of pointers,
+20 had a pointer into the memory made an integer or joined with null, and in 19 of them
+by something only main's return read: `return p - s` (two `ptrtoint` and a `sub`), or
+the last place found, null at first, carried round the loop by two phis that read each
+other. The step that drops what is dead after `ret` is given 0 looked one instruction at
+a time and at no arithmetic. Now: what no instruction that stays reads, directly or
+through others that are dropped, goes; and `add`, `sub`, `mul`, `shl` without `nsw` or
+`nuw`, `and`, `or`, `xor`, `lshr`, `ashr` are among what may go. Arithmetic with `nsw` or
+`nuw` stays (under `--signed-overflow=stop` a run ends where it overflows), and so does a
+division (it can trap). Only inside `offset_pointers`, so only with the option.
+
+Measured as in the section above (60 s wall, 4 at a time; the answers at 900 s of the
+section above kept for the tasks whose outcome at 60 s is the same):
+
+| | proven | refuted | against the expected answer |
+|---|---|---|---|
+| `Heap-Termination.set`, 218 tasks, before | 92 | 7 | 0 |
+| the same, now | 108 | 7 | 0 |
+| the 887 tasks of the other sets, before | 337 | 143 | 0 |
+| the same, now | 342 | 143 | 0 |
+
+No task with an answer lost it. 18 and 7 tasks are converted that were refused: 16 and 5
+proven, 2 and 2 proven under a condition. Of the MLIR files made before, 142 of 145 and
+623 of 623 are byte for byte the same after the first line; the 3 others (dietlibc's
+`strlen`, `strspn`, `strcspn`) lost a counter nothing read, and are proven as before. Of
+the 202 `MainHeap` tasks of SV-COMP 2026: 210 points (178 before). No witness was
+validated.
