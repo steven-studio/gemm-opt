@@ -1028,6 +1028,16 @@ class NoValue(unittest.TestCase):
         self.assertEqual(notes, ["undef of type i32: parameter %undef1"])
         self.assertIn("%undef1: i32", text)
 
+    def test_the_reading_of_the_benchmark_is_never_the_default(self):
+        import inspect
+        self.assertEqual(inspect.signature(convert.Emitter.__init__).parameters["undef"].default, "refuse")
+        self.assertEqual(inspect.signature(convert.convert).parameters["undef"].default, "refuse")
+        # nothing in the converter names the mode but the option, its two tests and its texts
+        source = open(convert.__file__).read()
+        self.assertEqual(len(re.findall(r'undef\s*!=\s*"parameter"', source)), 2)
+        self.assertEqual(len(re.findall(r'undef\s*=\s*"parameter"', source)), 0)
+        self.assertIn('default="refuse"', source[source.index('"--undef"'):source.index('"--undef"') + 80])
+
     def test_an_uninitialised_pointer_read_as_an_integer(self):
         text = NO_VALUE.replace("VALUE", "%n").replace("join:\n", "join:\n  %n64 = ptrtoint ptr undef to i64\n  %n = trunc i64 %n64 to i32\n", 1)
         text = text.replace("  %n64 = ptrtoint ptr undef to i64\n  %n = trunc i64 %n64 to i32\n  %r = phi",

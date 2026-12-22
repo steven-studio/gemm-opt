@@ -396,9 +396,26 @@ says of `undef` that it "can arbitrarily change its value over its live range" a
 "branching on an undefined value is undefined behavior"; a parameter is one value at every
 use and every time round a cycle. `poison` is stronger (most instructions pass it on; it
 is undefined behaviour as the condition of a `br`), and `freeze` gives "an arbitrary, but
-fixed, value", which is not written either. `--undef=parameter` is the old reading, and
-the one the files of this benchmark were made with (`ioctl`: an uninitialised pointer read
-as an integer): its sources read locals before they are written, as `// nondet` says.
+fixed, value", which is not written either.
+
+`--undef=parameter` is a compatibility mode for this benchmark only, and is in force only
+where it is given on the command line (or as `undef="parameter"` to `convert`): nothing
+chooses it, and a refusal never falls back to it. It is the old reading, the one the
+files of this benchmark here were made with (`ioctl`: an uninitialised pointer read as an
+integer): its sources read locals before they are written, as `// nondet` says. What it
+does not say of a program, so that an answer got with it is not an answer for that
+program in general:
+
+- one parameter is one value for the whole run; `undef` may be another value at each use
+  and each time round a cycle, so a run in which it changes is not in the model (a proof
+  of termination does not cover it);
+- a branch on `undef` or `poison` is undefined behaviour in LLVM, and comes from a read C
+  leaves undefined or unspecified; the model takes the branch one way or the other and
+  goes on, so a refutation may be of a run the program need not have;
+- `poison` is treated as `undef`, though it is passed on by the instructions that use it.
+
+It is not to be used for SV-COMP tasks, and the scripts that run them do not pass it.
+A file made with it says so in its first line (`--undef=parameter`).
 A local of `main` itself that is read before it is written is still one parameter.
 
 Calls to functions without a body (since 2026-12-22; until then a call with no result was

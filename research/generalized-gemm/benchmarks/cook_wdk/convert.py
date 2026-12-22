@@ -1823,9 +1823,11 @@ def main():
     ap.add_argument("--undef", choices=["refuse", "parameter"], default="refuse",
                     help="refuse: a file with an undef or poison value in main is refused (each use "
                          "of undef may see another value, and a branch on it is undefined). "
-                         "parameter: each is one more parameter, one value for the whole run; the "
-                         "reading of this benchmark's sources, whose locals are read before they "
-                         "are written (\"// nondet\"), and how its files here were made")
+                         "parameter: a compatibility mode for this benchmark only, never chosen "
+                         "unless given here: each is one more parameter, one value for the whole "
+                         "run (the reading of its sources, whose locals are read before they are "
+                         "written, \"// nondet\", and how its files here were made). Not for "
+                         "SV-COMP tasks: see README.md for what it does not say of a program")
     ap.add_argument("--keep-ll")
     ap.add_argument("--mlir-opt", help="path of mlir-opt: every converted file is passed through "
                                        "its --mem2reg (see promote)")
