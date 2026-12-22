@@ -959,6 +959,86 @@ class Lifetimes(unittest.TestCase):
                 self.assertIn(why, str(raised.exception), name)
 
 
+# Programs with a local of a block, or a volatile object, each with what is refused in it.
+SCOPES = {
+    "written_each_time": ("""extern int __VERIFIER_nondet_int(void);
+int main(void) { int r = __VERIFIER_nondet_int(); while (r > 0) { int x; x = r - 1; r = x; } return 0; }
+""", None),
+    "entered_once": ("""int main(void) { int x; while (x != 0) { x = 0; } return 0; }
+""", None),
+    "kept_from_the_time_before": ("""int main(void) { int first = 1; int r = 1;
+  while (r != 0) { int x; if (first) x = 5; else x = x - 1; first = 0; r = x; } return 0; }
+""", "scope: %x, a local of main, is a new object each time its block is entered"),
+    "kept_and_never_zero": ("""int main(void) { int first = 1; int r = 1;
+  while (r != 0) { int x; if (first) x = 1; first = 0; r = x; } return 0; }
+""", "scope: %x, a local of main, is a new object each time its block is entered"),
+    "array_kept": ("""int main(void) { int first = 1; int r = 1;
+  while (r != 0) { int a[2]; if (first) { a[0] = 3; a[1] = 0; } else a[0] = a[0] - 1; first = 0; r = a[0]; } return 0; }
+""", "scope: %a, a local of main, is a new object each time its block is entered"),
+    "kept_in_a_function": ("""int f(void) { int first = 1; int r = 1;
+  while (r != 0) { int x; if (first) x = 5; else x = x - 1; first = 0; r = x; } return 0; }
+int main(void) { return f(); }
+""", "scope: %x, a local of f, is a new object each time its block is entered"),
+    # refused though right: a store to one element is not a store of the whole
+    "array_written_each_time": ("""extern int __VERIFIER_nondet_int(void);
+int main(void) { int r = __VERIFIER_nondet_int();
+  while (r > 0) { int a[2]; a[0] = r - 1; a[1] = 0; r = a[0] + a[1]; } return 0; }
+""", "scope: %a, a local of main, is a new object each time its block is entered"),
+    "used_after_its_block": ("""int main(void) { int *p; { int x = 0; p = &x; } while (*p) { } return 0; }
+""", "scope: %x, a local of main, is used after its block was left"),
+    "volatile_global": ("""volatile int v;
+int main(void) { while (v) { } return 0; }
+""", "volatile: an access to an object that may change between two reads of it"),
+    "volatile_local": ("""int main(void) { volatile int v = 0; while (v) { } return 0; }
+""", "volatile: "),
+    "volatile_through_a_pointer": ("""int main(void) { int a = 4; volatile int *p = &a; a = a - 4; if (*p != 0) { return 1; } return 0; }
+""", "volatile: "),
+    "volatile_in_a_function_not_called": ("""volatile int v;
+int g(void) { return v; }
+int main(void) { return 0; }
+""", "volatile: "),
+    "volatile_struct_copy": ("""struct S { int a[8]; };
+volatile struct S s; struct S t;
+int main(void) { t = s; return 0; }
+""", "volatile: "),
+}
+
+
+class Scopes(unittest.TestCase):
+    """The local of a block is a new object each time the block is entered; a volatile
+    object may change between two reads."""
+    def test_what_is_volatile(self):
+        for line in ("%0 = load volatile i32, ptr @v, align 4", "store volatile i32 0, ptr %v, align 4",
+                     "%1 = load atomic volatile i32, ptr @v seq_cst, align 4",
+                     "%2 = atomicrmw volatile add ptr @v, i32 1 seq_cst",
+                     "%3 = cmpxchg volatile ptr @v, i32 0, i32 1 seq_cst seq_cst",
+                     "%4 = cmpxchg weak volatile ptr @v, i32 0, i32 1 seq_cst seq_cst",
+                     "call void @llvm.memcpy.p0.p0.i64(ptr align 4 @t, ptr align 4 @s, i64 32, i1 true)",
+                     "call void @llvm.memset.p0.i64(ptr align 4 @t, i8 0, i64 32, i1 true)"):
+            with self.assertRaises(convert.Refused, msg=line):
+                convert.no_volatile("define i32 @main() {\n  " + line + "\n  ret i32 0\n}\n")
+        for line in ("%0 = load i32, ptr @volatile, align 4", "store i32 0, ptr %volatile.addr, align 4",
+                     "call void @llvm.memcpy.p0.p0.i64(ptr align 4 @t, ptr align 4 @s, i64 32, i1 false)"):
+            convert.no_volatile("define i32 @main() {\n  " + line + "\n  ret i32 0\n}\n")
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/clang"), "no clang of LLVM 18")
+    def test_the_programs(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            for name, (source, why) in SCOPES.items():
+                path = os.path.join(d, name + ".c")
+                with open(path, "w") as f:
+                    f.write(source)
+                args = dict(listed=("nondet", "__VERIFIER_nondet_*"), calls="inline", cells="typed", allocas="arguments",
+                            arrays="scalars")
+                if why is None:
+                    self.assertIn("func.func @wdk_" + name, convert.convert(path, "/usr/lib/llvm-18/bin", "call", **args)[1], name)
+                    continue
+                with self.assertRaises(convert.Refused, msg=name) as raised:
+                    convert.convert(path, "/usr/lib/llvm-18/bin", "call", **args)
+                self.assertIn(why, str(raised.exception), name)
+
+
 # r = c ? 7 : <no value>;  while (r > 0) r--;   (after mem2reg)
 NO_VALUE = """define dso_local i32 @main(i32 %nd.c) #0 {
 entry:
