@@ -380,6 +380,26 @@ anything else:
    call of `exit`, C11 5.1.2.2.3, which calls the registered functions first), or has a
    constructor (it runs before `main`). The registered function is not converted, so the
    file is refused whether that function returns or not.
+5. A local of an inlined function is a local of `main` afterwards, and LLVM's inliner marks
+   where its lifetime starts and ends (`llvm.lifetime.start`, `llvm.lifetime.end`). The
+   markers were dropped unread until 2026-12-22. Now a file is refused (`check_lifetimes`)
+   where such a local is used after its lifetime has ended (a pointer to it outlived the
+   call), is read before it is written in the function (C gives no value; here it was
+   what an earlier call had left, or one value for the whole run), has its address stored,
+   passed on, compared or made an integer, or is pointed to by a pointer that may point
+   elsewhere too. A store counts as a write only if it is to the local itself and of its
+   whole size, so a local written piece by piece and then read is refused too.
+
+`undef`, `poison` and `freeze` (since 2026-12-22): a file with one of them in `main` is
+refused. Until then `undef` and `poison` were each one more parameter. LLVM's reference
+says of `undef` that it "can arbitrarily change its value over its live range" and that
+"branching on an undefined value is undefined behavior"; a parameter is one value at every
+use and every time round a cycle. `poison` is stronger (most instructions pass it on; it
+is undefined behaviour as the condition of a `br`), and `freeze` gives "an arbitrary, but
+fixed, value", which is not written either. `--undef=parameter` is the old reading, and
+the one the files of this benchmark were made with (`ioctl`: an uninitialised pointer read
+as an integer): its sources read locals before they are written, as `// nondet` says.
+A local of `main` itself that is read before it is written is still one parameter.
 
 Calls to functions without a body (since 2026-12-22; until then a call with no result was
 dropped, and one that returned an integer outside every cycle was a parameter, whatever
