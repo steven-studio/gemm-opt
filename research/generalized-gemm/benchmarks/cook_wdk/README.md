@@ -388,7 +388,8 @@ convert to the same bytes as before (`mlir-call-pure/`, compared after this chan
 `--arrays=scalars` they convert too, and no array of theirs is changed).
 
 `--arrays=scalars` works on the LLVM IR after mem2reg. An array it takes is a local
-`[N x iW]` of `main` or a global `[N x iW]` with a constant initializer, N at most 16,
+`[N x iW]` of `main` or a global `[N x iW]` with a constant initializer, N at most 16
+(`--arrays-limit N` for another bound, 1 or more; only 16 was measured),
 whose address goes nowhere but into loads and stores through an index: a call given the
 pointer, a phi or a store of it, or an offset from an offset leaves the array as it was.
 Each element becomes a local. A local array's elements start at fresh arguments of the

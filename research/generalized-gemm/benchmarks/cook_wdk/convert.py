@@ -3,7 +3,8 @@
 
     convert.py --clang-dir DIR --out DIR [--nondet call|oracle] [--pure-input NAME]...
                [--signed-overflow wrap|stop] [--calls refuse|inline [--recursion refuse|loop]]
-               [--arrays memory|scalars [--out-of-range access|stop]] [--cells memory|typed]
+               [--arrays memory|scalars [--arrays-limit N] [--out-of-range access|stop]]
+               [--cells memory|typed]
                [--allocas memory|arguments] file.c ...
 
 One MLIR function @wdk_<name> per C file, from its main(). What the conversion decides:
@@ -51,7 +52,8 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     itself is first given to LLVM's tail call elimination (loop_recursion). Where that
     leaves it with no call to itself it is a loop, and is inlined; otherwise its call
     stays and is refused. Functions that call each other are not looked at.
-  * --arrays=scalars (not for this benchmark): an array of 16 integers at most that main
+  * --arrays=scalars (not for this benchmark): an array of 16 integers at most
+    (--arrays-limit N: of N) that main
     only reads and writes by index, a local or a global of the file, is that many locals
     (scalar_arrays). An index that is not a constant is tested: in range, a select over
     the locals; out of range, the access as it was written, to an array of that size, so
@@ -1338,7 +1340,7 @@ class Emitter:
 
 def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap", calls="refuse",
             arrays="memory", out_of_range="access", recursion="refuse", cells="memory",
-            allocas="memory"):
+            allocas="memory", arrays_limit: int = 16):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
     def clang(std):
@@ -1396,9 +1398,9 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
             if done.returncode != 0:
                 raise Refused("opt (after --allocas=arguments): " + done.stderr[:400])
     if arrays == "scalars":
-        scalars, made, tests = scalar_arrays(done.stdout, 16, out_of_range)
+        scalars, made, tests = scalar_arrays(done.stdout, arrays_limit, out_of_range)
         if made:
-            notes.append(f"arrays: {made} of 16 elements at most made locals; {tests} accesses by an "
+            notes.append(f"arrays: {made} of {arrays_limit} elements at most made locals; {tests} accesses by an "
                          f"index that is not a constant, each behind a test of its range"
                          + (", out of which the run ends" if out_of_range == "stop" else ""))
             done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
@@ -1457,10 +1459,22 @@ def main():
                          "and its call is refused. loop: it is first given to LLVM's tail call "
                          "elimination; where that leaves no call to itself it is a loop, and inlined")
     ap.add_argument("--arrays", choices=["memory", "scalars"], default="memory",
-                    help="memory: an array is a memref. scalars: an array of 16 integers at most "
-                         "that main only reads and writes by index (a local, or a global of the "
-                         "file) is that many locals; an index that is not a constant is tested, "
+                    help="memory: an array is a memref. scalars: an array of --arrays-limit integers "
+                         "at most that main only reads and writes by index (a local, or a global of "
+                         "the file) is that many locals; an index that is not a constant is tested, "
                          "and out of its range the access stays an access out of range")
+    def elements(text):
+        try:
+            n = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{text!r} is not a number of elements")
+        if n <= 0:
+            raise argparse.ArgumentTypeError(f"{n} is not a number of elements: it has to be 1 or more")
+        return n
+    ap.add_argument("--arrays-limit", type=elements, default=16, metavar="N",
+                    help="with --arrays=scalars, the most elements of an array that is made locals "
+                         "(default: %(default)s). An access by an index that is not a constant is "
+                         "written as a test of each element, so the program grows with N")
     ap.add_argument("--out-of-range", choices=["access", "stop"], default="access",
                     help="with --arrays=scalars, an index out of its range. access: the access is "
                          "written as it was, out of range. stop: the run ends there (not the same "
@@ -1492,7 +1506,7 @@ def main():
                 name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll, listed,
                                                       a.signed_overflow, a.calls, a.arrays,
                                                       a.out_of_range, a.recursion, a.cells,
-                                                      a.allocas)
+                                                      a.allocas, a.arrays_limit)
                 made = f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}"
                 made += "".join(f" --pure-input={n}" for n in a.pure_input)
                 if a.signed_overflow != "wrap":
@@ -1503,6 +1517,8 @@ def main():
                     made += f" --recursion={a.recursion}"
                 if a.arrays != "memory":
                     made += f" --arrays={a.arrays}"
+                    if a.arrays_limit != 16:
+                        made += f" --arrays-limit={a.arrays_limit}"
                     if a.out_of_range != "access":
                         made += f" --out-of-range={a.out_of_range}"
                 if a.cells != "memory":
