@@ -720,6 +720,110 @@ class PureInputs(unittest.TestCase):
         self.assertEqual(convert.pure_input("ab", "", ("a*b",))[0], False)
 
 
+# int main(void) { int x = 1; CALL; while (x == 0) { } return 0; }   (clang 18 -O0, x in memory)
+EXTERNAL = """define dso_local i32 @main() #0 {
+entry:
+  %retval = alloca i32, align 4
+  %x = alloca i32, align 4
+  store i32 0, ptr %retval, align 4
+  store i32 1, ptr %x, align 4
+  CALL
+  br label %while.cond
+
+while.cond:
+  %0 = load i32, ptr %x, align 4
+  %cmp = icmp eq i32 %0, 0
+  br i1 %cmp, label %while.body, label %while.end
+
+while.body:
+  br label %while.cond
+
+while.end:
+  ret i32 0
+}
+
+DECLARE
+"""
+
+
+def external(call, declare):
+    return EXTERNAL.replace("CALL", call).replace("DECLARE", declare)
+
+
+class ExternalCalls(unittest.TestCase):
+    """A call to a function without a body is not left out because its result is not used."""
+    def refused(self, text, *words, nondet="call", listed=convert.PURE_INPUTS):
+        with self.assertRaises(convert.Refused) as raised:
+            convert.prepare(text, nondet, listed)
+        for word in words:
+            self.assertIn(word, str(raised.exception))
+
+    def test_memset_memcpy_memmove(self):
+        # __builtin_memset(&x, 0, sizeof x): dropped, x stayed 1 and the loop was never
+        # entered (a wrong true); with a byte of 1 in place of x = 0, a wrong false
+        self.refused(external("call void @llvm.memset.p0.i64(ptr align 4 %x, i8 0, i64 4, i1 false)",
+                              "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"),
+                     "llvm.memset.p0.i64", "writes memory")
+        for name in ("llvm.memcpy.p0.p0.i32", "llvm.memmove.p0.p0.i32"):
+            self.refused(external(f"call void @{name}(ptr align 4 %x, ptr align 4 @zero, i32 4, i1 false)",
+                                  f"declare void @{name}(ptr, ptr, i32, i1)"), name, "writes memory")
+        # the library's own, whose result (the pointer) is not used
+        for name in ("memset", "memcpy", "memmove"):
+            self.refused(external(f"%call = call ptr @{name}(ptr noundef %x, ptr noundef @zero, i64 noundef 4)",
+                                  f"declare ptr @{name}(ptr noundef, ptr noundef, i64 noundef)"), name, "writes memory")
+
+    def test_an_unknown_function_that_returns_nothing(self):
+        # extern void init(int *); init(&x);   may store 0 to x; may not come back
+        self.refused(external("call void @init(ptr noundef %x)", "declare void @init(ptr noundef)"),
+                     "init", "without a body", "may write memory", "signal handler", "not come back")
+        # and with no argument: globals, atexit, signal are within its reach
+        self.refused(external("call void @tick()", "declare void @tick()"), "tick", "without a body")
+        self.refused(external("call void @tick()", "declare void @tick()"), "tick", nondet="oracle")
+
+    def test_an_unknown_function_that_returns_a_pointer(self):
+        self.refused(external("%call = call ptr @signal(i32 noundef 6, ptr noundef @h)",
+                              "declare ptr @signal(i32 noundef, ptr noundef)"), "signal", "returns ptr")
+
+    def test_an_unknown_function_that_returns_an_integer_is_a_call(self):
+        # extern int get(int *); x = get(&x);  outside every cycle: not a parameter, a call
+        # that the analysis refuses (it was a parameter: any value, nothing else done)
+        text, notes = convert.prepare(external("%call = call i32 @get(ptr noundef %x)\n  store i32 %call, ptr %x, align 4",
+                                               "declare i32 @get(ptr noundef)"), "call")
+        self.assertIn("call i32 @__external_get.i32()", text)
+        self.assertNotIn("%nd.get", text)
+        self.assertEqual(notes, ["get() outside every cycle: external call (not on the list of pure inputs)"])
+        mlir = convert.Emitter("f", text, notes).emit()[0]
+        self.assertIn("func.func private @external_get_i32() -> i32\n", mlir)
+        self.assertNotIn("gg.pure_input", mlir)
+
+    def test_a_pure_input_is_as_before(self):
+        text, notes = convert.prepare(external("%call = call i32 @nondet()\n  store i32 %call, ptr %x, align 4",
+                                               "declare i32 @nondet(...)"), "call")
+        self.assertIn("@main(i32 %nd.x, i32 %nd.nondet1)", text)
+        self.assertEqual(notes, ["nondet() outside every cycle: parameter %nd.nondet1"])
+
+    def test_the_oracle_reads_every_function_as_before(self):
+        # --nondet=oracle is the reading of the benchmark this converter was written for
+        text, notes = convert.prepare(external("%call = call i32 @get()\n  store i32 %call, ptr %x, align 4",
+                                               "declare i32 @get()"), "oracle")
+        self.assertEqual(notes, ["get() outside every cycle: parameter %nd.get1"])
+
+    def test_a_pure_input_that_returns_nothing_or_takes_a_pointer(self):
+        star = ("nondet", "__VERIFIER_nondet_*")
+        # void __VERIFIER_nondet_memory(void *, size_t): the name is on the list, and it writes
+        self.refused(external("call void @__VERIFIER_nondet_memory(ptr noundef %x, i64 noundef 4)",
+                              "declare void @__VERIFIER_nondet_memory(ptr noundef, i64 noundef)"),
+                     "__VERIFIER_nondet_memory", "pure input returns an integer", listed=star)
+        self.refused(external("%call = call i32 @__VERIFIER_nondet_fill(ptr noundef %x)",
+                              "declare i32 @__VERIFIER_nondet_fill(ptr noundef)"),
+                     "__VERIFIER_nondet_fill", "with a pointer", listed=star)
+
+    def test_markers_are_dropped(self):
+        text, notes = convert.prepare(external("call void @llvm.donothing()", "declare void @llvm.donothing()"), "call")
+        self.assertNotIn("call", convert.main_body(text)[2].__str__())
+        self.assertEqual(notes, ["call to llvm.donothing dropped (no effect on a run)"])
+
+
 class NotOfIntegers(unittest.TestCase):
     """What the emitter has no words for is refused: it used to end in an AttributeError,
     and one such file ended a whole run."""
