@@ -848,6 +848,46 @@ Proposer::CandidateList Proposer::invariantCandidates(unsigned cut) {
       }
     }
   }
+  // Sums with an extent d that is a parameter, for the states a run at the cut may still read
+  // and that a loop carries: a state x of d's width and a narrower state y, extended with its
+  // sign and without. They are an offset into the memory and the count of what is left of it,
+  // an int beside a 64-bit offset, and relation 6 makes sums only of variables of one width.
+  // Going up (dst++ while n--): x + y == d. Going down from the last element (dst-- while
+  // n--): x + 1 == y, and y <= d, unsigned, which puts x below d.
+  // Sixty at most, after everything else, and none for a program with no such extent.
+  // (Not made: x + y + 1 == d for two states of d's width, one offset going down as the other
+  // goes up. Tried on SV-COMP's cstrcpy_mixed_alloca, the one task found that needs it: kept,
+  // it left the checker's O4 of the rank undecided by the solver, where without it the
+  // program is proven under a condition.)
+  {
+    auto found = live.find(cut);
+    unsigned made = 0;
+    auto carried = [&](unsigned id) { return program.state[id].loopCarried && program.state[id].sort.kind == Sort::BV; };
+    for (const Parameter &p : program.parameters) {
+      if (p.kind != Parameter::Dimension || p.sort.kind != Sort::BV || found == live.end())
+        continue;
+      Term extent = terms.param(p.id, p.sort), one = terms.bv(APInt(p.sort.width, 1));
+      for (unsigned x : found->second) {
+        if (!carried(x) || program.state[x].sort != p.sort)
+          continue;
+        Term offset = terms.state(x, p.sort);
+        for (unsigned y : found->second) {
+          const StateVar &other = program.state[y];
+          if (!carried(y))
+            continue;
+          if (other.sort.width < p.sort.width && made + 6 <= 60) {
+            Term count = terms.state(y, other.sort);
+            for (Term wide : {terms.sext(count, p.sort.width), terms.zext(count, p.sort.width)}) {
+              addFact(terms.icmp(Predicate::Eq, terms.binary(TermOp::Add, offset, wide), extent));
+              addFact(terms.icmp(Predicate::Eq, terms.binary(TermOp::Add, offset, one), wide));
+              addFact(terms.icmp(Predicate::Ule, wide, extent));
+            }
+            made += 6;
+          }
+        }
+      }
+    }
+  }
   candidatesMade += out.size();
   return out;
 }
