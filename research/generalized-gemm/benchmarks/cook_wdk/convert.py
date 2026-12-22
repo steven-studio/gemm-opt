@@ -22,9 +22,12 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     parameter: every scalar local gets a parameter stored into it at entry, and mem2reg
     leaves the parameter where no assignment came first.
   * assume(c) is `if (!c) return 0;` (prelude.h): a run on which c is false ends at once.
-  * A call to a function that has no body (nondet(), READ_PORT_UCHAR()) returns any value:
-      - at a place the program passes once at most (no cycle): one more parameter, exactly;
-      - in a cycle, --nondet=call: a call to an external MLIR function, as written. The
+  * A call to a function that has no body and returns an integer (nondet(),
+    READ_PORT_UCHAR()):
+      - a pure input (below) at a place the program passes once at most (no cycle): one
+        more parameter, exactly. With --nondet=oracle every such function is read so, the
+        benchmark's reading of its sources;
+      - otherwise, --nondet=call: a call to an external MLIR function, as written. The
         declaration says what the function is, by one rule on its name and its call
         (pure_input below), the same for every file:
           * `gg.pure_input` where the name is on the list of pure inputs (nondet, and
@@ -37,10 +40,15 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
           * no attribute otherwise: min(a, b) is a function of its arguments and
             READ_PORT_UCHAR(port) reads a device, and nothing here says what either may
             do. The arguments are not passed on: such a call is refused by the analysis
-            either way;
+            either way, in a cycle or not;
       - in a cycle, --nondet=oracle: memref.load of an unknown array of 2^32 elements at a
         32-bit counter that the call increments: never out of bounds, and the values come
         round again after 2^32 calls (an approximation: see README.md).
+  * A call to a function that has no body and returns nothing, or something that is not
+    an integer, is refused (it was dropped where it returned nothing, until 2026-12-22):
+    that its result is not used says nothing of what it does. So are memset, memcpy and
+    memmove (their writes are not converted), a pure input that returns nothing, and a
+    pure input that is given a pointer. Only LLVM's markers are dropped (NO_EFFECT).
   * A call to a function the file defines is refused (--calls=refuse, the default: the
     benchmark has none). --calls=inline (not for this benchmark): LLVM's inliner puts the
     body in place of the call before anything else is done (a recursive function stays a
@@ -197,8 +205,9 @@ def functions_of(text):
 #                   signal handlers" (POSIX _Exit; C11 7.22.4.5)
 # Assumed of the environment, and checked by nothing: these names are the C library's (the
 # file only declares them); a function without a body that the file calls sets no signal
-# handler and registers nothing with atexit (an unknown external function could do either:
-# not handled, see README.md); a write to stderr comes back.
+# handler and registers nothing with atexit (prepare refuses a call to one that returns no
+# integer, and leaves one that does an external call, which the analysis refuses); a write
+# to stderr comes back.
 # That a function is declared noreturn is not on this list: it says the function does not
 # come back, not that the process ends (void spin(void) { for (;;); } can be declared so).
 HANDLERS = ("signal", "sigaction", "bsd_signal", "sysv_signal", "sigset", "sigvec")
@@ -948,6 +957,26 @@ def pure_input(callee, arguments, listed):
     return True, ""
 
 
+# Calls to functions without a body that do nothing to a run: markers for the optimiser.
+NO_EFFECT = ("llvm.lifetime.", "llvm.dbg.", "llvm.donothing")
+# Functions without a body whose only effect is a write to memory they are given, and that
+# come back (the C library's, and LLVM's intrinsics of the same names). What they write is
+# not converted yet, so a call is refused, by a reason of its own.
+MEMORY_WRITERS = ("memset", "memcpy", "memmove", "llvm.memset.", "llvm.memcpy.", "llvm.memmove.")
+
+
+def external_call(callee, ret, pure):
+    """Why a call to a function without a body, with no result or one that is not an integer,
+    is refused. It was dropped where it had no result until 2026-12-22."""
+    if callee in MEMORY_WRITERS or callee.startswith(tuple(n for n in MEMORY_WRITERS if n.endswith("."))):
+        return f"call to {callee}: it writes memory, and the write is not converted"
+    if pure:
+        return (f"call to {callee}, on the list of pure inputs, returns {ret}: a pure input returns "
+                f"an integer and does nothing else")
+    return (f"call to {callee}, a function without a body that returns {ret}: it may write memory, "
+            f"register a function, set a signal handler, or not come back")
+
+
 def prepare(text, nondet, listed=PURE_INPUTS):
     """The -O0 module with main()'s nondeterminism made explicit (see the module comment)."""
     declared = set(re.findall(r"^declare [^@]*@([-\w.$]+)\(", text, re.M))
@@ -973,13 +1002,19 @@ def prepare(text, nondet, listed=PURE_INPUTS):
             if m and m.group(3) in declared:
                 result, ret, callee = m.group(1), m.group(2), m.group(3)
                 ret = " ".join(w for w in ret.replace("(...)", "").split() if w not in FLAGS)
-                if ret == "void" or result is None:
-                    notes.append(f"call to {callee} with no result dropped")
+                pure, why = pure_input(callee, m.group(4), listed)
+                if callee.startswith(NO_EFFECT):
+                    notes.append(f"call to {callee} dropped (no effect on a run)")
                     continue
-                if not INT.match(ret):
-                    raise Refused(f"call to {callee} returns {ret}")
+                if ret == "void" or result is None or not INT.match(ret):
+                    # Nothing is left out because its result is not used: what the function
+                    # does is not known from that.
+                    raise Refused(external_call(callee, ret, pure))
+                if pure and re.search(r"(?:^|, )ptr\b", m.group(4)):
+                    raise Refused(f"call to {callee}, a pure input, with a pointer: a pure input does "
+                                  f"nothing to memory, and this one is given some")
                 serial += 1
-                if label not in cyclic:
+                if label not in cyclic and (pure or nondet == "oracle"):
                     cell, name = f"%nd.cell{serial}", f"%nd.{callee}{serial}"
                     entry_allocas.append(f"{cell} = alloca {ret}, align 4")
                     entry_stores.append(f"store {ret} {name}, ptr {cell}, align 4")
@@ -993,14 +1028,15 @@ def prepare(text, nondet, listed=PURE_INPUTS):
                     new.append(f"store i32 %nd.kn{serial}, ptr %nd.counter, align 4")
                     new.append(f"{result} = call {ret} @__oracle(i32 %nd.k{serial})")
                     notes.append(f"{callee}() in a cycle: oracle read")
+                elif pure:
+                    new.append(f"{result} = call {ret} @__input_{callee}()")
+                    notes.append(f"{callee}() in a cycle: pure input call" + (f" ({why})" if why else ""))
                 else:
-                    pure, why = pure_input(callee, m.group(4), listed)
-                    if pure:
-                        new.append(f"{result} = call {ret} @__input_{callee}()")
-                        notes.append(f"{callee}() in a cycle: pure input call" + (f" ({why})" if why else ""))
-                    else:
-                        new.append(f"{result} = call {ret} @__external_{callee}()")
-                        notes.append(f"{callee}() in a cycle: external call ({why})")
+                    # Not a parameter outside a cycle either: that would say the call does
+                    # nothing but return a value, and comes back.
+                    new.append(f"{result} = call {ret} @__external_{callee}()")
+                    notes.append(f"{callee}() {'in a cycle' if label in cyclic else 'outside every cycle'}"
+                                 f": external call ({why})")
                 continue
             new.append(ins)
         out_blocks.append((label, new))

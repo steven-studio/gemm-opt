@@ -381,10 +381,27 @@ anything else:
    constructor (it runs before `main`). The registered function is not converted, so the
    file is refused whether that function returns or not.
 
-Left for a second phase, and until then an assumption: a function without a body that the
-file calls (any external function that is not a pure input) may itself register a function
-with `atexit` or set a signal handler, and a call to it with no result is dropped. Nothing
-in the file shows it, and nothing here looks for it.
+Calls to functions without a body (since 2026-12-22; until then a call with no result was
+dropped, and one that returned an integer outside every cycle was a parameter, whatever
+the function):
+
+| the call | what it becomes |
+|---|---|
+| a pure input (`nondet`, `--pure-input NAME`) that returns an integer and is given no pointer | as before: a parameter outside every cycle, a `gg.pure_input` call in one |
+| any other function that returns an integer | an external call, in a cycle or not: the analysis refuses the function. (`--nondet=oracle`, the reading of this benchmark's sources, is as before) |
+| `memset`, `memcpy`, `memmove`, LLVM's intrinsics of these names | refused: they write memory, and the write is not converted |
+| a function that returns nothing, or a pointer | refused: it may write memory or a global, register a function with `atexit`, set a signal handler, or not come back |
+| a pure input that returns nothing, or is given a pointer | refused: a pure input returns an integer and does nothing else |
+| `llvm.lifetime.*`, `llvm.dbg.*`, `llvm.donothing` | dropped: markers |
+
+That a result is not used says nothing of what the function does, so nothing is left out
+for that reason. A function that registers a callback or sets a handler is in the fourth
+row unless it returns an integer (`atexit`, `sigaction`), and then in the second; a file
+that names `atexit` is refused before either (`outside_main`).
+
+Still assumed: of a pure input, what the list says of it (for `__VERIFIER_nondet_*`,
+SV-COMP's rules: an arbitrary value); and that the functions of `PROCESS_ENDERS` are the
+C library's.
 
 Nothing in the analysis or the checker changes: they are given another program. A failed
 assertion is a run that ends, which is all termination asks; that it failed is not kept.
