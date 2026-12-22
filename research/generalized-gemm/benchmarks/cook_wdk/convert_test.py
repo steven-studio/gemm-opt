@@ -144,6 +144,80 @@ attributes #4 = { nounwind }
 """
 
 
+# reverse-bits1.i of sv-benchmarks (termination-bwb), clang 18 -O0: all of main
+REVERSE_BITS1 = """define dso_local i32 @main() #0 {
+entry:
+  %retval = alloca i32, align 4
+  store i32 0, ptr %retval, align 4
+  %call = call i32 (...) @__VERIFIER_nondet_int() #2
+  unreachable
+}
+
+declare i32 @__VERIFIER_nondet_int(...) #1
+
+attributes #0 = { noinline nounwind }
+attributes #1 = { noreturn }
+attributes #2 = { noreturn }
+"""
+
+# void spin(void) __attribute__((noreturn));  void spin(void) { while (1) { } }
+# int main(void) { int x = nondet(); if (x > 0) spin(); return 0; }   (clang 18 -O0)
+NORETURN_LOOP = """define dso_local void @spin() #0 {
+entry:
+  br label %while.body
+
+while.body:
+  br label %while.body
+}
+
+define dso_local i32 @main() #1 {
+entry:
+  %call = call i32 @nondet()
+  %cmp = icmp sgt i32 %call, 0
+  br i1 %cmp, label %if.then, label %if.end
+
+if.then:
+  call void @spin() #3
+  unreachable
+
+if.end:
+  ret i32 0
+}
+
+declare i32 @nondet() #2
+
+attributes #0 = { noinline noreturn nounwind }
+attributes #1 = { noinline nounwind }
+attributes #2 = { nounwind }
+attributes #3 = { noreturn }
+"""
+
+
+# extern void fatal(int) __attribute__((noreturn));
+# int main(void) { if (nondet()) fatal(1); return 0; }
+UNKNOWN_NORETURN = """define dso_local i32 @main() #0 {
+entry:
+  %call = call i32 @nondet()
+  %tobool = icmp ne i32 %call, 0
+  br i1 %tobool, label %bad, label %ok
+
+bad:
+  call void @fatal(i32 noundef 1) #3
+  unreachable
+
+ok:
+  ret i32 0
+}
+
+declare void @fatal(i32 noundef) #2
+declare i32 @nondet(...) #4
+
+attributes #0 = { noinline nounwind }
+attributes #2 = { noreturn }
+attributes #3 = { noreturn nounwind }
+attributes #4 = { nounwind }
+"""
+
 class Calls(unittest.TestCase):
     def test_what_ends_the_run(self):
         enders = convert.run_enders(CALLS)
@@ -161,6 +235,102 @@ class Calls(unittest.TestCase):
     def test_functions_of(self):
         self.assertEqual(sorted(convert.functions_of(CALLS)), ["main", "reach_error", "spin", "spin_then_abort"])
 
+    # ---- noreturn is not "the process ends" ----
+    def test_noreturn_alone_does_not_end_the_run(self):
+        # extern void fatal(int) __attribute__((noreturn)): nothing says what it does
+        text = CALLS.replace("@abort", "@fatal")
+        self.assertEqual(convert.declared_noreturn(text), {"fatal", "__assert_fail"})
+        self.assertEqual(convert.run_enders(text), {"__assert_fail", "reach_error"})
+
+    def test_the_c_library_functions_that_end_the_process(self):
+        for name in ("abort", "exit", "_Exit", "_exit", "__assert_fail"):
+            text = f"declare void @{name}(i32) #1\nattributes #1 = {{ noreturn }}\n"
+            self.assertEqual(convert.run_enders(text), {name}, name)
+
+    def test_a_function_with_a_body_is_not_the_librarys(self):
+        # void abort(void) { for (;;); } in the file: defined, not declared
+        text = "define void @abort() #1 {\nentry:\n  br label %again\n\nagain:\n  br label %again\n}\n" \
+               "attributes #1 = { noreturn }\n"
+        self.assertEqual(convert.run_enders(text), set())
+
+    def test_abort_where_a_signal_handler_may_be_set(self):
+        text = CALLS + "declare ptr @signal(i32, ptr)\n"
+        self.assertEqual(convert.run_enders(text), set())
+        self.assertIn("signal", convert.not_an_ender(text, "abort"))
+        # a name that only begins so is another function
+        self.assertIn("abort", convert.run_enders(CALLS + "declare void @signal_all()\n"))
+
+    def test_exit_where_a_function_is_registered(self):
+        text = "declare void @exit(i32) #1\ndeclare i32 @atexit(ptr)\nattributes #1 = { noreturn }\n"
+        self.assertEqual(convert.run_enders(text), set())
+        self.assertIn("atexit", convert.not_an_ender(text, "exit"))
+        # __attribute__((destructor)) functions are called by exit too
+        text = "declare void @exit(i32) #1\n@llvm.global_dtors = appending global [0 x ptr] []\n" \
+               "attributes #1 = { noreturn }\n"
+        self.assertEqual(convert.run_enders(text), set())
+        # _Exit calls neither
+        text = "declare void @_Exit(i32) #1\ndeclare i32 @atexit(ptr)\ndeclare ptr @signal(i32, ptr)\n" \
+               "attributes #1 = { noreturn }\n"
+        self.assertEqual(convert.run_enders(text), {"_Exit"})
+
+    def refused(self, text, *words, listed=convert.PURE_INPUTS):
+        with self.assertRaises(convert.Refused) as raised:
+            convert.inline_calls(text, "/usr/lib/llvm-18/bin", listed)
+        for word in words:
+            self.assertIn(word, str(raised.exception))
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_a_call_to_an_unknown_noreturn_function_is_refused(self):
+        self.refused(UNKNOWN_NORETURN, "fatal", "declared noreturn", "not a function known to end the process")
+        # the same call to abort is the end of the run
+        text, ended = convert.inline_calls(UNKNOWN_NORETURN.replace("@fatal", "@abort"), "/usr/lib/llvm-18/bin")
+        self.assertEqual(ended, 1)
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_a_function_that_only_calls_an_unknown_noreturn_function_does_not_end_the_run(self):
+        # void reach_error(void) { fatal(...); }  main: reach_error(); abort();
+        text = CALLS.replace("@__assert_fail", "@fatal")
+        self.assertNotIn("reach_error", convert.run_enders(text))
+        # LLVM's inliner leaves the call where it is, and it is not made a return: what
+        # converts main refuses a call to a function the file defines
+        out, ended = convert.inline_calls(text, "/usr/lib/llvm-18/bin")
+        body = [l.strip() for l in convert.main_body(out)[2]]
+        self.assertEqual(body[body.index("call void @reach_error()") - 1].split(":")[0], "bad")
+        with self.assertRaises(convert.Refused):
+            prepared, notes = convert.prepare(out, "call")
+            convert.Emitter("f", prepared, notes).emit()
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_a_pure_input_declared_noreturn_is_refused(self):
+        # termination-bwb/reverse-bits1.i: extern int __VERIFIER_nondet_int() __attribute__((__noreturn__));
+        # clang -O0: main is this call and unreachable, the loops of the program are not there
+        self.assertNotIn("__VERIFIER_nondet_int", convert.run_enders(REVERSE_BITS1))
+        self.refused(REVERSE_BITS1, "__VERIFIER_nondet_int", "pure input", "clang has dropped",
+                     listed=("nondet", "__VERIFIER_nondet_*"))
+        # and where it is not on the list of pure inputs: still not the end of the run
+        self.refused(REVERSE_BITS1, "__VERIFIER_nondet_int", "declared noreturn")
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_a_call_marked_noreturn_is_refused(self):
+        # the attribute on the call only, to a function declared without it
+        text = UNKNOWN_NORETURN.replace("attributes #2 = { noreturn }", "attributes #2 = { nounwind }")
+        self.assertEqual(convert.declared_noreturn(text), set())
+        self.refused(text, "fatal", "marked noreturn")
+        self.refused(text.replace("@fatal", "@abort"), "abort", "marked noreturn")
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_a_noreturn_function_that_loops_keeps_its_loop(self):
+        # void spin(void) __attribute__((noreturn)) { for (;;); }  main: if (nondet()) spin();
+        text, ended = convert.inline_calls(NORETURN_LOOP, "/usr/lib/llvm-18/bin")
+        self.assertEqual(ended, 0)
+        body = convert.main_body(text)[2]
+        self.assertFalse(any(l.strip() == "ret i32 0" and body[i - 1].startswith("if.then") for i, l in enumerate(body)))
+        self.assertNotIn("@spin(", "\n".join(body))
+        # the loop is in main: a block that branches to itself
+        self.assertTrue(any(re.match(r"\s*br label %(\S+)$", l) and
+                            any(b.startswith(re.match(r"\s*br label %(\S+)$", l).group(1) + ":") for b in body[:i])
+                            for i, l in enumerate(body)))
+
     @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
     def test_inline(self):
         text, ended = convert.inline_calls(CALLS, "/usr/lib/llvm-18/bin")
@@ -172,6 +342,101 @@ class Calls(unittest.TestCase):
         self.assertTrue(body[bad + 2].startswith("ok:"))
         self.assertFalse(any("unreachable" in l or "@abort" in l for l in body))
         self.assertFalse(re.search(r"\bnoinline\b", text))
+
+
+# void bye(void) { BODY }  int main(void) { atexit(bye); return 0; }   (clang 18 -O0)
+AT_EXIT = """define dso_local void @bye() #0 {
+entry:
+BODY
+}
+
+define dso_local i32 @main() #0 {
+entry:
+  %retval = alloca i32, align 4
+  store i32 0, ptr %retval, align 4
+  %call = call i32 @atexit(ptr noundef @bye) #2
+  ret i32 0
+}
+
+declare i32 @atexit(ptr noundef) #1
+
+attributes #0 = { noinline nounwind }
+attributes #1 = { nounwind }
+attributes #2 = { nounwind }
+"""
+
+# __attribute__((destructor)) void bye(void) { for (;;); }  int main(void) { return 0; }
+DESTRUCTOR = """@llvm.global_dtors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @bye, ptr null }]
+
+define dso_local void @bye() #0 {
+entry:
+  br label %for.cond
+
+for.cond:
+  br label %for.cond
+}
+
+define dso_local i32 @main() #0 {
+entry:
+  %retval = alloca i32, align 4
+  store i32 0, ptr %retval, align 4
+  ret i32 0
+}
+
+attributes #0 = { noinline nounwind }
+"""
+
+
+class OutsideMain(unittest.TestCase):
+    """main's return is the end of the run only where nothing of the file runs after it."""
+    def refused(self, text, *words):
+        with self.assertRaises(convert.Refused) as raised:
+            convert.outside_main(text)
+        for word in words:
+            self.assertIn(word, str(raised.exception))
+
+    def test_main_returns_and_a_registered_function_returns(self):
+        # the function is not converted, so that it returns is not known here: refused
+        self.refused(AT_EXIT.replace("BODY", "  ret void"), "main's return", "atexit")
+
+    def test_main_returns_and_a_registered_function_runs_for_ever(self):
+        self.refused(AT_EXIT.replace("BODY", "  br label %again\n\nagain:\n  br label %again"),
+                     "main's return", "atexit")
+        for name in ("on_exit", "__cxa_atexit"):
+            self.refused(AT_EXIT.replace("BODY", "  ret void").replace("@atexit", "@" + name), name)
+
+    def test_main_returns_and_a_destructor(self):
+        self.refused(DESTRUCTOR, "main's return", "llvm.global_dtors")
+        # a constructor runs before main
+        self.refused(DESTRUCTOR.replace("global_dtors", "global_ctors"), "starts", "llvm.global_ctors")
+
+    def test_main_returns_and_nothing_else_runs(self):
+        for text in (COUNT_TO, CALLS, UNKNOWN_NORETURN, NORETURN_LOOP, REVERSE_BITS1):
+            self.assertIsNone(convert.outside_main(text))
+        # a name that only begins so is another function
+        self.assertIsNone(convert.outside_main(AT_EXIT.replace("BODY", "  ret void").replace("@atexit", "@atexit_count")))
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/clang"), "no clang of LLVM 18")
+    def test_convert_refuses_and_converts(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            def c(name, source):
+                path = os.path.join(d, name)
+                with open(path, "w") as f:
+                    f.write(source)
+                return path
+            head = "extern int atexit(void (*)(void));\n"
+            for name, source in (
+                    ("returns.c", head + "void bye(void) { }\nint main(void) { atexit(bye); return 0; }\n"),
+                    ("loops.c", head + "void bye(void) { for (;;) { } }\nint main(void) { atexit(bye); return 0; }\n"),
+                    ("dtor.c", "__attribute__((destructor)) void bye(void) { for (;;) { } }\nint main(void) { return 0; }\n")):
+                for calls in ("refuse", "inline"):
+                    with self.assertRaises(convert.Refused) as raised:
+                        convert.convert(c(name, source), "/usr/lib/llvm-18/bin", "call", calls=calls)
+                    self.assertIn("main's return need not end the process", str(raised.exception), name)
+            text = convert.convert(c("plain.c", "int main(void) { int i = 3; while (i > 0) { i = i - 1; } return 0; }\n"),
+                                   "/usr/lib/llvm-18/bin", "call", calls="inline")[1]
+            self.assertIn("func.func @wdk_plain", text)
 
 
 # After mem2reg: a[2] = 5; v = a[i]; g[v] = 1; w = g[1]; use(b);  with int a[4], b[4], big[17]
