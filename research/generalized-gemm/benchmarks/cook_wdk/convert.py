@@ -1350,9 +1350,20 @@ def prepare(text, nondet, listed=PURE_INPUTS):
 
 
 class Emitter:
-    def __init__(self, name, text, notes, overflow="wrap", arguments=(), undef="refuse"):
+    def __init__(self, name, text, notes, overflow="wrap", arguments=(), undef="refuse", unwritten="fixed"):
         self.name, self.notes = name, notes
         self.undef = undef
+        # EXPERIMENT (--unwritten=fresh): what a memory from alloca(n) holds where the program
+        # has not written. "fixed": any contents, the same at every read (an argument).
+        # "fresh": each read of an element not written since the allocation is a new value
+        # (a call of a pure input); an element that was written reads what was stored.
+        # Which is which is a second memory of the same extent, an argument too: an element
+        # is written where it holds a non-zero byte, and every store sets it to 1. Its
+        # contents at entry are any, as the driver takes an argument's: the run of the
+        # program is the one where they are all 0, and the others (some elements "written"
+        # from the start, so fixed) are runs "fixed" has anyway.
+        self.unwritten = unwritten
+        self.shadows = {}     # name of a memory -> name of its memory of written marks
         self.arguments = set(arguments)   # the allocas offset_pointers made memories of i64 elements
         self.overflow, self.stops = overflow, 0
         self.globals = {}
@@ -1611,7 +1622,15 @@ class Emitter:
                 k = len(self.memories)
                 out.append(f"  %ext{k} = memref.dim {name}, {self.constant('index', 0)} : memref<?x{element}>")
                 out.append(f"  %cnt{k} = arith.index_cast {count} : i64 to index")
-                out.append(f"  %fit{k} = arith.cmpi eq, %cnt{k}, %ext{k} : index")
+                if self.unwritten == "fresh":
+                    marks = "%w_" + name[3:]
+                    self.shadows[name] = marks
+                    out.append(f"  %wext{k} = memref.dim {marks}, {self.constant('index', 0)} : memref<?xi8>")
+                    out.append(f"  %fitm{k} = arith.cmpi eq, %cnt{k}, %ext{k} : index")
+                    out.append(f"  %fitw{k} = arith.cmpi eq, %cnt{k}, %wext{k} : index")
+                    out.append(f"  %fit{k} = arith.andi %fitm{k}, %fitw{k} : i1")
+                else:
+                    out.append(f"  %fit{k} = arith.cmpi eq, %cnt{k}, %ext{k} : index")
                 out.append(f"  cf.cond_br %fit{k}, ^allocated_{k}, ^stop_other_extent")
                 out.append(f"^allocated_{k}:")
                 return
@@ -1637,6 +1656,16 @@ class Emitter:
                 raise Refused("load " + rest)
             name, type_, index = self.address(out, m.group(2).strip(), m.group(1))
             self.types[result] = m.group(1)
+            if name in self.shadows:
+                self.fresh += 1
+                k, element, callee = self.fresh, m.group(1), "__unwritten_" + m.group(1)
+                self.externals.add((callee, element, True))
+                out.append(f"  %held{k} = memref.load {name}[{index}] : {type_}")
+                out.append(f"  %mark{k} = memref.load {self.shadows[name]}[{index}] : memref<?xi8>")
+                out.append(f"  %set{k} = arith.cmpi ne, %mark{k}, {self.constant('i8', 0)} : i8")
+                out.append(f"  %any{k} = call @{callee}() : () -> {element}")
+                out.append(f"  {self.v(result)} = arith.select %set{k}, %held{k}, %any{k} : {element}")
+                return
             out.append(f"  {self.v(result)} = memref.load {name}[{index}] : {type_}")
             return
         if op == "store":
@@ -1645,6 +1674,8 @@ class Emitter:
                 raise Refused("store " + rest)
             name, type_, index = self.address(out, m.group(3).strip(), m.group(1))
             out.append(f"  memref.store {self.operand(m.group(1), m.group(2))}, {name}[{index}] : {type_}")
+            if name in self.shadows:
+                out.append(f"  memref.store {self.constant('i8', 1)}, {self.shadows[name]}[{index}] : memref<?xi8>")
             return
         if op == "call":
             m = re.match(r"^(i\d+) @(__oracle|__external_[-\w.$]+|__input_[-\w.$]+)\.i\d+\((?:i32 (\S+))?\)$", rest)
@@ -1741,6 +1772,10 @@ class Emitter:
         args = [f"{n}: {t}" for t, n in params]
         args += [f"%oracle_{t}: memref<{ORACLE}x{t}>" for t in sorted(self.oracles)]
         args += self.memories
+        args += [f"{marks}: memref<?xi8> {{llvm.noalias}}" for marks in self.shadows.values()]
+        if self.shadows:
+            self.notes.append(f"unwritten: EXPERIMENT, each read of an element of the {len(self.shadows)} "
+                              f"argument memories that was not written since is a new value")
         constants = []
         for (type_, value), name in sorted(self.constants.items(), key=lambda kv: kv[1]):
             constants.append(f"  {name} = arith.constant {value}" + ("" if type_ == "i1" else f" : {type_}"))
@@ -1752,7 +1787,7 @@ class Emitter:
 
 def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap", calls="refuse",
             arrays="memory", out_of_range="access", recursion="refuse", cells="memory",
-            allocas="memory", arrays_limit: int = 16, undef="refuse"):
+            allocas="memory", arrays_limit: int = 16, undef="refuse", unwritten="fixed"):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
     def clang(std, level=("-O0", "-Xclang", "-disable-O0-optnone")):
@@ -1828,7 +1863,7 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
     if keep:
         with open(os.path.join(keep, base + ".ll"), "w") as f:
             f.write(done.stdout)
-    emitter = Emitter(name, done.stdout, notes, overflow, arguments, undef)
+    emitter = Emitter(name, done.stdout, notes, overflow, arguments, undef, unwritten)
     text, params = emitter.emit()
     return name, text, notes, params
 
@@ -1907,6 +1942,10 @@ def main():
                          "arguments: it is an argument of the function, a memory of any contents; "
                          "pointers into it are offsets, and a store is forwarded to the loads it "
                          "reaches (offset_pointers)")
+    ap.add_argument("--unwritten", choices=["fixed", "fresh"], default="fixed",
+                    help="EXPERIMENT. What a memory from alloca(n) holds where the program has not written. "
+                         "fixed: any contents, the same at every read. fresh: each read of an element not "
+                         "written since the allocation is a new value")
     ap.add_argument("--undef", choices=["refuse", "parameter"], default="refuse",
                     help="refuse: a file with an undef or poison value in main is refused (each use "
                          "of undef may see another value, and a branch on it is undefined). "
@@ -1933,7 +1972,7 @@ def main():
                 name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll, listed,
                                                       a.signed_overflow, a.calls, a.arrays,
                                                       a.out_of_range, a.recursion, a.cells,
-                                                      a.allocas, a.arrays_limit, a.undef)
+                                                      a.allocas, a.arrays_limit, a.undef, a.unwritten)
                 made = f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}"
                 made += "".join(f" --pure-input={n}" for n in a.pure_input)
                 if a.signed_overflow != "wrap":
@@ -1954,6 +1993,8 @@ def main():
                     made += f" --allocas={a.allocas}"
                 if a.undef != "refuse":
                     made += f" --undef={a.undef}"
+                if a.unwritten != "fixed":
+                    made += f" --unwritten={a.unwritten}"
                 if a.mlir_opt and re.search(r"\[%ix\d+\] : memref<1x", text):
                     # mem2reg takes every access to a memory of one element for an access to
                     # that element: one at an index that is not a constant would lose its range.
