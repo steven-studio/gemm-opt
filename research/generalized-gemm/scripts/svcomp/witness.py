@@ -6,7 +6,7 @@ the JSON the driver printed and never changes a verdict.
     witness.py export --report REPORT.json [--function NAME] --program FILE.c
                       --data-model LP64|ILP32 [--property termination.prp]
                       --witness-out WITNESS.yml [--evidence-out EVIDENCE.json]
-                      [--format-version 2.4] [--uuid U] [--creation-time T]
+                      [--format-version 2.1] [--uuid U] [--creation-time T]
                       [--producer-version V]
     witness.py check WITNESS.yml [--program FILE.c]
 
@@ -536,7 +536,10 @@ def main():
     e.add_argument("--data-model", required=True, choices=["ILP32", "LP64"])
     e.add_argument("--witness-out", required=True)
     e.add_argument("--evidence-out")
-    e.add_argument("--format-version", default="2.4")
+    e.add_argument("--format-version", default="2.1",
+                   help="2.1 is the highest version SV-COMP 2026's rules name (rules.php, read "
+                        "2026-12-22: \"version 1.0 based on GraphML and versions 2.0 and 2.1 based "
+                        "on YAML\"); the cycle segments written here are in the format since 2.1")
     e.add_argument("--uuid")
     e.add_argument("--creation-time")
     e.add_argument("--producer-version", default="unknown")
