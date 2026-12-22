@@ -825,3 +825,43 @@ Houdini where it is inductive and checked again with the certificate.
 Tests: `test/lit/term_alloca_argument.mlir` (without these candidates the first function
 is only proven under a condition).
 
+
+## Sums with an extent, of two widths (2026-12-22)
+
+After the candidates above, and under the same condition (a parameter that is the extent
+d of a memory): for a state x of d's width and a narrower state y, both carried by a loop
+and both still read by a run at the cut, y extended with its sign and without,
+
+- `x + y == d`: an offset going up from the first element beside the count of what is
+  left (`dst++` while `n--`, n an `int`, the offset 64 bits wide);
+- `x + 1 == y` and `y <=u d`: the same going down from the last element.
+
+Sixty at most. Relation 6 makes sums only of variables of one width, so it made none of
+these. They are suggestions like every other: kept where Houdini finds them inductive,
+and checked again with the certificate. Nothing in the checker is changed.
+
+Not made: `x + y + 1 == d` for two states of d's width (one offset going down as the
+other goes up). On the one task found that needs it (SV-COMP's `cstrcpy_mixed_alloca`)
+it was kept, and the checker's O4 of the rank then came back undecided by the solver, at
+a 10 s and at a 60 s limit; without the candidate that program is proven under a
+condition.
+
+Measured (outside this repository; sv-benchmarks 7512b3bc; every conversion option,
+`--out-of-range=access`, `--piecewise-ranks --max-rank-candidates=400`; 60 s wall, 4 at a
+time; the MLIR byte for byte that of the run before, the answers of before kept for the
+tasks without an answer at 60 s):
+
+| | proven | refuted | against the expected answer |
+|---|---|---|---|
+| `Heap-Termination.set`, 218 tasks, before | 109 | 7 | 0 |
+| the same, now | 113 | 7 | 0 |
+| the 887 tasks of the other sets, before | 343 | 143 | 0 |
+| the same, now | 344 | 143 | 0 |
+
+The five are the four `cstrncpy` tasks (`cstrncpy-alloca-1`, `cstrncpy_diffterm_alloca`,
+`cstrncpy_mixed_alloca`, `cstrncpy_reverse_alloca`) and `array-memsafety/openbsd_cmemset-alloca-1`,
+each proven under a condition before. No task with an answer at 60 s before is without it
+at 60 s now. No witness was validated.
+
+Tests: `test/lit/term_extent_sums.mlir` (with the driver from before these candidates
+each of its two functions is only proven under a condition).
