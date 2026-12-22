@@ -355,15 +355,32 @@ anything else:
    threshold nothing reaches) puts each body in place of its call. A recursive function is
    not inlined, its call stays, and the file is refused as before.
 2. A call in `main` that ends the run becomes `main`'s return, and the rest of its block is
-   dropped. Such a call is one to a function declared `noreturn` (`abort`, `exit`,
-   `__assert_fail`), or to a function defined in one block with nothing in it but locals,
-   stores, loads and calls, of which the first is such a call
-   (`void reach_error() { __assert_fail(...); }`), found to a fixpoint.
+   dropped. Such a call is one to `abort`, `exit`, `_Exit`, `_exit` or `__assert_fail`,
+   declared `noreturn` and without a body (`PROCESS_ENDERS`), or to a function defined in
+   one block with nothing in it but locals, stores, loads and calls, of which the first is
+   such a call (`void reach_error() { __assert_fail(...); }`), found to a fixpoint.
+3. A call to any other function declared `noreturn` is refused (since 2026-12-22). Until
+   then every function declared `noreturn` was taken to end the run. The attribute says
+   only that the function does not come back: `void spin(void) { for (;;); }` may carry
+   it. And clang writes `unreachable` after such a call and drops what follows, so there
+   is nothing left to convert: `termination-bwb/reverse-bits1.i` of sv-benchmarks declares
+   `__VERIFIER_nondet_int` so, its `main` is in LLVM IR one call and `unreachable`, and it
+   was converted to a function that only returns.
+   `abort` and `__assert_fail` (glibc: it writes the message and calls `abort`) are not
+   taken to end the run in a file that names `signal`, `sigaction` or another function
+   that sets a handler (C11 7.22.4.1: "unless the signal SIGABRT is being caught and the
+   signal handler does not return"), nor `exit` in one that names `atexit` or `on_exit` or
+   has a destructor (C11 7.22.4.4: the registered functions are called first). `_Exit` and
+   `_exit` call neither (POSIX). Assumed and not checked: that a function without a body
+   which the file calls sets no handler and registers nothing, and that the write of the
+   assertion's message comes back.
+   Not covered: `main`'s own `return` is the end of the run as before, also in a file that
+   registers a function with `atexit` (C runs it after `main` returns).
 
 Nothing in the analysis or the checker changes: they are given another program. A failed
 assertion is a run that ends, which is all termination asks; that it failed is not kept.
-Trusted here, as clang and mem2reg already are: LLVM's inliner, and the `noreturn` on a
-declaration (a function so declared that did return would make the answer wrong).
+Trusted here, as clang and mem2reg already are: LLVM's inliner, and that the functions of
+`PROCESS_ENDERS`, which the file only declares, are the C library's.
 
 Measured on SV-COMP termination tasks (outside this repository; sv-benchmarks 7512b3bc,
 `call` mode, `--signed-overflow=stop --calls=inline`, 60 s wall, 3 at a time): of 557

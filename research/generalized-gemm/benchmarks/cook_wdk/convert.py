@@ -44,10 +44,14 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
   * A call to a function the file defines is refused (--calls=refuse, the default: the
     benchmark has none). --calls=inline (not for this benchmark): LLVM's inliner puts the
     body in place of the call before anything else is done (a recursive function stays a
-    call, and is refused), and a call that ends the run is main's return: to a function
-    declared noreturn (abort, exit, __assert_fail), or to one defined in one block with
-    nothing but locals, stores and calls of which the first is such a call (reach_error).
-    What is then not said: that the assertion failed. Only that the run ended there.
+    call, and is refused), and a call that ends the run is main's return: to abort, exit,
+    _Exit, _exit or __assert_fail, declared noreturn and without a body (PROCESS_ENDERS,
+    and what the file must not name: signal, atexit), or to a function defined in one block
+    with nothing but locals, stores and calls of which the first is such a call
+    (reach_error). What is then not said: that the assertion failed. Only that the run
+    ended there. A call to any other function declared noreturn is refused: the attribute
+    says that the function does not come back, not that the process ends, and clang has
+    already dropped what the program does after the call.
   * --recursion=loop, with --calls=inline (not for this benchmark): a function that calls
     itself is first given to LLVM's tail call elimination (loop_recursion). Where that
     leaves it with no call to itself it is a loop, and is inlined; otherwise its call
@@ -180,15 +184,64 @@ def functions_of(text):
     return found
 
 
+# The functions without a body a call to which ends the process, by what the C standard,
+# POSIX and the C library say of them, and what a file must not name for that to hold:
+#   abort           raises SIGABRT; ends the process "unless the signal SIGABRT is being
+#                   caught and the signal handler does not return" (C11 7.22.4.1, POSIX)
+#   __assert_fail   what glibc's assert calls: writes the message to stderr and calls abort
+#                   (glibc assert/assert.c, sysdeps/posix/libc_fatal.c: "Kill the
+#                   application. abort ();"), so as abort
+#   exit            first calls the functions registered by atexit (C11 7.22.4.4), and the
+#                   file's destructors (llvm.global_dtors), which may run for ever
+#   _Exit, _exit    "shall not call functions registered with atexit() nor any registered
+#                   signal handlers" (POSIX _Exit; C11 7.22.4.5)
+# Assumed of the environment, and checked by nothing: these names are the C library's (the
+# file only declares them); a function without a body that the file calls sets no signal
+# handler and registers nothing with atexit; a write to stderr comes back.
+# That a function is declared noreturn is not on this list: it says the function does not
+# come back, not that the process ends (void spin(void) { for (;;); } can be declared so).
+HANDLERS = ("signal", "sigaction", "bsd_signal", "sysv_signal", "sigset", "sigvec")
+PROCESS_ENDERS = {"abort": HANDLERS, "__assert_fail": HANDLERS,
+                  "exit": ("atexit", "on_exit", "__cxa_atexit", "llvm.global_dtors"),
+                  "_Exit": (), "_exit": ()}
+
+
+def names(text, name):
+    """Whether the module names the function: declares, defines, calls or takes its address."""
+    return re.search(r"@" + re.escape(name) + r"(?![-\w.$])", text) is not None
+
+
+def noreturn_groups(text):
+    return {m.group(1) for m in re.finditer(r"^attributes (#\d+) = \{[^}]*\bnoreturn\b", text, re.M)}
+
+
+def declared_noreturn(text):
+    """The functions without a body that are declared noreturn."""
+    groups = noreturn_groups(text)
+    return {m.group(1) for m in re.finditer(r"^declare [^@]*@([-\w.$]+)\(.*\)(.*)$", text, re.M)
+            if "noreturn" in m.group(2).split() or groups & set(m.group(2).split())}
+
+
+def not_an_ender(text, name, listed=PURE_INPUTS):
+    """Why a call to a function declared noreturn is not taken to end the process."""
+    if pure_input(name, "", listed)[0]:
+        return (f"{name} is a pure input and is declared noreturn: a call that returns a value "
+                f"does return, and clang has dropped what follows the call")
+    if name not in PROCESS_ENDERS:
+        return f"{name} is declared noreturn and is not a function known to end the process"
+    named = [n for n in PROCESS_ENDERS[name] if names(text, n)]
+    return f"{name} need not end the process where the file names {', '.join(named)}"
+
+
 def run_enders(text):
-    """The functions a call to which ends the run (--calls=inline): those declared noreturn
-    (abort, exit, __assert_fail), and those defined with nothing in them but locals, stores
-    and calls of which one is to such a function (reach_error() { __assert_fail(...); })."""
-    groups = {m.group(1) for m in re.finditer(r"^attributes (#\d+) = \{[^}]*\bnoreturn\b", text, re.M)}
-    enders = set()
-    for m in re.finditer(r"^declare [^@]*@([-\w.$]+)\(.*\)(.*)$", text, re.M):
-        if "noreturn" in m.group(2).split() or groups & set(m.group(2).split()):
-            enders.add(m.group(1))
+    """The functions a call to which ends the run (--calls=inline): those without a body that
+    are declared noreturn and are known to end the process (PROCESS_ENDERS: abort, exit,
+    __assert_fail, where the file names nothing that can keep them from it), and those defined
+    with nothing in them but locals, stores and calls of which the first is to such a function
+    (reach_error() { __assert_fail(...); }). Any other function declared noreturn is not one:
+    inline_calls refuses a call to it."""
+    enders = {name for name in declared_noreturn(text)
+              if name in PROCESS_ENDERS and not any(names(text, n) for n in PROCESS_ENDERS[name])}
     bodies = functions_of(text)
     changed = True
     while changed:
@@ -212,10 +265,13 @@ def run_enders(text):
     return enders
 
 
-def inline_calls(text, clang_dir):
+def inline_calls(text, clang_dir, listed=PURE_INPUTS):
     """--calls=inline: every call to a function the file defines is replaced by its body,
     by LLVM's inliner, where the function is not recursive. A call that ends the run
-    (run_enders) becomes main's return, and what follows it in the block is dropped."""
+    (run_enders) becomes main's return, and what follows it in the block is dropped.
+    Any other call that is noreturn (by the declaration of what it calls, or by the call's
+    own attributes) is refused: clang has written `unreachable` after it and dropped what
+    the program does next, and nothing says that the run ends there."""
     text = re.sub(r"^(attributes #\d+ = \{[^}]*?)\bnoinline\b ?", r"\1", text, flags=re.M)
     done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=cgscc(inline)",
                            "-inline-threshold=100000000", "-o", "-"], input=text, capture_output=True, text=True)
@@ -223,6 +279,7 @@ def inline_calls(text, clang_dir):
         raise Refused("opt (inline): " + done.stderr[:400])
     text = done.stdout
     enders = run_enders(text)
+    never_back, groups = declared_noreturn(text), noreturn_groups(text)
     before, header, body, after = main_body(text)
     ret = re.match(r"^define (?:[\w()]+ )*?(i\d+|void) @main\(", header)
     if not ret:
@@ -235,12 +292,17 @@ def inline_calls(text, clang_dir):
             skip = False
         if skip:
             continue
-        m = re.match(r"^(?:%[-\w.$]+ = )?(?:tail |notail |musttail )?call (.*?)@([-\w.$]+)\((.*)\)(?: #\d+)?$", stripped)
+        m = re.match(r"^(?:%[-\w.$]+ = )?(?:tail |notail |musttail )?call (.*?)@([-\w.$]+)\((.*)\)( #\d+)?$", stripped)
         if m and m.group(2) in enders:
             out.append("  " + leave)
             skip = True
             ended += 1
             continue
+        if m and m.group(2) in never_back:
+            raise Refused("call that does not return: " + not_an_ender(text, m.group(2), listed))
+        if m and (m.group(4) or "").strip() in groups:
+            raise Refused(f"call that does not return: the call to {m.group(2)} is marked noreturn, "
+                          f"and {m.group(2)} is not a function known to end the process")
         if m and m.group(2).startswith("llvm.lifetime."):
             continue
         out.append(re.sub(r"\) #\d+$", ")", line) if m else line)
@@ -1362,7 +1424,7 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
         looped, still = [], []
         if recursion == "loop":
             o0, looped, still = loop_recursion(o0, clang_dir, overflow)
-        o0, ended = inline_calls(o0, clang_dir)
+        o0, ended = inline_calls(o0, clang_dir, listed)
     prepared, notes = prepare(o0, nondet, listed)
     if calls == "inline" and (defined or ended):
         notes.append(f"calls: {defined} functions beside main defined in the file, inlined where not "
@@ -1452,8 +1514,9 @@ def main():
     ap.add_argument("--calls", choices=["refuse", "inline"], default="refuse",
                     help="refuse: a call to a function the file defines is refused. inline: its "
                          "body is put in its place (LLVM's inliner; a recursive function is still "
-                         "refused), and a call that ends the run (abort, exit, __assert_fail, and a "
-                         "function that only calls one of them) is main's return")
+                         "refused), and a call that ends the run (abort, exit, _Exit, __assert_fail, and a "
+                         "function that only calls one of them) is main's return; a call to any other "
+                         "function declared noreturn is refused")
     ap.add_argument("--recursion", choices=["refuse", "loop"], default="refuse",
                     help="with --calls=inline. refuse: a function that calls itself is not inlined, "
                          "and its call is refused. loop: it is first given to LLVM's tail call "
