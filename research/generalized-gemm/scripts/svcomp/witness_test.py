@@ -85,7 +85,7 @@ class Export(unittest.TestCase):
         a = types.SimpleNamespace(
             report=path, function=None, program=program or self.program, program_name="p.c",
             property=None, data_model="LP64", witness_out=os.path.join(self.dir.name, "w.yml"),
-            evidence_out=os.path.join(self.dir.name, "e.json"), format_version="2.4",
+            evidence_out=os.path.join(self.dir.name, "e.json"), format_version="2.1",
             uuid="00000000-0000-4000-8000-000000000000", creation_time="2026-12-19T00:00:00Z",
             producer_version="t")
         for key, value in more.items():

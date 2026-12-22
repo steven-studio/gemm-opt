@@ -79,3 +79,29 @@ validator was run: nothing here shows that a validator confirms any of these wit
    whatever `#line` says; the linter finds the file by its hash.
 7. **A validator.** Running one (the validators of SV-COMP's termination category) on
    these witnesses, and BenchExec's witness options in the tool-info module.
+
+## Format version 2.1, and what SV-COMP 2026 asks (2026-12-22)
+
+The witnesses are written as `format_version` 2.1 (2.4 before; `--format-version` for
+another). SV-COMP 2026's rules (https://sv-comp.sosy-lab.org/2026/rules.php, read
+2026-12-22 through a page fetch, the table flattened) name "version 1.0 based on GraphML
+and versions 2.0 and 2.1 based on YAML", and for `C.termination` give correctness
+witnesses as "2.1* (demo mode)" and violation witnesses as "1.0, 2.1", with "No witnesses
+for the TRUE results are required in the base categories where the table says that the
+correctness witnesses are not supported or supported only in a demo mode". So an answer
+false counts only with a confirmed violation witness, and an answer true needs none. The
+cycle segments written here are in the format since 2.1 (sv-witnesses `changelog.md`).
+
+Measured, outside this repository (sv-benchmarks 7512b3bc):
+
+- Two tasks at 2.1 (`cstrncpy-alloca-1`, true; `Velroyen-alloca`, false): WitnessLint
+  reports "Witness Version: 2.1" and exit code 0 on both. UAutomizer 0.3.2 (script
+  version c425bfe6, Java 21) as validator of the violation witness, 90 s limit, not under
+  BenchExec: `FALSE(TERM)`, its log saying it only considers the traces the witness
+  accepts. At 2.4 it gave the same, and `TRUE` for the empty correctness witness, of
+  which its log says "Witness did not contain any usable entries".
+- The 150 answers false of 1105 tasks (the exporter alone, on the reports of a 60 s run):
+  102 violation witnesses, each passing `check` and WitnessLint; 46 programs that are not
+  of exactly one `while` and nothing else get none, and 2 answers had no report kept. No
+  validator was run on the 102.
+

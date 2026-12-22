@@ -32,7 +32,7 @@
 
 // TRUE-STATUS: "verdict": "PROVEN_TERMINATING", "witness": "correctness"
 // TRUE: - entry_type: "invariant_set"
-// TRUE: format_version: "2.4"
+// TRUE: format_version: "2.1"
 // TRUE: uuid: "00000000-0000-4000-8000-000000000001"
 // TRUE: name: "gemm-opt"
 // TRUE: - "count_up.c"
