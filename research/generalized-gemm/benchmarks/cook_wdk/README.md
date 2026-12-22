@@ -390,6 +390,23 @@ anything else:
    elsewhere too. A store counts as a write only if it is to the local itself and of its
    whole size, so a local written piece by piece and then read is refused too.
 
+The local of a block (since 2026-12-22): clang at `-O0` gives every local one `alloca` for
+the whole call, so the local of a loop's body kept what the time round before had left in
+it. C makes it a new object each time (N1570 6.2.4p6: its value "becomes indeterminate
+each time the declaration is reached"). The file is now compiled once more, only to see
+where clang puts the start and the end of each local's scope (`-O1` with LLVM's passes
+off), and is refused (`check_scopes`) where a local whose scope is entered in a cycle is
+read there before it is written, or where a local is read, written or passed on after its
+block was left. A store counts as a write only if it is of the whole local, so an array
+of a loop's body that is filled element by element and then read is refused too. A local
+whose scope is entered once and that is read before it is written is one parameter, as
+before.
+
+`volatile` (since 2026-12-22): a file with an access to a volatile object anywhere in it
+is refused (`no_volatile`). Such an object "may be modified in ways unknown to the
+implementation" (N1570 6.7.3p7); here it was read as an ordinary one, which keeps what
+was last stored.
+
 `undef`, `poison` and `freeze` (since 2026-12-22): a file with one of them in `main` is
 refused. Until then `undef` and `poison` were each one more parameter. LLVM's reference
 says of `undef` that it "can arbitrarily change its value over its live range" and that

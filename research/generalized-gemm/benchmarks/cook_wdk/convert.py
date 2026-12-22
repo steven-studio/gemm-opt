@@ -314,7 +314,7 @@ def bytes_of(type_, pointer_bytes):
     return None
 
 
-def lifetime_findings(text):
+def lifetime_findings(text, through_cells=False):
     """What main does with each alloca that has llvm.lifetime markers (LLVM's inliner puts
     them round the locals of a function it inlines), by one pass over main's blocks:
 
@@ -328,7 +328,9 @@ def lifetime_findings(text):
       mixed       a phi or select of a pointer into it and of anything else.
 
     The pointers into an alloca are those made from it by getelementptr, bitcast, freeze,
-    phi and select. Returns [(alloca, finding, where)], at most one of a kind per alloca."""
+    phi and select; with through_cells (the module before mem2reg, where a pointer variable
+    is a cell) also what is loaded from a cell that a pointer into it was ever stored to.
+    Returns [(alloca, finding, where)], at most one of a kind per alloca."""
     try:
         _, header, body, _ = main_body(text)
     except Exception:
@@ -363,11 +365,25 @@ def lifetime_findings(text):
         return re.findall(rf"ptr ({V})", rest)[:1]
 
     derived = rf"^({V}) = (getelementptr|bitcast|freeze|phi|select)\b(.*)$"
+    kept = {}                                       # cell -> the pointers stored to it
+    if through_cells:
+        for _, ins_ in blocks:
+            for ins in ins_:
+                km = re.match(rf"^store ptr ({V}), ptr ({V})(?:,|$)", ins)
+                if km:
+                    kept.setdefault(km.group(2), []).append(km.group(1))
     changed = True
     while changed:
         changed = False
         for _, ins_ in blocks:
             for ins in ins_:
+                km = re.match(rf"^({V}) = load ptr, ptr ({V})(?:,|$)", ins) if kept else None
+                if km:
+                    roots = set().union(*[root.get(o, set()) for o in kept.get(km.group(2), ())] or [set()])
+                    if roots and not roots <= root.get(km.group(1), set()):
+                        root[km.group(1)] = root.get(km.group(1), set()) | roots
+                        changed = True
+                    continue
                 dm = re.match(derived, ins)
                 if not dm:
                     continue
@@ -485,6 +501,72 @@ def check_lifetimes(text, clang_dir):
         for a, kind, where in lifetime_findings(module):
             if keep(a) and (kind in ("after end", "read first") or a in in_memory):
                 raise Refused(f"lifetime: {a}, a local of an inlined function, {WHY_LIFETIME[kind]} ({where.strip()[:80]})")
+
+
+VOLATILE = re.compile(r"\b(?:load|store)(?: atomic)? volatile\b|\b(?:atomicrmw|cmpxchg(?: weak)?) volatile\b"
+                      r"|@llvm\.mem(?:set|cpy|move)\.[^(]*\([^)]*, i1 true\)")
+
+
+def no_volatile(text):
+    """Refuses a file with an access to a volatile object anywhere in it. C (N1570 6.7.3p7):
+    such an object "may be modified in ways unknown to the implementation", so two reads
+    of it need not agree, and a store to it need not be what is read next; a value or a
+    cell in memory, which is all there is here, keeps what was last stored. clang marks
+    every such access (`load volatile`, `store volatile`, the last argument of llvm.memcpy
+    and the like, atomicrmw and cmpxchg), in a function that main does not call too."""
+    m = VOLATILE.search(text)
+    if m:
+        line = text[text.rfind("\n", 0, m.start()) + 1:text.find("\n", m.end())].strip()
+        raise Refused(f"volatile: an access to an object that may change between two reads of it ({line[:80]})")
+
+
+def scope_findings(text):
+    """On the module clang makes with the scope of every local marked (-O1 with LLVM's
+    passes off: llvm.lifetime.start where a block is entered or the declaration is
+    reached, llvm.lifetime.end where the block is left), for every function of the file:
+    [(function, alloca, finding, where)] with the findings of lifetime_findings
+
+      after end   a load, a store or a call with a pointer to a local after its block was left;
+      read first  only for a local whose llvm.lifetime.start is in a cycle: a read that a
+                  run can reach from that start with no store of the whole of it on the
+                  way. The local of a loop's body is a new one each time round (N1570
+                  6.2.4p6: its value "becomes indeterminate each time the declaration is
+                  reached"); at -O0 it is one alloca for the whole run, which keeps what
+                  the time before left there.
+
+    A local that is read before it is written and whose scope is entered once (main's own
+    `int x; while (x)`) is not reported: it is one parameter, as before."""
+    datalayout = re.search(r"^target datalayout = .*$", text, re.M)
+    found = []
+    for m in re.finditer(r"^define [^@\n]*@([-\w.$]+)\(.*?\{\n(.*?)^\}", text, re.M | re.S):
+        body = re.sub(r"(call void @llvm\.lifetime\.(?:start|end)\.p0\([^)\n]*\))[^\n]*", r"\1", m.group(2))
+        body = "\n".join(line.split(", !")[0] for line in body.split("\n"))
+        one = (datalayout.group(0) + "\n" if datalayout else "") + "define i32 @main() {\n" + body + "}\n"
+        findings = lifetime_findings(one, through_cells=True)
+        if not findings:
+            continue
+        blocks = blocks_of(main_body(one)[2])
+        cyclic = in_cycle(blocks)
+        restarted = {sm.group(1) for label, ins_ in blocks if label in cyclic for ins in ins_
+                     for sm in [re.match(r"^\s*call void @llvm\.lifetime\.start\.p0\((?:i64 [^,]+, )?ptr (?:nonnull )?(%[-\w.$]+)\)", ins)] if sm}
+        for a, kind, where in findings:
+            # after end: a load, a store or a call; that the pointer is returned or compared is no use
+            access = re.match(r"^(?:%[-\w.$]+ = )?(?:load|store|call|invoke)\b", where.strip())
+            if (kind == "after end" and access) or (kind == "read first" and a in restarted):
+                found.append((m.group(1), a, kind, where))
+    return found
+
+
+WHY_SCOPE = {
+    "after end": "is used after its block was left",
+    "read first": "is a new object each time its block is entered, and is read there before it is "
+                  "written: C gives no value, and here it would be what the time before left",
+}
+
+
+def check_scopes(text):
+    for function, a, kind, where in scope_findings(text):
+        raise Refused(f"scope: {a}, a local of {function}, {WHY_SCOPE[kind]} ({where.strip()[:80]})")
 
 
 def inline_calls(text, clang_dir, listed=PURE_INPUTS):
@@ -1673,20 +1755,25 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
             allocas="memory", arrays_limit: int = 16, undef="refuse"):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
-    def clang(std):
+    def clang(std, level=("-O0", "-Xclang", "-disable-O0-optnone")):
         return run([os.path.join(clang_dir, "clang"), "--target=i386-pc-windows-msvc"] + std
-                   + (["-fwrapv"] if overflow == "wrap" else []) +
-                   ["-O0", "-Xclang", "-disable-O0-optnone", "-fno-discard-value-names",
+                   + (["-fwrapv"] if overflow == "wrap" else []) + list(level) +
+                   ["-fno-discard-value-names",
                     "-w", "-include", os.path.join(os.path.dirname(os.path.abspath(__file__)), "prelude.h"),
                     "-S", "-emit-llvm", "-o", "-", path])
     try:
-        o0 = clang(["-std=gnu89"])
+        std = ["-std=gnu89"]
+        o0 = clang(std)
     except Refused:
         # gnu89 takes `for (int i ...)` twice in a function for a redefinition; gnu99 does
         # not, and takes an undeclared function as gnu89 does once the error is a warning.
         # Neither has C11's leave to assume that a loop ends.
-        o0 = clang(["-std=gnu99", "-Wno-error=implicit-function-declaration", "-Wno-error=implicit-int"])
+        std = ["-std=gnu99", "-Wno-error=implicit-function-declaration", "-Wno-error=implicit-int"]
+        o0 = clang(std)
     outside_main(o0)
+    no_volatile(o0)
+    # the same file once more, only for where the scope of each local starts and ends
+    check_scopes(clang(std, ("-O1", "-Xclang", "-disable-llvm-passes")))
     ended = 0
     if calls == "inline":
         defined = len(functions_of(o0)) - 1
