@@ -468,6 +468,60 @@ TerminationResult analyzeTermination(const SemanticProgram &program,
           });
     }
   }
+  // Last, with GG_TERM_BIT_INVARIANTS set (and not to 0), and only where everything above left no answer
+  // (no proof, conditional or not, no cycle, no recurrent set, no conflict): the invariants
+  // under a one-bit state (bitGuardedInvariants), the ranks under them, and checkCertificate
+  // as for any certificate. A function that had an answer does not come here, so it is
+  // analyzed query for query as before. The replay above is not run again: it found no
+  // cycle; a stop it reached that the new proof calls unreachable is a conflict, as there.
+  const char *bits = std::getenv("GG_TERM_BIT_INVARIANTS");
+  if (bits && llvm::StringRef(bits) != "0" && !proven && !result.witness &&
+      !result.recurrence && result.conflict.empty() && set.complete &&
+      verdict.kind() == TerminationVerdict::Unknown) {
+    try {
+      ProposalStatistics late;
+      ProposalInput input{program, set, certificate.cuts, scope,
+                          options.limits, backend, hints};
+      std::optional<std::vector<RankLevel>> levels;
+      auto guarded = bitGuardedInvariants(input, late);
+      if (guarded)
+        levels = proposeRankLevels(input, *guarded, late);
+      result.statistics.queries += late.queries;
+      result.statistics.candidates += late.candidates;
+      if (levels) {
+        certificate.invariants.clear();
+        for (const auto &[cut, term] : *guarded)
+          certificate.invariants.push_back({cut, term});
+        certificate.levels = std::move(*levels);
+        CheckOptions check{options.scope, options.limits, options.authorized};
+        CheckOutcome checked = checkCertificate(program, certificate, check, backend);
+        if (checked.verdict.kind() != TerminationVerdict::Unknown) {
+          bool disagree = false;
+          for (unsigned k = 0; k < 3; ++k)
+            if (result.stops[k].status == StopStatus::Reachable) {
+              disagree = disagree || checked.stops[k].status == StopStatus::Unreachable;
+              checked.stops[k] = result.stops[k];
+            }
+          if (disagree) {
+            result.conflict = "a proof of an unreachable stop and a replayed stop disagree";
+            verdict = CheckedVerdict::unknown(result.conflict);
+            result.status = ProofStatus::unknown(result.conflict);
+          } else {
+            verdict = checked.verdict;
+            result.status = checked.status;
+            result.records = checked.records;
+            result.assumptionsUsed = checked.assumptionsUsed;
+            result.stops = checked.stops;
+            result.statistics.invariantsKept = late.invariantsKept;
+            result.statistics.failure.clear();
+            proven = true;
+          }
+        }
+      }
+    } catch (const TermError &) {
+      // No answer, as before this step.
+    }
+  }
   result.verdict = verdict;
   if (proven)
     result.certificate = std::move(certificate);

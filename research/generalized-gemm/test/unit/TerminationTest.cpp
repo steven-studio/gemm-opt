@@ -2526,6 +2526,104 @@ static void testPerCutRanks() {
   }
 }
 
+// A value that is known only once a flag is set: the cell of convert.py --unwritten=fresh,
+// read as any value until its first write. Written here, after no benchmark.
+static const char *bitPrograms = R"(
+func.func private @in() -> i12 attributes {gg.pure_input}
+
+func.func @cell_then_count() {
+  %false = arith.constant false
+  %true = arith.constant true
+  %c0 = arith.constant 0 : i12
+  %c1 = arith.constant 1 : i12
+  %c10 = arith.constant 10 : i12
+  %c1000 = arith.constant 1000 : i12
+  cf.br ^head(%false, %c0 : i1, i12)
+^head(%w: i1, %x: i12):
+  %u = call @in() : () -> i12
+  %v = arith.select %w, %x, %u : i12
+  %g = arith.cmpi sle, %v, %c10 : i12
+  cf.cond_br %g, ^inner(%c1000 : i12), ^exit
+^inner(%j: i12):
+  %h = arith.cmpi sgt, %j, %c1 : i12
+  cf.cond_br %h, ^dec, ^after
+^dec:
+  %j1 = arith.subi %j, %c1 : i12
+  cf.br ^inner(%j1 : i12)
+^after:
+  %u2 = call @in() : () -> i12
+  %v2 = arith.select %w, %x, %u2 : i12
+  %n = arith.addi %v2, %c1 : i12
+  %o1 = arith.xori %v2, %n : i12
+  %o2 = arith.xori %c1, %n : i12
+  %o3 = arith.andi %o1, %o2 : i12
+  %o = arith.cmpi slt, %o3, %c0 : i12
+  cf.cond_br %o, ^stop, ^next
+^next:
+  cf.br ^head(%true, %n : i1, i12)
+^stop:
+  return
+^exit:
+  return
+}
+)";
+
+// The invariants under a one-bit state (bitGuardedInvariants): run last, only with
+// GG_TERM_BIT_INVARIANTS set, only where there was no answer, and believed only as far as
+// checkCertificate accepts the certificate made of them.
+static void testBitGuardedInvariants() {
+  Module m(bitPrograms);
+  ImportOptions on;
+  on.pureInputCalls = true;
+  SemanticProgram p = m.import("cell_then_count", on);
+  CHECK(p.isSupported());
+  if (!p.isSupported())
+    return;
+  unsetenv("GG_TERM_BIT_INVARIANTS");
+  TerminationResult without = analyze(p);
+  setenv("GG_TERM_BIT_INVARIANTS", "0", 1);
+  TerminationResult zero = analyze(p);
+  setenv("GG_TERM_BIT_INVARIANTS", "1", 1);
+  TerminationResult with = analyze(p);
+  unsetenv("GG_TERM_BIT_INVARIANTS");
+  for (const TerminationResult *r : {&without, &zero, &with})
+    fprintf(stderr, "cell_then_count%s: %s (%s), %u queries\n",
+            r == &with ? ", bit invariants" : "",
+            stringifyTerminationVerdict(r->verdict.kind()), r->verdict.reason().c_str(),
+            unsigned(r->statistics.queries));
+  // Not set, or set to 0: the analysis as it was, query for query.
+  CHECK(without.verdict.kind() == V::Unknown && !without.certificate);
+  CHECK(zero.verdict.kind() == V::Unknown && zero.statistics.queries == without.statistics.queries);
+  CHECK(with.verdict.kind() == V::ProvenTerminating);
+  CHECK(without.conflict.empty() && with.conflict.empty());
+  // What ran before the new step ran as before; the step only adds queries.
+  CHECK(with.statistics.queries > without.statistics.queries);
+  CHECK(with.certificate.has_value());
+  if (!with.certificate)
+    return;
+  const TerminationCertificate &certificate = *with.certificate;
+  // The verdict is the checker's: the same certificate, checked again, is a proof.
+  CHECK(isProven(checkCertificate(p, certificate, CheckOptions{}, z3Backend)));
+  // No rank of a new kind: an affine rank for the two loops, a guard distance below it.
+  forEachLevel(certificate.levels, [&](const RankLevel &level) {
+    CHECK(level.origin == "T3 affine, CEGIS" || level.origin == "T1 guard distance");
+    for (const auto &[cut, rank] : level.rank) {
+      std::string why;
+      CHECK(adoptProofTerm(p, rank, why) != nullptr);
+    }
+  });
+  // The invariants are part of the proof: the ranks alone are refused.
+  TerminationCertificate bare = certificate;
+  for (auto &[cut, invariant] : bare.invariants)
+    invariant = p.terms->boolean(true);
+  CHECK(!isProven(checkCertificate(p, bare, CheckOptions{}, z3Backend)));
+  // And an invariant that does not hold is refused, whatever the proposer kept.
+  TerminationCertificate wrong = certificate;
+  for (auto &[cut, invariant] : wrong.invariants)
+    invariant = p.terms->boolean(false);
+  CHECK(!isProven(checkCertificate(p, wrong, CheckOptions{}, z3Backend)));
+}
+
 static const char *recurrencePrograms = R"(
 func.func private @in6() -> i6 attributes {gg.pure_input}
 
@@ -2995,6 +3093,7 @@ int main(int argc, char **argv) {
   testReviewFindings();
   testPureInputs();
   testPerCutRanks();
+  testBitGuardedInvariants();
   testRecurrentSets();
   testCatalogue(wide);
   testPeriodic(wide);
