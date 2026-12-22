@@ -1037,7 +1037,7 @@ def offset_pointers(text):
     return "\n".join(before + [header] + lines + after), good, len(forward) + len(shadow)
 
 
-def scalar_arrays(text, limit=16, out_of_range="access"):
+def scalar_arrays(text, limit=16, out_of_range="access", unwritten="fixed"):
     """--arrays=scalars, on the module after mem2reg: an array of `limit` integers at most
     that main() only reads and writes by index (a local `int a[N]`, or a global of the
     file with its initial values) becomes N locals. Not touched, and left to the emitter:
@@ -1053,6 +1053,11 @@ def scalar_arrays(text, limit=16, out_of_range="access"):
     out_of_range="stop" instead: main returns where the test fails, with no access. That
     is not the same program: it says a run ends at an access out of range, which C leaves
     undefined, as --signed-overflow=stop says of an overflow.
+    unwritten="fresh": each element of a local array has a second local of one bit, false
+    at entry, true after a[k] = v, and after a[i] = v true where i is k and as it was
+    elsewhere. A read of an element gives what it holds where the bit is true and a new
+    value (a call of UNWRITTEN) where it is false; a[i] reads the element and the bit by
+    the same select. A global has its initial values and no bits.
     Returns (text, the arrays made scalars, the tests written)."""
     before, header, body, after = main_body(text)
     blocks = [(l, merge_switch(i)) for l, i in blocks_of(body)]
@@ -1141,6 +1146,7 @@ def scalar_arrays(text, limit=16, out_of_range="access"):
     ret = re.match(r"^define (?:[\w()]+ )*?(i\d+|void) @main\(", header)
     leave = "ret void" if not ret or ret.group(1) == "void" else f"ret {ret.group(1)} 0"
     params, entry_new, serial, tests = [], [], 0, 0
+    marked = set()                   # the local arrays with a bit for each element
     for r in sorted(good):
         n, type_, values = roots[r]
         entry_new.append(f"%sa.{tag[r]}.mem = alloca [{n} x {type_}]")
@@ -1151,6 +1157,10 @@ def scalar_arrays(text, limit=16, out_of_range="access"):
                 params.append(f"{type_} %nd.sa.{tag[r]}.{k}")
             entry_new.append(f"store {type_} {values[k] if values is not None else f'%nd.sa.{tag[r]}.{k}'}, "
                              f"ptr %sa.{tag[r]}.{k}")
+        if values is None and unwritten == "fresh":
+            marked.add(r)
+            entry_new += [f"%sa.{tag[r]}.{k}.w = alloca i1" for k in range(n)]
+            entry_new += [f"store i1 false, ptr %sa.{tag[r]}.{k}.w" for k in range(n)]
     out_blocks, last_piece, tail_blocks = [], {}, []
     for bi, (label, instructions) in enumerate(blocks):
         cur_label, cur = label, (list(entry_new) if bi == 0 else [])
@@ -1173,8 +1183,17 @@ def scalar_arrays(text, limit=16, out_of_range="access"):
             cell = lambda k: f"%sa.{tag[root]}.{k}"
             constant = 0 if index is None else int(index[1]) if re.match(r"^-?\d+$", index[1]) else None
             if constant is not None and 0 <= constant < n:
+                if root in marked and result:
+                    serial += 1
+                    u = f"%sa.u{serial}"
+                    cur += [f"{u}.h = load {type_}, ptr {cell(constant)}", f"{u}.s = load i1, ptr {cell(constant)}.w",
+                            f"{u}.a = call {type_} @{UNWRITTEN}.{type_}()",
+                            f"{result} = select i1 {u}.s, {type_} {u}.h, {type_} {u}.a"]
+                    continue
                 cur.append(f"{result} = load {type_}, ptr {cell(constant)}" if result
                            else f"store {type_} {value}, ptr {cell(constant)}")
+                if root in marked and not result:
+                    cur.append(f"store i1 true, ptr {cell(constant)}.w")
                 continue
             serial += 1
             tests += 1
@@ -1191,22 +1210,36 @@ def scalar_arrays(text, limit=16, out_of_range="access"):
             if constant is not None:  # a constant out of range: this piece is never reached
                 constant = None
             if result:
+                held = f"{s}.held" if root in marked else result      # what the element holds
                 olds = [f"{s}.l{k}" for k in range(n)]
                 cur += [f"{olds[k]} = load {type_}, ptr {cell(k)}" for k in range(n)]
                 acc_name = olds[0]
                 for k in range(1, n):
                     cur.append(f"{s}.c{k} = icmp eq {itype} {token}, {k}")
-                    name = result if k == n - 1 else f"{s}.s{k}"
+                    name = held if k == n - 1 else f"{s}.s{k}"
                     cur.append(f"{name} = select i1 {s}.c{k}, {type_} {olds[k]}, {type_} {acc_name}")
                     acc_name = name
                 if n == 1:
-                    cur[-1] = f"{result} = load {type_}, ptr {cell(0)}"
+                    cur[-1] = f"{held} = load {type_}, ptr {cell(0)}"
+                if root in marked:                                    # and whether it was written
+                    cur += [f"{s}.w{k} = load i1, ptr {cell(k)}.w" for k in range(n)]
+                    bit = f"{s}.w0"
+                    for k in range(1, n):
+                        name = f"{s}.set" if k == n - 1 else f"{s}.ws{k}"
+                        cur.append(f"{name} = select i1 {s}.c{k}, i1 {s}.w{k}, i1 {bit}")
+                        bit = name
+                    cur.append(f"{s}.any = call {type_} @{UNWRITTEN}.{type_}()")
+                    cur.append(f"{result} = select i1 {bit}, {type_} {held}, {type_} {s}.any")
             else:
                 for k in range(n):
                     cur.append(f"{s}.c{k} = icmp eq {itype} {token}, {k}")
                     cur.append(f"{s}.l{k} = load {type_}, ptr {cell(k)}")
                     cur.append(f"{s}.n{k} = select i1 {s}.c{k}, {type_} {value}, {type_} {s}.l{k}")
                     cur.append(f"store {type_} {s}.n{k}, ptr {cell(k)}")
+                    if root in marked:
+                        cur.append(f"{s}.w{k} = load i1, ptr {cell(k)}.w")
+                        cur.append(f"{s}.wn{k} = select i1 {s}.c{k}, i1 true, i1 {s}.w{k}")
+                        cur.append(f"store i1 {s}.wn{k}, ptr {cell(k)}.w")
         out_blocks.append((cur_label, cur))
         last_piece[label] = cur_label
     lines = []
@@ -1220,7 +1253,7 @@ def scalar_arrays(text, limit=16, out_of_range="access"):
         m = re.search(r"@main\(([^)]*)\)", header)
         header = header[:m.start()] + "@main(" + ", ".join(([m.group(1)] if m.group(1).strip() else []) + params) \
             + ")" + header[m.end():]
-    return "\n".join(before + [header] + lines + after) + "\n", len(good), tests
+    return declare_unwritten("\n".join(before + [header] + lines + after) + "\n"), len(good), tests
 
 
 def pure_input(callee, arguments, listed):
@@ -1349,21 +1382,197 @@ def prepare(text, nondet, listed=PURE_INPUTS):
     return text, notes
 
 
+UNWRITTEN = "__input___unwritten"     # the pure input a read of what was not written is
+
+
+def declare_unwritten(text):
+    """The declarations of the calls of UNWRITTEN in the text, one for each type."""
+    for type_ in sorted(set(re.findall(rf"call (i\d+) @{UNWRITTEN}\.i\d+\(\)", text))):
+        line = f"declare {type_} @{UNWRITTEN}.{type_}()\n"
+        if line not in text:
+            text = text.rstrip("\n") + "\n" + line
+    return text
+
+
+def fresh_locals(text):
+    """--unwritten=fresh, before each mem2reg: a local of main that is given a parameter at
+    entry (`store T %nd.x, ptr %x`: what it holds before the program writes it) and is only
+    loaded and stored. Where every way from entry to a load passes a store, the load is
+    left. Any other load reads what the local holds if it was written and a new value if
+    not (a call of UNWRITTEN, a pure input): a second local, of one bit, is false at entry
+    and true after every store. Locals that all loads leave are not touched, so a program
+    that writes before it reads converts as it did.
+    Returns (text, the loads made so)."""
+    before, header, body, after = main_body(text)
+    blocks = blocks_of(body)
+    V = r"%[-\w.$]+"
+    entry = blocks[0][1]
+    locals_ = {}
+    for ins in entry:
+        m = re.match(rf"^\s*store (i\d+) (%nd\.[-\w.$]+), ptr ({V})(?:, align \d+)?$", ins)
+        if m and is_initial(m.group(2), m.group(3)):
+            locals_[m.group(3)] = (m.group(1), ins)
+    if not locals_:
+        return text, 0
+    LOAD = re.compile(rf"^\s*({V}) = load (i\d+), ptr ({V})(?:, align \d+)?$")
+    STORE = re.compile(rf"^\s*store (i\d+) (\S+), ptr ({V})(?:, align \d+)?$")
+    for _, ins_ in blocks:
+        for ins in ins_:
+            for name in set(re.findall(V, ins)) & set(locals_):
+                l, st = LOAD.match(ins), STORE.match(ins)
+                direct = (l and l.group(3) == name and l.group(2) == locals_[name][0]) or \
+                         (st and st.group(3) == name and st.group(2) != name and st.group(1) == locals_[name][0]) or \
+                         re.match(rf"^\s*{re.escape(name)} = alloca ", ins)
+                if not direct:
+                    locals_.pop(name)
+    if not locals_:
+        return text, 0
+    order = [l for l, _ in blocks]
+    succ = {l: [t for t in successors(ins) if t in dict(blocks)] for l, ins in blocks}
+    made, flagged = [], set()
+    for name, (type_, first) in locals_.items():
+        def run(label, written, note):
+            for i, ins in enumerate(dict(blocks)[label]):
+                l, st = LOAD.match(ins), STORE.match(ins)
+                if l and l.group(3) == name and not written and note:
+                    made.append((label, i, name))
+                elif st and st.group(3) == name and ins is not first:
+                    written = True
+            return written
+        state, work = {order[0]: False}, [order[0]]
+        while work:
+            label = work.pop()
+            out = run(label, state[label], False)
+            for t in succ[label]:
+                new = out if t not in state else (state[t] and out)
+                if state.get(t) != new:
+                    state[t] = new
+                    work.append(t)
+        for label in order:
+            if label in state:
+                run(label, state[label], True)
+    if not made:
+        return text, 0
+    flagged = {name for _, _, name in made}
+    where = {(label, i) for label, i, _ in made}
+    lines, serial = [], 0
+    for label, ins_ in blocks:
+        if label != "entry" or body and re.match(r"^entry:", body[0]):
+            lines.append(f"{label}:")
+        k = 0
+        if label == order[0]:
+            while k < len(ins_) and " = alloca " in ins_[k]:
+                lines.append("  " + ins_[k].strip())
+                k += 1
+            for name in sorted(flagged):
+                lines.append(f"  %uw.{name[1:]} = alloca i1")
+            for name in sorted(flagged):
+                lines.append(f"  store i1 false, ptr %uw.{name[1:]}")
+        for i in range(k, len(ins_)):
+            ins = ins_[i]
+            l, st = LOAD.match(ins), STORE.match(ins)
+            if (label, i) in where:
+                serial += 1
+                r, type_, name = l.group(1), l.group(2), l.group(3)
+                lines.append(f"  %uw.h{serial} = load {type_}, ptr {name}")
+                lines.append(f"  %uw.s{serial} = load i1, ptr %uw.{name[1:]}")
+                lines.append(f"  %uw.a{serial} = call {type_} @{UNWRITTEN}.{type_}()")
+                lines.append(f"  {r} = select i1 %uw.s{serial}, {type_} %uw.h{serial}, {type_} %uw.a{serial}")
+                continue
+            if st and st.group(3) in flagged and ins is locals_[st.group(3)][1]:
+                # not written: what it holds is never read (the bit says so), and is not its parameter
+                lines.append(f"  store {st.group(1)} 0, ptr {st.group(3)}")
+                continue
+            lines.append("  " + ins.strip())
+            if st and st.group(3) in flagged:
+                lines.append(f"  store i1 true, ptr %uw.{st.group(3)[1:]}")
+    return declare_unwritten("\n".join(before + [header] + lines + after)), len(made)
+
+
+def initial_values(text):
+    """{parameter: local} for the stores at main's entry that give a local what it holds
+    before the program writes it (prepare: %nd.x into %x; typed_cells: %nd.bytesN)."""
+    out = {}
+    for ins in blocks_of(main_body(text)[2])[0][1]:
+        m = re.match(r"^\s*store i\d+ (%nd\.[-\w.$]+), ptr (%[-\w.$]+)(?:, align \d+)?$", ins)
+        if m and is_initial(m.group(1), m.group(2)):
+            out[m.group(1)] = m.group(2)
+    return out
+
+
+def read_unwritten(text, initial):
+    """The first instruction of main that uses one of the parameters `initial` other than
+    to store it into its local at entry: a read of a local before the program wrote it
+    that is still one value for the whole run. None where there is none."""
+    for line in main_body(text)[2]:
+        used = set(re.findall(r"%nd\.[-\w.$]+", line.split(" = ", 1)[-1])) & set(initial)
+        for p in used:
+            if not re.match(rf"^\s*store i\d+ {re.escape(p)}, ptr {re.escape(initial[p])}(?:, align \d+)?$", line):
+                return line.strip()
+    return None
+
+
+def promote_locals(text, clang_dir, unwritten, what="opt"):
+    """mem2reg. --unwritten=fresh: where that leaves a read of a local before it is written
+    as its parameter, once more from the start: first mem2reg with those locals kept in
+    memory (a volatile load each, taken out again), which makes the pointers to them
+    values and the accesses through them loads and stores of the local; then fresh_locals;
+    then mem2reg. A program with no such read is promoted as before, to the same text.
+    Returns (text, the loads fresh_locals made new values)."""
+    def mem2reg(t):
+        done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
+                              input=t, capture_output=True, text=True)
+        if done.returncode != 0:
+            raise Refused(what + ": " + done.stderr[:400])
+        return done.stdout
+    plain = mem2reg(text)
+    if unwritten != "fresh":
+        return plain, 0
+    initial = initial_values(text)
+    if not read_unwritten(plain, initial):
+        return plain, 0
+    before, header, body, after = main_body(text)
+    k = 0
+    while k < len(body) and (re.match(r"^[-\w.$]+:", body[k]) or " = alloca " in body[k]):
+        k += 1
+    keep = [f"  %uw.keep.{local[1:]} = load volatile {re.search(rf'{re.escape(local)} = alloca (i[0-9]+)', text).group(1)}, ptr {local}"
+            for local in sorted(set(initial.values()))]
+    kept = mem2reg("\n".join(before + [header] + body[:k] + keep + body[k:] + after))
+    kept = "\n".join(l for l in kept.split("\n") if not re.match(r"^\s*%uw\.keep\.", l))
+    marked, made = fresh_locals(kept)
+    out = mem2reg(marked)
+    left = read_unwritten(out, initial_values(marked))
+    if left:
+        raise Refused(f"unwritten: a local is read before it is written, in a way that is not followed ({left[:80]})")
+    return out, made
+
+
+def is_initial(value, pointer):
+    """Whether `store T value, ptr pointer` at main's entry gives a local what it holds
+    before the program writes it: prepare's %nd.x into %x, typed_cells' %nd.bytesN. The
+    result of a pure input outside every cycle is a parameter too (%nd.NAMEn), and a
+    store of that is a write."""
+    return value == "%nd." + pointer[1:] or bool(re.match(r"^%nd\.bytes\d+$", value))
+
+
 class Emitter:
     def __init__(self, name, text, notes, overflow="wrap", arguments=(), undef="refuse", unwritten="fixed"):
         self.name, self.notes = name, notes
         self.undef = undef
-        # EXPERIMENT (--unwritten=fresh): what a memory from alloca(n) holds where the program
-        # has not written. "fixed": any contents, the same at every read (an argument).
-        # "fresh": each read of an element not written since the allocation is a new value
-        # (a call of a pure input); an element that was written reads what was stored.
-        # Which is which is a second memory of the same extent, an argument too: an element
-        # is written where it holds a non-zero byte, and every store sets it to 1. Its
-        # contents at entry are any, as the driver takes an argument's: the run of the
-        # program is the one where they are all 0, and the others (some elements "written"
-        # from the start, so fixed) are runs "fixed" has anyway.
+        # --unwritten: what a memory of main (an alloca, alloca(n)) holds where the program has
+        # not written. "fixed": any contents, the same at every read. "fresh": each read
+        # of an element not written since the allocation is a new value (a call of the
+        # pure input UNWRITTEN); an element that was written reads what was stored.
+        # Which is which is a second memory of the same extent, of marks: an element is
+        # written where its mark is not 0, and every store sets it to 1. The marks hold
+        # any contents at first (the driver gives every memory any contents: memVar): the
+        # run of the program is the one where they are all 0, and the others (some
+        # elements "written" from the start, so fixed) are runs that "fixed" has anyway.
+        # A global has its initial values, and no marks.
         self.unwritten = unwritten
-        self.shadows = {}     # name of a memory -> name of its memory of written marks
+        self.shadows = {}     # name of a memory -> (name of its memory of marks, its type)
+        self.marks_arguments = []
+        self.unwritten_reads = 0
         self.arguments = set(arguments)   # the allocas offset_pointers made memories of i64 elements
         self.overflow, self.stops = overflow, 0
         self.globals = {}
@@ -1442,6 +1651,10 @@ class Emitter:
             name = "%m_" + re.sub(r"[^\w]", "_", key)
             self.roots[key] = (name, extent, element)
             self.entry_lines.append(f"  {name} = memref.alloca() : memref<{extent}x{element}>")
+            if self.unwritten == "fresh" and not key.startswith("g@"):
+                marks = "%w_" + name[3:]
+                self.shadows[name] = (marks, f"memref<{extent}xi8>")
+                self.entry_lines.append(f"  {marks} = memref.alloca() : memref<{extent}xi8>")
         elif self.roots[key][2] != element:
             raise Refused(f"memory {key} read at {element} and at {self.roots[key][2]}")
         return self.roots[key]
@@ -1624,7 +1837,8 @@ class Emitter:
                 out.append(f"  %cnt{k} = arith.index_cast {count} : i64 to index")
                 if self.unwritten == "fresh":
                     marks = "%w_" + name[3:]
-                    self.shadows[name] = marks
+                    self.shadows[name] = (marks, "memref<?xi8>")
+                    self.marks_arguments.append(marks)
                     out.append(f"  %wext{k} = memref.dim {marks}, {self.constant('index', 0)} : memref<?xi8>")
                     out.append(f"  %fitm{k} = arith.cmpi eq, %cnt{k}, %ext{k} : index")
                     out.append(f"  %fitw{k} = arith.cmpi eq, %cnt{k}, %wext{k} : index")
@@ -1658,10 +1872,12 @@ class Emitter:
             self.types[result] = m.group(1)
             if name in self.shadows:
                 self.fresh += 1
-                k, element, callee = self.fresh, m.group(1), "__unwritten_" + m.group(1)
+                k, element, callee = self.fresh, m.group(1), UNWRITTEN[2:] + "_" + m.group(1)
                 self.externals.add((callee, element, True))
+                self.unwritten_reads += 1
+                marks, marks_type = self.shadows[name]
                 out.append(f"  %held{k} = memref.load {name}[{index}] : {type_}")
-                out.append(f"  %mark{k} = memref.load {self.shadows[name]}[{index}] : memref<?xi8>")
+                out.append(f"  %mark{k} = memref.load {marks}[{index}] : {marks_type}")
                 out.append(f"  %set{k} = arith.cmpi ne, %mark{k}, {self.constant('i8', 0)} : i8")
                 out.append(f"  %any{k} = call @{callee}() : () -> {element}")
                 out.append(f"  {self.v(result)} = arith.select %set{k}, %held{k}, %any{k} : {element}")
@@ -1673,9 +1889,15 @@ class Emitter:
             if not m:
                 raise Refused("store " + rest)
             name, type_, index = self.address(out, m.group(3).strip(), m.group(1))
+            value, pointer = m.group(2).strip(), m.group(3).strip()
+            if name in self.shadows and is_initial(value, pointer):
+                # what prepare and typed_cells give a local before the program writes it:
+                # no write, and nothing to hold (the marks say that it is not written)
+                return
             out.append(f"  memref.store {self.operand(m.group(1), m.group(2))}, {name}[{index}] : {type_}")
             if name in self.shadows:
-                out.append(f"  memref.store {self.constant('i8', 1)}, {self.shadows[name]}[{index}] : memref<?xi8>")
+                marks, marks_type = self.shadows[name]
+                out.append(f"  memref.store {self.constant('i8', 1)}, {marks}[{index}] : {marks_type}")
             return
         if op == "call":
             m = re.match(r"^(i\d+) @(__oracle|__external_[-\w.$]+|__input_[-\w.$]+)\.i\d+\((?:i32 (\S+))?\)$", rest)
@@ -1772,10 +1994,10 @@ class Emitter:
         args = [f"{n}: {t}" for t, n in params]
         args += [f"%oracle_{t}: memref<{ORACLE}x{t}>" for t in sorted(self.oracles)]
         args += self.memories
-        args += [f"{marks}: memref<?xi8> {{llvm.noalias}}" for marks in self.shadows.values()]
-        if self.shadows:
-            self.notes.append(f"unwritten: EXPERIMENT, each read of an element of the {len(self.shadows)} "
-                              f"argument memories that was not written since is a new value")
+        args += [f"{marks}: memref<?xi8> {{llvm.noalias}}" for marks in self.marks_arguments]
+        if self.unwritten_reads:
+            self.notes.append(f"unwritten: {self.unwritten_reads} reads of {len(self.shadows)} memories of main, "
+                              f"each a new value where the element was not written")
         constants = []
         for (type_, value), name in sorted(self.constants.items(), key=lambda kv: kv[1]):
             constants.append(f"  {name} = arith.constant {value}" + ("" if type_ == "i1" else f" : {type_}"))
@@ -1787,7 +2009,7 @@ class Emitter:
 
 def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap", calls="refuse",
             arrays="memory", out_of_range="access", recursion="refuse", cells="memory",
-            allocas="memory", arrays_limit: int = 16, undef="refuse", unwritten="fixed"):
+            allocas="memory", arrays_limit: int = 16, undef="refuse", unwritten="fresh"):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
     def clang(std, level=("-O0", "-Xclang", "-disable-O0-optnone")):
@@ -1824,19 +2046,17 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
         notes.append("recursion: " + "; ".join(
             ([f"{', '.join(looped)} made a loop (LLVM tail call elimination)"] if looped else [])
             + ([f"{', '.join(still)} still calls itself"] if still else [])))
-    done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
-                          input=prepared, capture_output=True, text=True)
-    if done.returncode != 0:
-        raise Refused("opt: " + done.stderr[:400])
+    import types
+    done = types.SimpleNamespace(stdout=None)     # as subprocess.run's result, which the passes below read
+    done.stdout, unwritten_loads = promote_locals(prepared, clang_dir, unwritten)
     if cells == "typed":
         typed, made = typed_cells(done.stdout)
         if made:
             notes.append(f"cells: {made} alloca of bytes, each only read and written as one integer "
                          f"of its size, made locals")
-            done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
-                                  input=typed, capture_output=True, text=True)
-            if done.returncode != 0:
-                raise Refused("opt (after --cells=typed): " + done.stderr[:400])
+            promoted, more = promote_locals(typed, clang_dir, unwritten, "opt (after --cells=typed)")
+            done = types.SimpleNamespace(stdout=promoted)
+            unwritten_loads += more
     arguments = ()
     if allocas == "arguments":
         offsets, arguments, forwarded = offset_pointers(done.stdout)
@@ -1851,7 +2071,7 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
             if done.returncode != 0:
                 raise Refused("opt (after --allocas=arguments): " + done.stderr[:400])
     if arrays == "scalars":
-        scalars, made, tests = scalar_arrays(done.stdout, arrays_limit, out_of_range)
+        scalars, made, tests = scalar_arrays(done.stdout, arrays_limit, out_of_range, unwritten)
         if made:
             notes.append(f"arrays: {made} of {arrays_limit} elements at most made locals; {tests} accesses by an "
                          f"index that is not a constant, each behind a test of its range"
@@ -1863,6 +2083,9 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
     if keep:
         with open(os.path.join(keep, base + ".ll"), "w") as f:
             f.write(done.stdout)
+    if unwritten_loads:
+        notes.append(f"unwritten: {unwritten_loads} loads of locals that a run may reach before a store, "
+                     f"each a new value where the local was not written")
     emitter = Emitter(name, done.stdout, notes, overflow, arguments, undef, unwritten)
     text, params = emitter.emit()
     return name, text, notes, params
@@ -1942,10 +2165,12 @@ def main():
                          "arguments: it is an argument of the function, a memory of any contents; "
                          "pointers into it are offsets, and a store is forwarded to the loads it "
                          "reaches (offset_pointers)")
-    ap.add_argument("--unwritten", choices=["fixed", "fresh"], default="fixed",
-                    help="EXPERIMENT. What a memory from alloca(n) holds where the program has not written. "
-                         "fixed: any contents, the same at every read. fresh: each read of an element not "
-                         "written since the allocation is a new value")
+    ap.add_argument("--unwritten", choices=["fresh", "fixed"], default="fresh",
+                    help="what a local or a memory of main holds where the program has not written it. "
+                         "fresh: each read is a new value, until a store. fixed: any value, the same at "
+                         "every read (one parameter, or the contents of an argument): a compatibility "
+                         "mode, never chosen unless given here; C does not promise that two reads agree "
+                         "(see README.md). Not for SV-COMP tasks")
     ap.add_argument("--undef", choices=["refuse", "parameter"], default="refuse",
                     help="refuse: a file with an undef or poison value in main is refused (each use "
                          "of undef may see another value, and a branch on it is undefined). "
@@ -1993,7 +2218,7 @@ def main():
                     made += f" --allocas={a.allocas}"
                 if a.undef != "refuse":
                     made += f" --undef={a.undef}"
-                if a.unwritten != "fixed":
+                if a.unwritten != "fresh":
                     made += f" --unwritten={a.unwritten}"
                 if a.mlir_opt and re.search(r"\[%ix\d+\] : memref<1x", text):
                     # mem2reg takes every access to a memory of one element for an access to

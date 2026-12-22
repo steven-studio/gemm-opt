@@ -407,6 +407,46 @@ is refused (`no_volatile`). Such an object "may be modified in ways unknown to t
 implementation" (N1570 6.7.3p7); here it was read as an ordinary one, which keeps what
 was last stored.
 
+What the program has not written (since 2026-12-22, `--unwritten=fresh`, the default): a
+local of `main`, an element of an array, a field, a cell or a byte of `alloca(n)` that is
+read before the program stored to it is a new value at each read, a call of the pure
+input `input___unwritten_iN`, until a store. Until then it was one value for the whole run
+(a parameter, or the contents of an argument). C gives such an object an indeterminate
+value (N1570 6.7.9p10, 7.22.3.4), and WG14's proposed response to DR 451 is that it "can
+appear to change its value"; a proof for one value at every read does not cover that.
+How it is written:
+
+- a local that is only loaded and stored (`fresh_locals`): where every way from entry to
+  a load passes a store, nothing changes. Any other load is `select(written, held, new)`
+  with a second local of one bit, false at entry and true after each store. Where the
+  local is reached through a pointer first (`get(&x)` inlined), the pointers are made
+  values first and the local kept in memory for that (`promote_locals`);
+- an array made scalars (`--arrays=scalars`): a bit for each element; `a[i] = v` sets the
+  bit of the element that `i` is and leaves the others, `a[i]` reads element and bit by
+  the same select;
+- every memory the emitter writes for `main` (an alloca that stays in memory, `alloca(n)`
+  made an argument): a second memory of the same extent, of marks; a store sets the mark
+  at its index, a load is `select(mark, held, new)`. The marks hold any contents at
+  first, as every memory does to the termination tool, so the run where none is set, the
+  program's, is one of those an answer is for;
+- a global has its initial values, and is as before.
+
+An element is one integer of one type here (a memory read at two types is refused, and
+`memset`/`memcpy` are), so a store writes all of what a load reads: there is no part of
+an element that is written. A local whose scope is entered in a cycle is refused where
+it is read before it is written (above), and an `alloca` in a cycle is not made a memory,
+so a mark is never to be taken back.
+If a read of a local before its store is left as its parameter all the same, the file is
+refused (`read_unwritten`).
+
+What this does not do: an answer "does not terminate" may be for a run in which what was
+not written is read as the values that keep the loop going. Such a run reads an
+indeterminate value; whether it is a run of the program is not this converter's to say.
+
+`--unwritten=fixed` is the old reading, in force only where it is given: one parameter, or
+any contents of an argument, the same at every read. It is for comparing with results
+from before, not for SV-COMP tasks, and a file made with it says so in its first line.
+
 `undef`, `poison` and `freeze` (since 2026-12-22): a file with one of them in `main` is
 refused. Until then `undef` and `poison` were each one more parameter. LLVM's reference
 says of `undef` that it "can arbitrarily change its value over its live range" and that

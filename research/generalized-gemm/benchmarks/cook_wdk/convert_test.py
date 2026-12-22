@@ -1039,6 +1039,173 @@ class Scopes(unittest.TestCase):
                 self.assertIn(why, str(raised.exception), name)
 
 
+# main as prepare leaves it: x is read on a way with no store (the else side), y never before one
+UNWRITTEN = """define dso_local i32 @main(i32 %nd.x, i32 %nd.y, i32 %nd.c1) #0 {
+entry:
+  %x = alloca i32, align 4
+  %y = alloca i32, align 4
+  %nd.cell1 = alloca i32, align 4
+  store i32 %nd.x, ptr %x, align 4
+  store i32 %nd.y, ptr %y, align 4
+  store i32 %nd.c1, ptr %nd.cell1, align 4
+  %c = load i32, ptr %nd.cell1, align 4
+  store i32 %c, ptr %y, align 4
+  %t = icmp ne i32 %c, 0
+  br i1 %t, label %then, label %join
+
+then:
+  store i32 1, ptr %x, align 4
+  br label %join
+
+join:
+  %a = load i32, ptr %x, align 4
+  %b = load i32, ptr %y, align 4
+  %s = add i32 %a, %b
+  ret i32 %s
+}
+"""
+
+# what a program reads before it writes, and what the conversion must have in it for that
+READS = {
+    "scalar": ("int main(void) { int x; int a = x; int b = x; if (a != b) { while (1) { } } return 0; }", 2),
+    "scalar_written": ("int main(void) { int x; x = 3; int a = x; int b = x; if (a != b) { while (1) { } } return 0; }", 0),
+    "scalar_on_one_way": ("""extern int __VERIFIER_nondet_int(void);
+int main(void) { int x; if (__VERIFIER_nondet_int()) x = 1; int a = x; int b = x; if (a != b) { while (1) { } } return 0; }""", 2),
+    "scalar_through_a_pointer": ("""int get(int *p) { return *p; }
+int main(void) { int x; int a = get(&x); int b = get(&x); if (a != b) { while (1) { } } return 0; }""", 2),
+    "scalar_written_through_a_pointer": ("""void set(int *p) { *p = 5; }
+int main(void) { int x; set(&x); while (x != x) { } return 0; }""", 0),
+    "element": ("int main(void) { int a[2]; a[0] = 0; int p = a[1]; int q = a[1]; if (p != q) { while (1) { } } return 0; }", 2),
+    "field": ("""struct S { int x; int y; };
+int main(void) { struct S s; s.x = 0; int p = s.y; int q = s.y; if (p != q) { while (1) { } } return 0; }""", 2),
+    "cell": ("int main(void) { int *p = __builtin_alloca(sizeof(int)); int a = *p; int b = *p; if (a != b) { while (1) { } } return 0; }", 2),
+    "global": ("int g; int main(void) { while (g != g) { } return 0; }", 0),
+}
+
+
+class Unwritten(unittest.TestCase):
+    """What the program has not written is a new value at each read, not one value."""
+    def test_a_load_that_a_store_always_comes_before_is_left(self):
+        text, made = convert.fresh_locals(UNWRITTEN)
+        self.assertEqual(made, 1)
+        # x: a bit, false at entry, true after the store; the load is the held value or a new one
+        self.assertIn("  %uw.x = alloca i1\n", text)
+        self.assertIn("  store i1 false, ptr %uw.x\n", text)
+        self.assertIn("  store i32 1, ptr %x, align 4\n  store i1 true, ptr %uw.x\n", text)
+        self.assertIn("  %uw.h1 = load i32, ptr %x\n  %uw.s1 = load i1, ptr %uw.x\n"
+                      "  %uw.a1 = call i32 @__input___unwritten.i32()\n"
+                      "  %a = select i1 %uw.s1, i32 %uw.h1, i32 %uw.a1\n", text)
+        self.assertIn("declare i32 @__input___unwritten.i32()", text)
+        # its parameter is no longer what it holds
+        self.assertIn("  store i32 0, ptr %x\n", text)
+        self.assertNotIn("store i32 %nd.x, ptr %x", text)
+        # y is written before it is read on every way: as it was
+        self.assertNotIn("%uw.y", text)
+        self.assertIn("  %b = load i32, ptr %y, align 4\n", text)
+        # the result of a pure input is a value, and its cell is written
+        self.assertNotIn("%uw.nd", text)
+
+    def test_nothing_to_do_is_the_same_text(self):
+        written = UNWRITTEN.replace("  br i1 %t, label %then, label %join", "  br label %then")
+        self.assertEqual(convert.fresh_locals(written), (written, 0))
+
+    def test_what_is_an_initial_value(self):
+        self.assertTrue(convert.is_initial("%nd.x", "%x"))
+        self.assertTrue(convert.is_initial("%nd.bytes3", "%0"))
+        self.assertFalse(convert.is_initial("%nd.__VERIFIER_nondet_int1", "%0"))
+        self.assertFalse(convert.is_initial("%nd.x", "%y"))
+        self.assertEqual(convert.initial_values(UNWRITTEN), {"%nd.x": "%x", "%nd.y": "%y"})
+        self.assertIsNone(convert.read_unwritten(UNWRITTEN, {"%nd.x": "%x", "%nd.y": "%y"}))
+        left = UNWRITTEN.replace("%s = add i32 %a, %b", "%s = add i32 %nd.x, %b")
+        self.assertEqual(convert.read_unwritten(left, {"%nd.x": "%x"}), "%s = add i32 %nd.x, %b")
+
+    def test_the_elements_of_a_small_array(self):
+        text = """define dso_local i32 @main(i32 %nd.i) #0 {
+entry:
+  %a = alloca [2 x i32], align 4
+  %p0 = getelementptr inbounds [2 x i32], ptr %a, i64 0, i64 0
+  store i32 7, ptr %p0, align 4
+  %idx = sext i32 %nd.i to i64
+  %pi = getelementptr inbounds [2 x i32], ptr %a, i64 0, i64 %idx
+  store i32 9, ptr %pi, align 4
+  %p1 = getelementptr inbounds [2 x i32], ptr %a, i64 0, i64 1
+  %v = load i32, ptr %p1, align 4
+  %w = load i32, ptr %pi, align 4
+  %s = add i32 %v, %w
+  ret i32 %s
+}
+"""
+        fixed = convert.scalar_arrays(text)[0]
+        self.assertNotIn("unwritten", fixed)
+        fresh = convert.scalar_arrays(text, unwritten="fresh")[0]
+        self.assertIn("%sa.a.0.w = alloca i1", fresh)
+        self.assertIn("store i1 false, ptr %sa.a.1.w", fresh)
+        # a[0] = 7
+        self.assertIn("store i32 7, ptr %sa.a.0\n  store i1 true, ptr %sa.a.0.w", fresh)
+        # a[i] = 9: written where i is the element, as it was elsewhere
+        self.assertRegex(fresh, r"(%sa\.t\d+)\.w1 = load i1, ptr %sa\.a\.1\.w\n"
+                                r"  \1\.wn1 = select i1 \1\.c1, i1 true, i1 \1\.w1\n"
+                                r"  store i1 \1\.wn1, ptr %sa\.a\.1\.w")
+        # v = a[1]: what it holds, or a new value
+        self.assertRegex(fresh, r"(%sa\.u\d+)\.h = load i32, ptr %sa\.a\.1\n  \1\.s = load i1, ptr %sa\.a\.1\.w\n"
+                                r"  \1\.a = call i32 @__input___unwritten\.i32\(\)\n"
+                                r"  %v = select i1 \1\.s, i32 \1\.h, i32 \1\.a")
+        # w = a[i]: the element and its bit by the same select
+        self.assertRegex(fresh, r"(%sa\.t\d+)\.set = select i1 \1\.c1, i1 \1\.w1, i1 \1\.w0\n"
+                                r"  \1\.any = call i32 @__input___unwritten\.i32\(\)\n"
+                                r"  %w = select i1 \1\.set, i32 \1\.held, i32 \1\.any")
+
+    def test_a_memory_of_main_has_marks_and_a_global_has_none(self):
+        text = """@g = dso_local global i32 0, align 4
+define dso_local i32 @main(i32 %nd.x) #0 {
+entry:
+  %x = alloca i32, align 4
+  store i32 %nd.x, ptr %x, align 4
+  %a = load i32, ptr %x, align 4
+  store i32 %a, ptr @g, align 4
+  store i32 2, ptr %x, align 4
+  %b = load i32, ptr @g, align 4
+  ret i32 %b
+}
+"""
+        mlir = convert.Emitter("f", text, [], unwritten="fresh").emit()[0]
+        self.assertIn("%m_x = memref.alloca() : memref<1xi32>", mlir)
+        self.assertIn("%w_x = memref.alloca() : memref<1xi8>", mlir)
+        self.assertNotIn("%w_g", mlir)
+        # what prepare gave x is no write: nothing is stored, and the mark is not set
+        self.assertNotIn("memref.store %nd_x", mlir)
+        self.assertEqual(len(re.findall(r"memref\.store \S+, %w_x\[", mlir)), 1)
+        self.assertEqual(len(re.findall(r"call @input___unwritten_i32", mlir)), 1)
+        fixed = convert.Emitter("f", text, []).emit()[0]
+        self.assertIn("memref.store %nd_x, %m_x", fixed)
+        self.assertNotIn("unwritten", fixed)
+
+    def test_fresh_is_what_is_chosen(self):
+        import inspect
+        self.assertEqual(inspect.signature(convert.convert).parameters["unwritten"].default, "fresh")
+        with open(convert.__file__) as f:
+            source = f.read()
+        at = source.index('"--unwritten"')
+        self.assertIn('default="fresh"', source[at:at + 80])
+        # nothing sets the other reading: it is given, or it is not there
+        self.assertEqual(len(re.findall(r'unwritten\s*=\s*"fixed"', source)), 2)   # Emitter's and scalar_arrays' own default
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/clang"), "no clang of LLVM 18")
+    def test_the_programs(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            for name, (source, reads) in READS.items():
+                path = os.path.join(d, name + ".c")
+                with open(path, "w") as f:
+                    f.write(source)
+                args = dict(listed=("nondet", "__VERIFIER_nondet_*"), calls="inline", cells="typed", allocas="arguments",
+                            arrays="scalars")
+                mlir = convert.convert(path, "/usr/lib/llvm-18/bin", "call", **args)[1]
+                self.assertEqual(len(re.findall(r"= call @input___unwritten_i32\(\)", mlir)), reads, name)
+                fixed = convert.convert(path, "/usr/lib/llvm-18/bin", "call", unwritten="fixed", **args)[1]
+                self.assertNotIn("unwritten", fixed, name)
+
+
 # r = c ? 7 : <no value>;  while (r > 0) r--;   (after mem2reg)
 NO_VALUE = """define dso_local i32 @main(i32 %nd.c) #0 {
 entry:
@@ -1392,10 +1559,10 @@ class OffsetPointers(unittest.TestCase):
         self.assertEqual(convert.offset_pointers(loop)[1], ["%0"])    # an alloca in a cycle: not that one
         self.assertEqual(convert.offset_pointers(COUNT_TO), (COUNT_TO, [], 0))
 
-    def test_experiment_each_read_of_what_is_unwritten_is_a_new_value(self):
+    def test_each_read_of_what_is_unwritten_is_a_new_value(self):
         text, made, _ = convert.offset_pointers(WALK)
         fixed = convert.Emitter("f", text, [], "wrap", made).emit()[0]
-        self.assertNotIn("__unwritten", fixed)
+        self.assertNotIn("unwritten", fixed)
         self.assertNotIn("%w_0", fixed)
         notes = []
         mlir = convert.Emitter("f", text, notes, "wrap", made, unwritten="fresh").emit()[0]
@@ -1404,21 +1571,21 @@ class OffsetPointers(unittest.TestCase):
         self.assertRegex(mlir, r"%fitm1 = arith\.cmpi eq, %cnt1, %ext1 : index\n"
                                r"  %fitw1 = arith\.cmpi eq, %cnt1, %wext1 : index\n"
                                r"  %fit1 = arith\.andi %fitm1, %fitw1 : i1")
-        self.assertIn("func.func private @__unwritten_i8() -> i8 attributes {gg.pure_input}", mlir)
+        self.assertIn("func.func private @input___unwritten_i8() -> i8 attributes {gg.pure_input}", mlir)
         # every load of the memory: what it holds where the mark is set, a new value where not
         loads = re.findall(r"= memref\.load %m_0\[", mlir)
         self.assertTrue(loads)
         self.assertEqual(len(re.findall(r"= memref\.load %w_0\[", mlir)), len(loads))
-        self.assertEqual(len(re.findall(r"= call @__unwritten_i8\(\) : \(\) -> i8", mlir)), len(loads))
+        self.assertEqual(len(re.findall(r"= call @input___unwritten_i8\(\) : \(\) -> i8", mlir)), len(loads))
         self.assertRegex(mlir, r"%held(\d+) = memref\.load %m_0\[(\S+)\] : memref<\?xi8>\n"
                                r"  %mark\1 = memref\.load %w_0\[\2\] : memref<\?xi8>\n"
                                r"  %set\1 = arith\.cmpi ne, %mark\1, \S+ : i8\n"
-                               r"  %any\1 = call @__unwritten_i8\(\) : \(\) -> i8\n"
+                               r"  %any\1 = call @input___unwritten_i8\(\) : \(\) -> i8\n"
                                r"  \S+ = arith\.select %set\1, %held\1, %any\1 : i8")
         # every store sets the mark at the same index
         stores = re.findall(r"memref\.store \S+, %m_0\[(\S+)\]", mlir)
         self.assertEqual(stores, re.findall(r"memref\.store \S+, %w_0\[(\S+)\]", mlir))
-        self.assertTrue(any("EXPERIMENT" in n for n in notes))
+        self.assertTrue(any(n.startswith("unwritten: ") for n in notes))
 
     def test_the_memory_is_an_argument(self):
         text, made, _ = convert.offset_pointers(WALK)
