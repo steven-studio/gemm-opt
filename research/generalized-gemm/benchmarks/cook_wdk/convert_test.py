@@ -249,6 +249,57 @@ class Arrays(unittest.TestCase):
         # the phi names the piece of its block that the edge now leaves
         self.assertIn("%x = phi i32 [ %w, %entry.sa2 ]", body)
 
+    def test_the_limit_is_the_callers(self):
+        # 20: big (17) is made locals too, with its access by an index that is not a constant
+        text, made, tests = convert.scalar_arrays(ARRAYS, 20)
+        self.assertEqual((made, tests), (3, 3))
+        self.assertNotIn("%big = alloca [17 x i32], align 4", self.body(text))
+        # 4 is where a (4) still is, and big is not
+        text, made, tests = convert.scalar_arrays(ARRAYS, 4)
+        self.assertEqual((made, tests), (2, 2))
+        self.assertIn("%big = alloca [17 x i32], align 4", self.body(text))
+        # 3: g (3) is, a (4) is no more
+        text, made, tests = convert.scalar_arrays(ARRAYS, 3)
+        self.assertEqual((made, tests), (1, 1))
+        self.assertIn("%a = alloca [4 x i32], align 4", self.body(text))
+        # 2: none
+        self.assertEqual(convert.scalar_arrays(ARRAYS, 2), (ARRAYS, 0, 0))
+
+    def test_the_limit_on_the_command_line(self):
+        import contextlib, io, sys
+        def parse(*more):
+            argv, err = sys.argv, io.StringIO()
+            sys.argv = ["convert.py", "--clang-dir", "/nowhere", "--out", "/nowhere", *more]
+            try:
+                with contextlib.redirect_stderr(err):
+                    convert.main()          # no file: nothing is converted, nothing is written
+            except SystemExit as stop:
+                return stop.code, err.getvalue()
+            finally:
+                sys.argv = argv
+            return 0, err.getvalue()
+        for bad in ("0", "-3", "many"):
+            code, said = parse("--arrays", "scalars", "--arrays-limit", bad)
+            self.assertEqual(code, 2, bad)
+            self.assertIn("--arrays-limit", said)
+            self.assertIn("not a number of elements", said)
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/clang"), "no clang of LLVM 18")
+    def test_convert_takes_the_limit(self):
+        import tempfile
+        source = "int main(void) { int big[17]; int i; for (i = 0; i < 17; i++) big[i] = i; return big[3]; }\n"
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "big.c")
+            with open(path, "w") as f:
+                f.write(source)
+            def notes(**more):
+                return convert.convert(path, "/usr/lib/llvm-18/bin", "call", arrays="scalars", **more)[2]
+            self.assertFalse(any(n.startswith("arrays:") for n in notes()))                     # 16
+            self.assertFalse(any(n.startswith("arrays:") for n in notes(arrays_limit=16)))
+            made = [n for n in notes(arrays_limit=20) if n.startswith("arrays:")]
+            self.assertEqual(len(made), 1)
+            self.assertTrue(made[0].startswith("arrays: 1 of 20 elements at most made locals"), made[0])
+
     def test_out_of_range(self):
         kept = self.body(convert.scalar_arrays(ARRAYS)[0])
         at = kept.index("entry.sa1.out:")
