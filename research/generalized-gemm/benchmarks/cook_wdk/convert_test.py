@@ -344,6 +344,101 @@ class Calls(unittest.TestCase):
         self.assertFalse(re.search(r"\bnoinline\b", text))
 
 
+# void bye(void) { BODY }  int main(void) { atexit(bye); return 0; }   (clang 18 -O0)
+AT_EXIT = """define dso_local void @bye() #0 {
+entry:
+BODY
+}
+
+define dso_local i32 @main() #0 {
+entry:
+  %retval = alloca i32, align 4
+  store i32 0, ptr %retval, align 4
+  %call = call i32 @atexit(ptr noundef @bye) #2
+  ret i32 0
+}
+
+declare i32 @atexit(ptr noundef) #1
+
+attributes #0 = { noinline nounwind }
+attributes #1 = { nounwind }
+attributes #2 = { nounwind }
+"""
+
+# __attribute__((destructor)) void bye(void) { for (;;); }  int main(void) { return 0; }
+DESTRUCTOR = """@llvm.global_dtors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @bye, ptr null }]
+
+define dso_local void @bye() #0 {
+entry:
+  br label %for.cond
+
+for.cond:
+  br label %for.cond
+}
+
+define dso_local i32 @main() #0 {
+entry:
+  %retval = alloca i32, align 4
+  store i32 0, ptr %retval, align 4
+  ret i32 0
+}
+
+attributes #0 = { noinline nounwind }
+"""
+
+
+class OutsideMain(unittest.TestCase):
+    """main's return is the end of the run only where nothing of the file runs after it."""
+    def refused(self, text, *words):
+        with self.assertRaises(convert.Refused) as raised:
+            convert.outside_main(text)
+        for word in words:
+            self.assertIn(word, str(raised.exception))
+
+    def test_main_returns_and_a_registered_function_returns(self):
+        # the function is not converted, so that it returns is not known here: refused
+        self.refused(AT_EXIT.replace("BODY", "  ret void"), "main's return", "atexit")
+
+    def test_main_returns_and_a_registered_function_runs_for_ever(self):
+        self.refused(AT_EXIT.replace("BODY", "  br label %again\n\nagain:\n  br label %again"),
+                     "main's return", "atexit")
+        for name in ("on_exit", "__cxa_atexit"):
+            self.refused(AT_EXIT.replace("BODY", "  ret void").replace("@atexit", "@" + name), name)
+
+    def test_main_returns_and_a_destructor(self):
+        self.refused(DESTRUCTOR, "main's return", "llvm.global_dtors")
+        # a constructor runs before main
+        self.refused(DESTRUCTOR.replace("global_dtors", "global_ctors"), "starts", "llvm.global_ctors")
+
+    def test_main_returns_and_nothing_else_runs(self):
+        for text in (COUNT_TO, CALLS, UNKNOWN_NORETURN, NORETURN_LOOP, REVERSE_BITS1):
+            self.assertIsNone(convert.outside_main(text))
+        # a name that only begins so is another function
+        self.assertIsNone(convert.outside_main(AT_EXIT.replace("BODY", "  ret void").replace("@atexit", "@atexit_count")))
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/clang"), "no clang of LLVM 18")
+    def test_convert_refuses_and_converts(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            def c(name, source):
+                path = os.path.join(d, name)
+                with open(path, "w") as f:
+                    f.write(source)
+                return path
+            head = "extern int atexit(void (*)(void));\n"
+            for name, source in (
+                    ("returns.c", head + "void bye(void) { }\nint main(void) { atexit(bye); return 0; }\n"),
+                    ("loops.c", head + "void bye(void) { for (;;) { } }\nint main(void) { atexit(bye); return 0; }\n"),
+                    ("dtor.c", "__attribute__((destructor)) void bye(void) { for (;;) { } }\nint main(void) { return 0; }\n")):
+                for calls in ("refuse", "inline"):
+                    with self.assertRaises(convert.Refused) as raised:
+                        convert.convert(c(name, source), "/usr/lib/llvm-18/bin", "call", calls=calls)
+                    self.assertIn("main's return need not end the process", str(raised.exception), name)
+            text = convert.convert(c("plain.c", "int main(void) { int i = 3; while (i > 0) { i = i - 1; } return 0; }\n"),
+                                   "/usr/lib/llvm-18/bin", "call", calls="inline")[1]
+            self.assertIn("func.func @wdk_plain", text)
+
+
 # After mem2reg: a[2] = 5; v = a[i]; g[v] = 1; w = g[1]; use(b);  with int a[4], b[4], big[17]
 # and int g[3] = {7, 8, 9}.
 ARRAYS = """@g = dso_local global [3 x i32] [i32 7, i32 8, i32 9], align 4

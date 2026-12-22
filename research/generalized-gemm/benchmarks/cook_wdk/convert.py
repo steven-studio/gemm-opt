@@ -197,18 +197,37 @@ def functions_of(text):
 #                   signal handlers" (POSIX _Exit; C11 7.22.4.5)
 # Assumed of the environment, and checked by nothing: these names are the C library's (the
 # file only declares them); a function without a body that the file calls sets no signal
-# handler and registers nothing with atexit; a write to stderr comes back.
+# handler and registers nothing with atexit (an unknown external function could do either:
+# not handled, see README.md); a write to stderr comes back.
 # That a function is declared noreturn is not on this list: it says the function does not
 # come back, not that the process ends (void spin(void) { for (;;); } can be declared so).
 HANDLERS = ("signal", "sigaction", "bsd_signal", "sysv_signal", "sigset", "sigvec")
-PROCESS_ENDERS = {"abort": HANDLERS, "__assert_fail": HANDLERS,
-                  "exit": ("atexit", "on_exit", "__cxa_atexit", "llvm.global_dtors"),
-                  "_Exit": (), "_exit": ()}
+# What makes code of the file run after main returns or exit is called (the functions that
+# register one, and the list of the file's destructors), and before main is called (its
+# constructors).
+AT_EXIT = ("atexit", "on_exit", "__cxa_atexit", "llvm.global_dtors")
+BEFORE_MAIN = ("llvm.global_ctors",)
+PROCESS_ENDERS = {"abort": HANDLERS, "__assert_fail": HANDLERS, "exit": AT_EXIT, "_Exit": (), "_exit": ()}
 
 
 def names(text, name):
     """Whether the module names the function: declares, defines, calls or takes its address."""
     return re.search(r"@" + re.escape(name) + r"(?![-\w.$])", text) is not None
+
+
+def outside_main(text):
+    """Refuses a file in which a run is more than main's: main's return is taken for the end
+    of the run, and it is not where a function registered by atexit or a destructor is then
+    called (C11 5.1.2.2.3: a return from main is a call of exit; 7.22.4.4), which may run
+    for ever; nor is main's first instruction the start where a constructor runs before
+    it. Such a function is not converted, so nothing can be said of it: the file is refused
+    whatever the function does. (Not seen: a function without a body that registers one.)"""
+    named = [n for n in AT_EXIT if names(text, n)]
+    if named:
+        raise Refused(f"main's return need not end the process: the file names {', '.join(named)}")
+    named = [n for n in BEFORE_MAIN if names(text, n)]
+    if named:
+        raise Refused(f"main is not where the run starts: the file names {', '.join(named)}")
 
 
 def noreturn_groups(text):
@@ -1418,6 +1437,7 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
         # not, and takes an undeclared function as gnu89 does once the error is a warning.
         # Neither has C11's leave to assume that a loop ends.
         o0 = clang(["-std=gnu99", "-Wno-error=implicit-function-declaration", "-Wno-error=implicit-int"])
+    outside_main(o0)
     ended = 0
     if calls == "inline":
         defined = len(functions_of(o0)) - 1
