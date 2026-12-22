@@ -601,14 +601,49 @@ class OffsetPointers(unittest.TestCase):
                           "%fwd.1.hit = icmp eq i64 %off.p, %off.end",
                           "%1 = select i1 %fwd.1.hit, i8 0, i8 %fwd.1.mem"])
 
-    def test_another_store_on_the_way_stops_the_forwarding(self):
-        # the loop also writes the memory: what was stored at the end may be gone
+    def test_another_store_on_the_way_is_followed_by_a_cell(self):
+        # the loop also writes the memory: what was stored at the end may be gone, so a
+        # local holds what is at that offset, and each store on the way gives it its value
+        # where its offset is that one
         text = WALK.replace("  %next = getelementptr inbounds i8, ptr %p, i32 1",
                             "  store i8 7, ptr %p, align 1\n  %next = getelementptr inbounds i8, ptr %p, i32 1")
-        self.assertEqual(convert.offset_pointers(text)[2], 0)
-        # a store after the loop is on no way to the load
+        out, _, forwarded = convert.offset_pointers(text)
+        body = self.body(out)
+        self.assertEqual(forwarded, 1)
+        self.assertEqual(body[body.index("entry:") + 1], "%shd.1 = alloca i8")
+        at = body.index("store i8 0, ptr %at.1")
+        self.assertEqual(body[at + 1], "store i8 0, ptr %shd.1")
+        at = body.index("%fwd.1.mem = load i8, ptr %at.2")
+        self.assertEqual(body[at + 1:at + 4],
+                         ["%fwd.1.cell = load i8, ptr %shd.1",
+                          "%fwd.1.hit = icmp eq i64 %off.p, %off.end",
+                          "%1 = select i1 %fwd.1.hit, i8 %fwd.1.cell, i8 %fwd.1.mem"])
+        at = body.index("store i8 7, ptr %at.3")
+        self.assertEqual(body[at + 1:at + 5],
+                         ["%shd.1.u.while.body.1.old = load i8, ptr %shd.1",
+                          "%shd.1.u.while.body.1.hit = icmp eq i64 %off.p, %off.end",
+                          "%shd.1.u.while.body.1.new = select i1 %shd.1.u.while.body.1.hit, i8 7, i8 %shd.1.u.while.body.1.old",
+                          "store i8 %shd.1.u.while.body.1.new, ptr %shd.1"])
+        # a store after the loop is on no way to the load: forwarded as it is, no cell
         text = WALK.replace("  %r = ptrtoint ptr %p to i32", "  store i8 7, ptr %p, align 1\n  %r = ptrtoint ptr %p to i32")
-        self.assertEqual(convert.offset_pointers(text)[2], 1)
+        out, _, forwarded = convert.offset_pointers(text)
+        self.assertEqual(forwarded, 1)
+        self.assertNotIn("%shd.", out)
+
+    def test_no_cell_where_a_store_on_the_way_may_come_without_the_first(self):
+        # the store of the end is on one side of a branch only: the store in the loop is
+        # passed after it, and also without it
+        text = WALK.replace("  store i8 0, ptr %end, align 1\n  br label %while.cond",
+                            "  %c = icmp slt i32 %nd.n, 9\n  br i1 %c, label %put, label %skip\n\n"
+                            "put:\n  store i8 0, ptr %end, align 1\n  br label %skip\n\n"
+                            "skip:\n  br label %while.cond") \
+                   .replace("[ %0, %make ]", "[ %0, %skip ]") \
+                   .replace("  %next = getelementptr inbounds i8, ptr %p, i32 1",
+                            "  store i8 7, ptr %p, align 1\n  %next = getelementptr inbounds i8, ptr %p, i32 1")
+        out, made, forwarded = convert.offset_pointers(text)
+        self.assertEqual(made, ["%0"])
+        self.assertEqual(forwarded, 0)
+        self.assertNotIn("%shd.", out)
 
     def test_a_store_in_a_cycle_is_not_forwarded(self):
         text = WALK.replace("  %1 = load i8, ptr %p, align 1", "  store i8 0, ptr %p, align 1\n  %1 = load i8, ptr %p, align 1") \

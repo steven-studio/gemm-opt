@@ -384,6 +384,9 @@ def offset_pointers(text):
        (it dominates the load), with no other store to that memory on any way from it
        to the load, is forwarded: the load's value is v where its offset is e, and what
        is read otherwise. The load stays, so an access out of range is still one.
+       Where other stores to the memory are on the way, each of them passed only after
+       that store, a local holds what the memory holds at offset e instead: each of them
+       gives it its value where its offset is e (step 3b).
 
     A memory is left as it was, and refused by the emitter as before, where a pointer
     into it does anything else: is passed to a call, stored, converted to an integer,
@@ -595,10 +598,63 @@ def offset_pointers(text):
                    for r3, k3, b3, p3, _, _ in accesses):
                 continue
             forward[l] = (at, value)
+    # 3b. the same through a cell, where other stores are on the way. For a store S as
+    # above, every other store to the memory that a run can pass after S being one that S
+    # dominates: a local holds what the memory holds at S's offset from S on. S gives it
+    # its value; each of those stores gives it its own where its offset is S's, and leaves
+    # it otherwise; a load that S dominates reads it where its offset is S's. (No store
+    # to the memory is passed after S without S having been passed, S being passed once
+    # at most; and no other memory overlaps this one.) mem2reg makes the local a value.
+    def dominates(a, b):
+        return a[0] in dom[b[0]] and (a[0] != b[0] or a[1] < b[1])
+    cells, updates, shadow = {}, {}, {}   # S -> cell; store -> [(cell, S's offset)]; load -> (cell, S's offset)
+    for root, kind, label, position, at, value in accesses:
+        if kind != "store" or label in cyclic:
+            continue
+        s = (label, position)
+        others = [(b3, p3) for r3, k3, b3, p3, _, _ in accesses
+                  if r3 == root and k3 == "store" and (b3, p3) != s and later(s, (b3, p3))]
+        if not others or not all(dominates(s, o) for o in others):
+            continue
+        loads = [(b2, p2) for r2, k2, b2, p2, _, _ in accesses
+                 if r2 == root and k2 == "load" and dominates(s, (b2, p2))
+                 and (b2, p2) not in forward and (b2, p2) not in shadow]
+        if not loads:
+            continue
+        cell = cells[s] = (f"%shd.{len(cells) + 1}", element[root], value)
+        for o in others:
+            updates.setdefault(o, []).append((cell[0], at))
+        for l in loads:
+            shadow[l] = (cell[0], at)
+    access_at = {(b, p): (o, v) for _, _, b, p, o, v in accesses}
     lines = []
     for label, instructions in out:
         lines.append(f"{label}:")
+        if label == labels[0]:
+            lines.extend(f"  {name} = alloca {type_}" for name, type_, _ in cells.values())
         for position, ins in enumerate(instructions):
+            here = (label, position)
+            if here in shadow:
+                cell, at = shadow[here]
+                m = re.match(rf"^({NAME}) = load (i\d+), ptr ({NAME})$", ins)
+                r, type_ = m.group(1), m.group(2)
+                lines.append(f"  %fwd.{tag(r)}.mem = load {type_}, ptr {m.group(3)}")
+                lines.append(f"  %fwd.{tag(r)}.cell = load {type_}, ptr {cell}")
+                lines.append(f"  %fwd.{tag(r)}.hit = icmp eq i64 {access_at[here][0]}, {at}")
+                lines.append(f"  {r} = select i1 %fwd.{tag(r)}.hit, {type_} %fwd.{tag(r)}.cell, {type_} %fwd.{tag(r)}.mem")
+                continue
+            if here in cells or here in updates:
+                lines.append("  " + ins)
+                type_ = ins.split()[1]
+                if here in cells:
+                    lines.append(f"  store {type_} {cells[here][2]}, ptr {cells[here][0]}")
+                for n, (cell, at) in enumerate(updates.get(here, [])):
+                    u = f"{cell}.u.{label}.{position}"
+                    lines.append(f"  {u}.old = load {type_}, ptr {cell}")
+                    lines.append(f"  {u}.hit = icmp eq i64 {access_at[here][0]}, {at}")
+                    lines.append(f"  {u}.new = select i1 {u}.hit, {type_} {access_at[here][1]}, {type_} {u}.old")
+                    lines.append(f"  store {type_} {u}.new, ptr {cell}")
+                continue
             if (label, position) in forward:
                 at, value = forward[(label, position)]
                 m = re.match(rf"^({NAME}) = load (i\d+), ptr ({NAME})$", ins)
@@ -609,7 +665,7 @@ def offset_pointers(text):
                 lines.append(f"  {r} = select i1 %fwd.{tag(r)}.hit, {type_} {value}, {type_} %fwd.{tag(r)}.mem")
             else:
                 lines.append("  " + ins)
-    return "\n".join(before + [header] + lines + after), good, len(forward)
+    return "\n".join(before + [header] + lines + after), good, len(forward) + len(shadow)
 
 
 def scalar_arrays(text, limit=16, out_of_range="access"):
@@ -1333,7 +1389,9 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
         if made:
             notes.append(f"allocas: {made} of a number of bytes that is not a constant made arguments, "
                          f"pointers into them offsets; a store forwarded to {forwarded} loads")
-            done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=verify", "-o", "-"],
+            # mem2reg where a store was forwarded through a cell (%shd.N), which it makes a value
+            done = subprocess.run([os.path.join(clang_dir, "opt"), "-S",
+                                   "-passes=mem2reg" if "%shd." in offsets else "-passes=verify", "-o", "-"],
                                   input=offsets, capture_output=True, text=True)
             if done.returncode != 0:
                 raise Refused("opt (after --allocas=arguments): " + done.stderr[:400])
