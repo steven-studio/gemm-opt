@@ -1392,6 +1392,34 @@ class OffsetPointers(unittest.TestCase):
         self.assertEqual(convert.offset_pointers(loop)[1], ["%0"])    # an alloca in a cycle: not that one
         self.assertEqual(convert.offset_pointers(COUNT_TO), (COUNT_TO, [], 0))
 
+    def test_experiment_each_read_of_what_is_unwritten_is_a_new_value(self):
+        text, made, _ = convert.offset_pointers(WALK)
+        fixed = convert.Emitter("f", text, [], "wrap", made).emit()[0]
+        self.assertNotIn("__unwritten", fixed)
+        self.assertNotIn("%w_0", fixed)
+        notes = []
+        mlir = convert.Emitter("f", text, notes, "wrap", made, unwritten="fresh").emit()[0]
+        # a second memory of the same extent says which elements were written
+        self.assertIn("%w_0: memref<?xi8> {llvm.noalias}", mlir)
+        self.assertRegex(mlir, r"%fitm1 = arith\.cmpi eq, %cnt1, %ext1 : index\n"
+                               r"  %fitw1 = arith\.cmpi eq, %cnt1, %wext1 : index\n"
+                               r"  %fit1 = arith\.andi %fitm1, %fitw1 : i1")
+        self.assertIn("func.func private @__unwritten_i8() -> i8 attributes {gg.pure_input}", mlir)
+        # every load of the memory: what it holds where the mark is set, a new value where not
+        loads = re.findall(r"= memref\.load %m_0\[", mlir)
+        self.assertTrue(loads)
+        self.assertEqual(len(re.findall(r"= memref\.load %w_0\[", mlir)), len(loads))
+        self.assertEqual(len(re.findall(r"= call @__unwritten_i8\(\) : \(\) -> i8", mlir)), len(loads))
+        self.assertRegex(mlir, r"%held(\d+) = memref\.load %m_0\[(\S+)\] : memref<\?xi8>\n"
+                               r"  %mark\1 = memref\.load %w_0\[\2\] : memref<\?xi8>\n"
+                               r"  %set\1 = arith\.cmpi ne, %mark\1, \S+ : i8\n"
+                               r"  %any\1 = call @__unwritten_i8\(\) : \(\) -> i8\n"
+                               r"  \S+ = arith\.select %set\1, %held\1, %any\1 : i8")
+        # every store sets the mark at the same index
+        stores = re.findall(r"memref\.store \S+, %m_0\[(\S+)\]", mlir)
+        self.assertEqual(stores, re.findall(r"memref\.store \S+, %w_0\[(\S+)\]", mlir))
+        self.assertTrue(any("EXPERIMENT" in n for n in notes))
+
     def test_the_memory_is_an_argument(self):
         text, made, _ = convert.offset_pointers(WALK)
         notes = []
