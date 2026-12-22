@@ -21,6 +21,9 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
   * A local that is read before it is written ("// nondet" in the sources) is one function
     parameter: every scalar local gets a parameter stored into it at entry, and mem2reg
     leaves the parameter where no assignment came first.
+    A value LLVM writes as undef or poison is refused (--undef=refuse, the default):
+    each use of undef may see another value, and a branch on it is undefined.
+    --undef=parameter makes it one more parameter, as this benchmark's files were made.
   * assume(c) is `if (!c) return 0;` (prelude.h): a run on which c is false ends at once.
   * A call to a function that has no body and returns an integer (nondet(),
     READ_PORT_UCHAR()):
@@ -60,6 +63,9 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     ended there. A call to any other function declared noreturn is refused: the attribute
     says that the function does not come back, not that the process ends, and clang has
     already dropped what the program does after the call.
+    A local of an inlined function is refused where main uses it outside its lifetime,
+    reads it before the function has written it, or lets its address go where it is not
+    followed (check_lifetimes, on the llvm.lifetime markers of LLVM's inliner).
   * --recursion=loop, with --calls=inline (not for this benchmark): a function that calls
     itself is first given to LLVM's tail call elimination (loop_recursion). Where that
     leaves it with no call to itself it is a loop, and is inlined; otherwise its call
@@ -293,6 +299,194 @@ def run_enders(text):
     return enders
 
 
+def bytes_of(type_, pointer_bytes):
+    """The size of an integer, a pointer, a float or an array of them; None for the rest."""
+    type_ = type_.strip()
+    m = INT.match(type_)
+    if m:
+        return (int(m.group(1)) + 7) // 8
+    if type_ in ("ptr", "float", "double"):
+        return {"ptr": pointer_bytes, "float": 4, "double": 8}[type_]
+    m = re.match(r"^\[(\d+) x (.+)\]$", type_)
+    if m:
+        inner = bytes_of(m.group(2), pointer_bytes)
+        return None if inner is None else int(m.group(1)) * inner
+    return None
+
+
+def lifetime_findings(text):
+    """What main does with each alloca that has llvm.lifetime markers (LLVM's inliner puts
+    them round the locals of a function it inlines), by one pass over main's blocks:
+
+      after end   a load, a store or any other use of a pointer into it that a run can reach
+                  after its llvm.lifetime.end and before another llvm.lifetime.start;
+      read first  a load that a run can reach from the llvm.lifetime.start (or from an end,
+                  or from entry) with no store of the whole of it on the way. A store counts
+                  only if it is to the alloca itself and of as many bytes as it has;
+      escape      a pointer into it stored as a value, passed to a call, returned, compared
+                  or made an integer: the pointers followed here are then not all of them;
+      mixed       a phi or select of a pointer into it and of anything else.
+
+    The pointers into an alloca are those made from it by getelementptr, bitcast, freeze,
+    phi and select. Returns [(alloca, finding, where)], at most one of a kind per alloca."""
+    try:
+        _, header, body, _ = main_body(text)
+    except Exception:
+        return []
+    m = re.search(r"^target datalayout = \"[^\"]*?p:(\d+)", text, re.M)
+    pointer_bytes = int(m.group(1)) // 8 if m else 8
+    blocks = blocks_of(body)
+    order = [l for l, _ in blocks]
+    code = dict(blocks)
+    V = r"%[-\w.$]+"
+    succ = {l: [t for t in re.findall(r"label %([-\w.$]+)", ins[-1]) if t in code] if ins else [] for l, ins in blocks}
+    size = {}
+    for _, ins_ in blocks:
+        for ins in ins_:
+            am = re.match(rf"^({V}) = alloca ([^,]+)(?:, i\d+ (\d+))?", ins)
+            if am:
+                one = bytes_of(am.group(2), pointer_bytes)
+                size[am.group(1)] = None if one is None else one * int(am.group(3) or 1)
+    marker = rf"^call void @llvm\.lifetime\.(start|end)\.p0\((?:i64 [^,]+, )?ptr (?:nonnull )?({V})\)"
+    marked = {mm.group(2) for _, ins_ in blocks for ins in ins_ for mm in [re.match(marker, ins)] if mm} & set(size)
+    if not marked:
+        return []
+    root = {a: {a} for a in marked}
+
+    def sources(op, rest):
+        if op == "getelementptr":
+            return re.findall(rf"ptr ({V}|@[-\w.$]+|null|undef|poison)", rest)[:1]
+        if op == "phi":
+            return re.findall(rf"\[ ({V}|@[-\w.$]+|null|undef|poison), ", rest) if rest.strip().startswith("ptr") else []
+        if op == "select":
+            return re.findall(rf"ptr ({V}|@[-\w.$]+|null|undef|poison)", rest)
+        return re.findall(rf"ptr ({V})", rest)[:1]
+
+    derived = rf"^({V}) = (getelementptr|bitcast|freeze|phi|select)\b(.*)$"
+    changed = True
+    while changed:
+        changed = False
+        for _, ins_ in blocks:
+            for ins in ins_:
+                dm = re.match(derived, ins)
+                if not dm:
+                    continue
+                roots = set().union(*[root.get(o, set()) for o in sources(dm.group(2), dm.group(3))] or [set()])
+                if roots and not roots <= root.get(dm.group(1), set()):
+                    root[dm.group(1)] = root.get(dm.group(1), set()) | roots
+                    changed = True
+    found, seen = [], set()
+
+    def report(a, kind, where):
+        if (a, kind) not in seen:
+            seen.add((a, kind))
+            found.append((a, kind, where))
+
+    events = {l: [] for l in order}
+    for label, ins_ in blocks:
+        for i, ins in enumerate(ins_):
+            mm = re.match(marker, ins)
+            if mm:
+                if mm.group(2) in marked:
+                    events[label].append((i, mm.group(1), mm.group(2), ins))
+                continue
+            dm = re.match(derived, ins)
+            if dm:
+                ops = sources(dm.group(2), dm.group(3))
+                into = [o for o in ops if o in root]
+                if dm.group(2) in ("phi", "select") and into and (len(into) < len(ops) or len({frozenset(root[o]) for o in into}) > 1
+                                                                 or any(len(root[o]) > 1 for o in into)):
+                    for a in root[dm.group(1)]:
+                        report(a, "mixed", ins)
+                continue
+            sm = re.match(rf"^store (.+?) ({V}|[-\w.@]+), ptr ({V})(?:,|$)", ins)
+            if sm:
+                type_, value, pointer = sm.groups()
+                for a in root.get(value, ()):
+                    report(a, "escape", ins)
+                    events[label].append((i, "use", a, ins))
+                for a in root.get(pointer, ()):
+                    whole = pointer == a and size[a] is not None and bytes_of(type_, pointer_bytes) == size[a]
+                    events[label].append((i, "write" if whole else "use", a, ins))
+                continue
+            ld = re.match(rf"^({V}) = load (.+?), ptr ({V})(?:,|$)", ins)
+            if ld:
+                for a in root.get(ld.group(3), ()):
+                    events[label].append((i, "read", a, ins))
+                continue
+            if re.match(rf"^({V}) = alloca\b", ins):
+                continue
+            for p in re.findall(V, ins.split(" = ", 1)[-1]):
+                for a in root.get(p, ()):
+                    report(a, "escape", ins)
+                    events[label].append((i, "use", a, ins))
+    for a in sorted(marked):
+        state = {order[0]: (True, True)}            # (may be dead, may be unwritten) at the block's start
+
+        def run(label, say):
+            dead, unwritten = state[label]
+            for _, kind, x, ins in sorted(events[label]):
+                if x != a:
+                    continue
+                if kind == "start":
+                    dead, unwritten = False, True
+                elif kind == "end":
+                    dead, unwritten = True, True
+                else:
+                    if say and dead:
+                        report(a, "after end", ins)
+                    elif say and kind == "read" and unwritten:
+                        report(a, "read first", ins)
+                    if kind == "write":
+                        unwritten = False
+            return dead, unwritten
+
+        work = [order[0]]
+        while work:
+            label = work.pop()
+            out = run(label, False)
+            for t in succ[label]:
+                new = out if t not in state else (state[t][0] or out[0], state[t][1] or out[1])
+                if state.get(t) != new:
+                    state[t] = new
+                    work.append(t)
+        for label in order:
+            if label in state:
+                run(label, True)
+    return found
+
+
+WHY_LIFETIME = {
+    "after end": "is used after the function it is a local of has returned (llvm.lifetime.end)",
+    "read first": "is read before it is written in the function it is a local of: C gives no value, and here "
+                  "it would be what an earlier call left, or one value for the whole run",
+    "escape": "has its address stored, passed on, compared or made an integer, so that what reads and "
+              "writes it is not known",
+    "mixed": "is pointed to by a pointer that may point elsewhere too",
+}
+
+
+def check_lifetimes(text, clang_dir):
+    """--calls=inline, before the markers are dropped: refuses a file in which a local of an
+    inlined function is used outside its lifetime, read before it is written, or has its
+    address go where it is not followed (lifetime_findings). Twice: on the module as the
+    inliner left it, for the locals that mem2reg makes values (they are only loaded and
+    stored there), and after mem2reg, which keeps the markers of the locals it leaves in
+    memory and makes the pointers to them values."""
+    done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
+                          input=text, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Refused("opt (mem2reg, for the lifetimes): " + done.stderr[:400])
+    try:
+        in_memory = set(re.findall(r"^\s*(%[-\w.$]+) = alloca ", "\n".join(main_body(done.stdout)[2]), re.M))
+    except Exception:
+        return
+    for module, keep in ((text, lambda a: a not in in_memory), (done.stdout, lambda a: True)):
+        for a, kind, where in lifetime_findings(module):
+            if keep(a) and (kind in ("after end", "read first") or a in in_memory):
+                raise Refused(f"lifetime: {a}, a local of an inlined function, {WHY_LIFETIME[kind]} ({where.strip()[:80]})")
+
+
 def inline_calls(text, clang_dir, listed=PURE_INPUTS):
     """--calls=inline: every call to a function the file defines is replaced by its body,
     by LLVM's inliner, where the function is not recursive. A call that ends the run
@@ -306,6 +500,7 @@ def inline_calls(text, clang_dir, listed=PURE_INPUTS):
     if done.returncode != 0:
         raise Refused("opt (inline): " + done.stderr[:400])
     text = done.stdout
+    check_lifetimes(text, clang_dir)
     enders = run_enders(text)
     never_back, groups = declared_noreturn(text), noreturn_groups(text)
     before, header, body, after = main_body(text)
@@ -1073,8 +1268,9 @@ def prepare(text, nondet, listed=PURE_INPUTS):
 
 
 class Emitter:
-    def __init__(self, name, text, notes, overflow="wrap", arguments=()):
+    def __init__(self, name, text, notes, overflow="wrap", arguments=(), undef="refuse"):
         self.name, self.notes = name, notes
+        self.undef = undef
         self.arguments = set(arguments)   # the allocas offset_pointers made memories of i64 elements
         self.overflow, self.stops = overflow, 0
         self.globals = {}
@@ -1112,6 +1308,19 @@ class Emitter:
             self.constants[key] = f"%c_{type_}_{tag}"
         return self.constants[key]
 
+    @staticmethod
+    def no_value(token, type_):
+        """Why undef and poison are refused (LLVM's Language Reference): undef "can arbitrarily
+        change its value over its live range", so one parameter for it says too much (the same
+        value at every use, and every time round a cycle), and "branching on an undefined
+        value is undefined behavior"; poison is stronger, and is undefined behaviour as the
+        condition of a br. freeze, which gives one arbitrary value, is not converted either."""
+        if token == "poison":
+            return (f"poison of type {type_}: a value no run may branch on, and that "
+                    f"most instructions pass on")
+        return (f"undef of type {type_}: each use may see another value, and a branch on it is "
+                f"undefined (--undef=parameter: one parameter, the reading of cook_wdk's sources)")
+
     def operand(self, type_, token):
         token = token.strip()
         if token.startswith("%"):
@@ -1121,6 +1330,8 @@ class Emitter:
         if token in ("true", "false"):
             return self.constant("i1", token)
         if token in ("undef", "poison"):
+            if self.undef != "parameter":
+                raise Refused(self.no_value(token, type_))
             self.fresh += 1
             name = f"%undef{self.fresh}"
             self.extra_params.append((type_, name))
@@ -1290,6 +1501,8 @@ class Emitter:
             m = re.match(r"^ptr (\S+) to (i\d+)$", rest)
             if m.group(1) not in ("undef", "poison"):
                 raise Refused("ptrtoint of a pointer that is followed")
+            if self.undef != "parameter":
+                raise Refused(self.no_value(m.group(1), "ptr"))
             self.fresh += 1
             name = f"%ptr{self.fresh}"
             self.extra_params.append((m.group(2), name))
@@ -1457,7 +1670,7 @@ class Emitter:
 
 def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap", calls="refuse",
             arrays="memory", out_of_range="access", recursion="refuse", cells="memory",
-            allocas="memory", arrays_limit: int = 16):
+            allocas="memory", arrays_limit: int = 16, undef="refuse"):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
     def clang(std):
@@ -1528,7 +1741,7 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
     if keep:
         with open(os.path.join(keep, base + ".ll"), "w") as f:
             f.write(done.stdout)
-    emitter = Emitter(name, done.stdout, notes, overflow, arguments)
+    emitter = Emitter(name, done.stdout, notes, overflow, arguments, undef)
     text, params = emitter.emit()
     return name, text, notes, params
 
@@ -1607,6 +1820,14 @@ def main():
                          "arguments: it is an argument of the function, a memory of any contents; "
                          "pointers into it are offsets, and a store is forwarded to the loads it "
                          "reaches (offset_pointers)")
+    ap.add_argument("--undef", choices=["refuse", "parameter"], default="refuse",
+                    help="refuse: a file with an undef or poison value in main is refused (each use "
+                         "of undef may see another value, and a branch on it is undefined). "
+                         "parameter: a compatibility mode for this benchmark only, never chosen "
+                         "unless given here: each is one more parameter, one value for the whole "
+                         "run (the reading of its sources, whose locals are read before they are "
+                         "written, \"// nondet\", and how its files here were made). Not for "
+                         "SV-COMP tasks: see README.md for what it does not say of a program")
     ap.add_argument("--keep-ll")
     ap.add_argument("--mlir-opt", help="path of mlir-opt: every converted file is passed through "
                                        "its --mem2reg (see promote)")
@@ -1625,7 +1846,7 @@ def main():
                 name, text, notes, params = convert(path, a.clang_dir, a.nondet, a.keep_ll, listed,
                                                       a.signed_overflow, a.calls, a.arrays,
                                                       a.out_of_range, a.recursion, a.cells,
-                                                      a.allocas, a.arrays_limit)
+                                                      a.allocas, a.arrays_limit, a.undef)
                 made = f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}"
                 made += "".join(f" --pure-input={n}" for n in a.pure_input)
                 if a.signed_overflow != "wrap":
@@ -1644,6 +1865,8 @@ def main():
                     made += f" --cells={a.cells}"
                 if a.allocas != "memory":
                     made += f" --allocas={a.allocas}"
+                if a.undef != "refuse":
+                    made += f" --undef={a.undef}"
                 if a.mlir_opt and re.search(r"\[%ix\d+\] : memref<1x", text):
                     # mem2reg takes every access to a memory of one element for an access to
                     # that element: one at an index that is not a constant would lose its range.

@@ -824,6 +824,230 @@ class ExternalCalls(unittest.TestCase):
         self.assertEqual(notes, ["call to llvm.donothing dropped (no effect on a run)"])
 
 
+# Programs with a function that main calls, each with what is wrong in it. LLVM's inliner
+# puts llvm.lifetime markers round the locals of the function (here: memory from alloca).
+LIFETIME = {
+    "clean": ("""extern int __VERIFIER_nondet_int(void);
+int f(int x) { int *p = __builtin_alloca(sizeof(int)); *p = x; while (*p > 0) { *p = *p - 1; } return *p; }
+int main(void) { return f(__VERIFIER_nondet_int()); }
+""", None),
+    "alias_same": ("""extern int __VERIFIER_nondet_int(void);
+int f(int x) { int *p = __builtin_alloca(sizeof(int)); int *q = p; *p = x; while (*q > 0) { *p = *q - 1; } return *q; }
+int main(void) { return f(__VERIFIER_nondet_int()); }
+""", None),
+    "use_after_return": ("""extern int __VERIFIER_nondet_int(void);
+int *f(int x) { int *p = __builtin_alloca(sizeof(int)); *p = x; return p; }
+int main(void) { int *q = f(__VERIFIER_nondet_int()); while (*q > 0) { *q = *q - 1; } return 0; }
+""", "is used after the function it is a local of has returned"),
+    "use_after_scope_array": ("""int *f(void) { int a[2]; a[0] = 3; a[1] = 0; return a; }
+int main(void) { int *q = f(); while (q[0] > 0) { q[0] = q[0] - 1; } return 0; }
+""", "is used after the function it is a local of has returned"),
+    "escape_global": ("""extern int __VERIFIER_nondet_int(void);
+int *g;
+void f(int x) { int *p = __builtin_alloca(sizeof(int)); *p = x; g = p; }
+int main(void) { f(__VERIFIER_nondet_int()); while (*g > 0) { *g = *g - 1; } return 0; }
+""", "has its address stored"),
+    "stale_value": ("""int f(int c) { int *p = __builtin_alloca(sizeof(int)); if (c) *p = 0; return *p; }
+int main(void) { int i = 0, r = 1; while (r != 0) { r = f(i == 0); i = i + 1; } return 0; }
+""", "is read before it is written"),
+    "stale_value_decides": ("""int f(int c) { int *p = __builtin_alloca(sizeof(int)); if (c) *p = 1; return *p; }
+int main(void) { int i = 0, r = 1; while (r != 0) { r = f(i == 0); i = i + 1; } return 0; }
+""", "is read before it is written"),
+    "read_before_init": ("""int f(void) { int *p = __builtin_alloca(sizeof(int)); while (*p > 0) { *p = *p - 1; } return 0; }
+int main(void) { return f(); }
+""", "is read before it is written"),
+    "alias_mixed": ("""extern int __VERIFIER_nondet_int(void);
+int f(int c) { int *p = __builtin_alloca(sizeof(int)); int *q = __builtin_alloca(sizeof(int)); int *r;
+  *p = 5; *q = 5; r = c ? p : q; while (*r > 0) { *r = *r - 1; } return *p + *q; }
+int main(void) { return f(__VERIFIER_nondet_int()); }
+""", "is pointed to by a pointer that may point elsewhere too"),
+    # a local of the function that mem2reg makes a value: f falls off its end where n < 0
+    "no_return_value": ("""extern int __VERIFIER_nondet_int(void);
+int f(int n) { if (n >= 0) { return n; } }
+int main(void) { int r = f(__VERIFIER_nondet_int()); while (r > 0) { r = r - 1; } return 0; }
+""", "is read before it is written"),
+    "return_value_on_every_path": ("""extern int __VERIFIER_nondet_int(void);
+int f(int n) { if (n >= 0) { return n; } return 0; }
+int main(void) { int r = f(__VERIFIER_nondet_int()); while (r > 0) { r = r - 1; } return 0; }
+""", None),
+}
+
+# main after the inliner and mem2reg: a.01-alloca of sv-benchmarks in small (one cell, one loop)
+MARKED = """define dso_local i32 @main() #0 {
+entry:
+  %0 = alloca i8, i64 4, align 16
+  %call = call i32 @nondet()
+  call void @llvm.lifetime.start.p0(i64 4, ptr %0)
+  FIRST
+  br label %while.cond.i
+
+while.cond.i:
+  %1 = load i32, ptr %0, align 4
+  %cmp.i = icmp sgt i32 %1, 0
+  br i1 %cmp.i, label %while.body.i, label %f.exit
+
+while.body.i:
+  %sub.i = sub nsw i32 %1, 1
+  store i32 %sub.i, ptr %0, align 4
+  br label %while.cond.i
+
+f.exit:
+  call void @llvm.lifetime.end.p0(i64 4, ptr %0)
+  LAST
+  ret i32 0
+}
+"""
+
+
+def marked(first="store i32 %call, ptr %0, align 4", last=""):
+    return MARKED.replace("FIRST", first).replace("LAST", last)
+
+
+class Lifetimes(unittest.TestCase):
+    """A local of an inlined function: used only in its lifetime, and written before it is read."""
+    def kinds(self, text):
+        return sorted({kind for _, kind, _ in convert.lifetime_findings(text)})
+
+    def test_nothing_to_say(self):
+        self.assertEqual(convert.lifetime_findings(marked()), [])
+        # no marker: a local of main, whose lifetime is the run
+        self.assertEqual(convert.lifetime_findings(
+            "\n".join(l for l in marked(first="").splitlines() if "llvm.lifetime" not in l)), [])
+
+    def test_read_first(self):
+        self.assertEqual(self.kinds(marked(first="")), ["read first"])
+        # a store of one byte of four is not a write of the whole
+        self.assertEqual(self.kinds(marked(first="store i8 0, ptr %0, align 4")), ["read first"])
+        # nor a store through a pointer into it
+        self.assertEqual(self.kinds(marked(first="%p = getelementptr i8, ptr %0, i64 0\n  store i32 0, ptr %p, align 4")),
+                         ["read first"])
+
+    def test_after_end(self):
+        self.assertEqual(self.kinds(marked(last="%late = load i32, ptr %0, align 4")), ["after end"])
+        self.assertEqual(self.kinds(marked(last="store i32 0, ptr %0, align 4")), ["after end"])
+        self.assertEqual(self.kinds(marked(last="%p = getelementptr i8, ptr %0, i64 1\n  %late = load i8, ptr %p, align 1")),
+                         ["after end"])
+
+    def test_a_second_lifetime_starts_unwritten(self):
+        # the call again, and a read before its write: what the first call left is no value
+        again = "call void @llvm.lifetime.start.p0(i64 4, ptr %0)\n  %stale = load i32, ptr %0, align 4"
+        self.assertEqual(self.kinds(marked(last=again)), ["read first"])
+        written = "call void @llvm.lifetime.start.p0(i64 4, ptr %0)\n  store i32 1, ptr %0, align 4\n  %ok = load i32, ptr %0, align 4"
+        self.assertEqual(self.kinds(marked(last=written)), [])
+
+    def test_escape_and_mixed(self):
+        self.assertEqual(self.kinds(marked(first="store i32 %call, ptr %0, align 4\n  store ptr %0, ptr @g, align 8")), ["escape"])
+        self.assertEqual(self.kinds(marked(first="store i32 %call, ptr %0, align 4\n  %n = ptrtoint ptr %0 to i64")), ["escape"])
+        self.assertEqual(self.kinds(marked(first="store i32 %call, ptr %0, align 4\n  %r = select i1 true, ptr %0, ptr @g")), ["mixed"])
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/clang"), "no clang of LLVM 18")
+    def test_the_programs(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            for name, (source, why) in LIFETIME.items():
+                path = os.path.join(d, name + ".c")
+                with open(path, "w") as f:
+                    f.write(source)
+                args = dict(listed=("nondet", "__VERIFIER_nondet_*"), calls="inline", cells="typed", allocas="arguments",
+                            arrays="scalars")
+                if why is None:
+                    self.assertIn("func.func @wdk_" + name, convert.convert(path, "/usr/lib/llvm-18/bin", "call", **args)[1], name)
+                    continue
+                with self.assertRaises(convert.Refused, msg=name) as raised:
+                    convert.convert(path, "/usr/lib/llvm-18/bin", "call", **args)
+                self.assertIn("lifetime: ", str(raised.exception), name)
+                self.assertIn(why, str(raised.exception), name)
+
+
+# r = c ? 7 : <no value>;  while (r > 0) r--;   (after mem2reg)
+NO_VALUE = """define dso_local i32 @main(i32 %nd.c) #0 {
+entry:
+  %tobool = icmp ne i32 %nd.c, 0
+  br i1 %tobool, label %set, label %join
+
+set:
+  br label %join
+
+join:
+  %r = phi i32 [ 7, %set ], [ VALUE, %entry ]
+  br label %while.cond
+
+while.cond:
+  %r.0 = phi i32 [ %r, %join ], [ %dec, %while.body ]
+  %cmp = icmp sgt i32 %r.0, 0
+  br i1 %cmp, label %while.body, label %while.end
+
+while.body:
+  %dec = sub i32 %r.0, 1
+  br label %while.cond
+
+while.end:
+  ret i32 0
+}
+"""
+
+
+class NoValue(unittest.TestCase):
+    """undef, poison and freeze are three things, and none of them is one parameter."""
+    def refused(self, text, *words, **how):
+        with self.assertRaises(convert.Refused) as raised:
+            convert.Emitter("f", text, [], **how).emit()
+        for word in words:
+            self.assertIn(word, str(raised.exception))
+
+    def test_undef_is_refused_in_a_cycle_or_not(self):
+        # outside every cycle too: the phi is undef, and each of its uses may see another value
+        self.refused(NO_VALUE.replace("VALUE", "undef"), "undef of type i32", "each use may see another value")
+        # as an operand in the cycle
+        self.refused(NO_VALUE.replace("VALUE", "0").replace("sub i32 %r.0, 1", "sub i32 %r.0, undef"), "undef of type i32")
+        # as what a branch tests
+        self.refused(NO_VALUE.replace("VALUE", "0").replace("icmp sgt i32 %r.0, 0", "icmp sgt i32 undef, 0"), "branch on it is undefined")
+
+    def test_poison_is_not_undef(self):
+        self.refused(NO_VALUE.replace("VALUE", "poison"), "poison of type i32", "no run may branch on")
+        with self.assertRaises(convert.Refused) as raised:
+            convert.Emitter("f", NO_VALUE.replace("VALUE", "poison"), []).emit()
+        self.assertNotIn("undef", str(raised.exception))
+
+    def test_freeze_is_refused(self):
+        # one arbitrary value for all its uses: not converted, and not taken for its operand
+        text = NO_VALUE.replace("VALUE", "%fr").replace("join:\n", "join:\n  %fr = freeze i32 undef\n", 1)
+        text = text.replace("  %fr = freeze i32 undef\n  %r = phi i32 [ 7, %set ], [ %fr, %entry ]",
+                            "  %r1 = phi i32 [ 7, %set ], [ 0, %entry ]\n  %r = freeze i32 %r1")
+        self.refused(text, "freeze")
+        self.refused(text, "freeze", undef="parameter")
+
+    def test_a_value_on_every_path_is_converted(self):
+        text = convert.Emitter("f", NO_VALUE.replace("VALUE", "0"), []).emit()[0]
+        self.assertIn("func.func @f", text)
+
+    def test_the_reading_of_the_benchmark_on_request(self):
+        # --undef=parameter: one more parameter, as every file of this benchmark was made
+        notes = []
+        text, params = convert.Emitter("f", NO_VALUE.replace("VALUE", "undef"), notes, undef="parameter").emit()
+        self.assertEqual(notes, ["undef of type i32: parameter %undef1"])
+        self.assertIn("%undef1: i32", text)
+
+    def test_the_reading_of_the_benchmark_is_never_the_default(self):
+        import inspect
+        self.assertEqual(inspect.signature(convert.Emitter.__init__).parameters["undef"].default, "refuse")
+        self.assertEqual(inspect.signature(convert.convert).parameters["undef"].default, "refuse")
+        # nothing in the converter names the mode but the option, its two tests and its texts
+        source = open(convert.__file__).read()
+        self.assertEqual(len(re.findall(r'undef\s*!=\s*"parameter"', source)), 2)
+        self.assertEqual(len(re.findall(r'undef\s*=\s*"parameter"', source)), 0)
+        self.assertIn('default="refuse"', source[source.index('"--undef"'):source.index('"--undef"') + 80])
+
+    def test_an_uninitialised_pointer_read_as_an_integer(self):
+        text = NO_VALUE.replace("VALUE", "%n").replace("join:\n", "join:\n  %n64 = ptrtoint ptr undef to i64\n  %n = trunc i64 %n64 to i32\n", 1)
+        text = text.replace("  %n64 = ptrtoint ptr undef to i64\n  %n = trunc i64 %n64 to i32\n  %r = phi",
+                            "  %r = phi").replace("entry:\n", "entry:\n  %n64 = ptrtoint ptr undef to i64\n  %n = trunc i64 %n64 to i32\n", 1)
+        self.refused(text, "undef of type ptr")
+        notes = []
+        convert.Emitter("f", text, notes, undef="parameter").emit()
+        self.assertEqual(notes, ["an uninitialised pointer read as an integer: parameter %ptr1"])
+
+
 class NotOfIntegers(unittest.TestCase):
     """What the emitter has no words for is refused: it used to end in an AttributeError,
     and one such file ended a whole run."""

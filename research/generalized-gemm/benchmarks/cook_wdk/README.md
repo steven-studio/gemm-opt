@@ -380,6 +380,43 @@ anything else:
    call of `exit`, C11 5.1.2.2.3, which calls the registered functions first), or has a
    constructor (it runs before `main`). The registered function is not converted, so the
    file is refused whether that function returns or not.
+5. A local of an inlined function is a local of `main` afterwards, and LLVM's inliner marks
+   where its lifetime starts and ends (`llvm.lifetime.start`, `llvm.lifetime.end`). The
+   markers were dropped unread until 2026-12-22. Now a file is refused (`check_lifetimes`)
+   where such a local is used after its lifetime has ended (a pointer to it outlived the
+   call), is read before it is written in the function (C gives no value; here it was
+   what an earlier call had left, or one value for the whole run), has its address stored,
+   passed on, compared or made an integer, or is pointed to by a pointer that may point
+   elsewhere too. A store counts as a write only if it is to the local itself and of its
+   whole size, so a local written piece by piece and then read is refused too.
+
+`undef`, `poison` and `freeze` (since 2026-12-22): a file with one of them in `main` is
+refused. Until then `undef` and `poison` were each one more parameter. LLVM's reference
+says of `undef` that it "can arbitrarily change its value over its live range" and that
+"branching on an undefined value is undefined behavior"; a parameter is one value at every
+use and every time round a cycle. `poison` is stronger (most instructions pass it on; it
+is undefined behaviour as the condition of a `br`), and `freeze` gives "an arbitrary, but
+fixed, value", which is not written either.
+
+`--undef=parameter` is a compatibility mode for this benchmark only, and is in force only
+where it is given on the command line (or as `undef="parameter"` to `convert`): nothing
+chooses it, and a refusal never falls back to it. It is the old reading, the one the
+files of this benchmark here were made with (`ioctl`: an uninitialised pointer read as an
+integer): its sources read locals before they are written, as `// nondet` says. What it
+does not say of a program, so that an answer got with it is not an answer for that
+program in general:
+
+- one parameter is one value for the whole run; `undef` may be another value at each use
+  and each time round a cycle, so a run in which it changes is not in the model (a proof
+  of termination does not cover it);
+- a branch on `undef` or `poison` is undefined behaviour in LLVM, and comes from a read C
+  leaves undefined or unspecified; the model takes the branch one way or the other and
+  goes on, so a refutation may be of a run the program need not have;
+- `poison` is treated as `undef`, though it is passed on by the instructions that use it.
+
+It is not to be used for SV-COMP tasks, and the scripts that run them do not pass it.
+A file made with it says so in its first line (`--undef=parameter`).
+A local of `main` itself that is read before it is written is still one parameter.
 
 Calls to functions without a body (since 2026-12-22; until then a call with no result was
 dropped, and one that returned an integer outside every cycle was a parameter, whatever
