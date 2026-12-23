@@ -4,9 +4,14 @@ asks every formal experiment to save, written by the run itself into OUT/provena
 
 Used by run_termination.py (begin() before the first task, finish() after the last). Alone:
 
-    provenance.py verify OUT      the twelve items of OUT, each PRESENT, INCOMPLETE or UNKNOWN,
-                                  written to OUT/provenance/CHECK.json and printed; exit 0 only
-                                  when all twelve are PRESENT
+    provenance.py verify OUT [--read-only]
+        The twelve items of OUT, each PRESENT, INCOMPLETE or UNKNOWN, printed; exit 0 only when
+        all twelve are PRESENT. Every file listed in OUT/SHA256SUMS is read and hashed again:
+        a file whose hash differs, a listed file that is gone and a file that is not listed make
+        item 10 INCOMPLETE, each named. The result is written to OUT/provenance/CHECK.json and
+        CHECK.txt, and OUT/provenance/CHECK.sha256 gets the SHA-256 of those two and of
+        SHA256SUMS: the three files SHA256SUMS cannot list. --read-only: nothing is written (the
+        way to check the directory of an earlier run without touching it).
 
 Nothing here is trusted by the analysis and nothing here changes a verdict: it reads files and
 runs `git`, `ninja`, `--version` and the like. What cannot be found is written as UNKNOWN with
@@ -28,6 +33,10 @@ ITEMS = {
     11: "start and end time",
     12: "no earlier raw record overwritten",
 }
+
+
+NOT_LISTED = ("SHA256SUMS", os.path.join("provenance", "CHECK.json"), os.path.join("provenance", "CHECK.txt"),
+              os.path.join("provenance", "CHECK.sha256"))  # written after the list, or the list itself
 
 
 def now():
@@ -241,7 +250,7 @@ def environment():
 
 def begin(out, *, repo, converter, driver, mlir_opt, clang_dir, sv_benchmarks, jobs, argv,
           build_dir=None, build_target="generalized-gemm-termination-report", clean_build=False,
-          driver_flags=(), scripts=(), hashed=()):
+          driver_flags=(), scripts=(), hashed=(), described=()):
     """Before the first task. `out` is new (new_directory). Returns the manifest, to give to finish()."""
     dest = os.path.join(out, "provenance")
     os.makedirs(dest)
@@ -280,8 +289,46 @@ def begin(out, *, repo, converter, driver, mlir_opt, clang_dir, sv_benchmarks, j
             kept[name] = {"path": os.path.abspath(s), "sha256": sha256(s)}
     m["scripts"] = kept
     m["hashed_files"] = {os.path.abspath(p): (sha256(p) if os.path.isfile(p) else "UNKNOWN: no such file") for p in hashed}
+    m["described"] = []
+    for i, cmd in enumerate(described):  # what a tool the run uses says of itself (versions, hashes): kept whole
+        got = sh(cmd)
+        name = f"described-{i}.txt"
+        write(os.path.join(dest, name), got["output"] + "\n")
+        m["described"].append({"command": cmd, "exit": got["exit"], "file": "provenance/" + name,
+                               **({"unknown": got["unknown"]} if "unknown" in got else {})})
     dump(os.path.join(dest, "manifest.begin.json"), m)
     return m
+
+
+def files_of(out):
+    for root, _, files in os.walk(out):
+        for f in sorted(files):
+            p = os.path.join(root, f)
+            if os.path.isfile(p) and not os.path.islink(p):
+                yield os.path.relpath(p, out)
+
+
+def check_sums(out):
+    """SHA256SUMS of `out` against the files: (lines that agree, problems). Every listed file is hashed again."""
+    path = os.path.join(out, "SHA256SUMS")
+    if not os.path.isfile(path):
+        return 0, ["no SHA256SUMS"]
+    listed, good, differ, gone = {}, 0, [], []
+    for line in open(path).read().splitlines():
+        listed[line[66:]] = line[:64]
+    for rel, want in listed.items():
+        p = os.path.join(out, rel)
+        if not os.path.isfile(p):
+            gone.append(rel)
+        elif sha256(p) != want:
+            differ.append(rel)
+        else:
+            good += 1
+    extra = [rel for rel in files_of(out) if rel not in listed and rel not in NOT_LISTED]
+    some = lambda names: ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+    return good, [x for x in [f"{len(differ)} files differ from SHA256SUMS: {some(differ)}" if differ else "",
+                              f"{len(gone)} files of SHA256SUMS are gone: {some(gone)}" if gone else "",
+                              f"{len(extra)} files are not in SHA256SUMS: {some(extra)}" if extra else ""] if x]
 
 
 def finish(out, m, *, tasks, converter_configuration, commands, validation, scoring, results_files):
@@ -294,8 +341,9 @@ def finish(out, m, *, tasks, converter_configuration, commands, validation, scor
     m["tasks"] = {"count": len(tasks), "file": "provenance/tasks.tsv"}
     columns = ["subset", "task", "definition", "definition_sha256", "source", "source_sha256", "data_model",
                "expected", "outcome", "answer", "cpu_seconds", "wall_seconds", "cpu_limit", "wall_limit",
-               "timed_out", "report", "certificate", "obligations", "checker_status", "solver", "witness",
-               "witness_file", "witness_own_check", "validation"]
+               "timed_out", "peak_rss_kb", "report", "certificate", "obligations", "checker_status", "solver", "witness",
+               "witness_file", "witness_own_check", "validation", "validation_ended_by", "validation_cpu_seconds",
+               "validation_wall_seconds", "validation_peak_memory_bytes"]
     write(os.path.join(dest, "tasks.tsv"), "\t".join(columns) + "\n" + "".join(
         "\t".join(str(t.get(c, "")).replace("\t", " ").replace("\n", " ") for c in columns) + "\n" for t in tasks))
     m["versions"]["z3"]["reported_by_driver"] = sorted({t["solver"] for t in tasks if t.get("solver")})
@@ -303,23 +351,19 @@ def finish(out, m, *, tasks, converter_configuration, commands, validation, scor
     m["scoring"] = scoring
     m["results_files"] = results_files
     dump(os.path.join(dest, "manifest.json"), m)
-    sums = []
-    for root, _, files in os.walk(out):
-        for f in sorted(files):
-            p = os.path.join(root, f)
-            if os.path.isfile(p) and not os.path.islink(p):
-                sums.append(f"{sha256(p)}  {os.path.relpath(p, out)}\n")
+    sums = [f"{sha256(os.path.join(out, rel))}  {rel}\n" for rel in files_of(out) if rel not in NOT_LISTED]
     write(os.path.join(out, "SHA256SUMS"), "".join(sorted(sums, key=lambda l: l[66:])))
     return verify(out)
 
 
-def verify(out):
-    """Each of the twelve items of `out`: PRESENT, INCOMPLETE (with what is missing) or UNKNOWN."""
+def verify(out, record=True):
+    """Each of the twelve items of `out`: PRESENT, INCOMPLETE (with what is missing) or UNKNOWN.
+    record=False: CHECK.json, CHECK.txt and CHECK.sha256 are not written."""
     dest = os.path.join(out, "provenance")
     try:
         m = json.load(open(os.path.join(dest, "manifest.json")))
     except (OSError, ValueError) as e:
-        return _report(out, {k: ("UNKNOWN", "no manifest: " + str(e)) for k in ITEMS})
+        return _report(out, {k: ("UNKNOWN", "no manifest: " + str(e)) for k in ITEMS}, record)
     has = lambda *p: os.path.isfile(os.path.join(dest, *p))
     r = {}
 
@@ -388,36 +432,44 @@ def verify(out):
         p9.append("no witness written for any answer")
     item(9, p9)
     s = m.get("scoring", {})
-    item(10, [x for x in ["" if os.path.isfile(os.path.join(out, "SHA256SUMS")) else "no SHA256SUMS",
+    good, sum_problems = check_sums(out)
+    item(10, sum_problems + [x for x in [
                           "scoring not run: " + s.get("not_run", "") if "not_run" in s else "",
                           f"scoring command failed (exit {s.get('exit')})" if s.get("exit") not in (0, None) else "",
                           "no scoring script kept" if "not_run" not in s and not s.get("scripts") else "",
                           "scored.tsv is not the table its records give (score.py rebuild)"
                           if s.get("table_rebuilt_from_the_records_is_the_table") is False else ""] if x])
+    hashed = f"SHA256SUMS: {good} files hashed again, all as listed" if not sum_problems else ""
     item(11, [k + " missing" for k in ("started", "finished") if not m.get(k)])
     item(12, [] if has("manifest.begin.json") else ["the run did not make its directory (no manifest.begin.json)"])
-    return _report(out, r)
+    return _report(out, r, record, hashed)
 
 
-def _report(out, r):
+def _report(out, r, record=True, hashed=""):
     formal = all(s == "PRESENT" for s, _ in r.values())
     lines = [f"{k:2}  {r[k][0]:10}  {ITEMS[k]}" + (f"\n      {r[k][1]}" if r[k][1] else "") for k in sorted(r)]
+    if hashed:
+        lines.append("\n" + hashed)
     lines.append("\nFORMAL: all twelve items present" if formal else
                  "\nNOT FORMAL: by the protocol, not to be used directly as submission data")
     text = "\n".join(lines) + "\n"
     dest = os.path.join(out, "provenance")
-    if os.path.isdir(dest):
-        for name, body in (("CHECK.json", json.dumps({"formal": formal, "checked": now(), "items": {
+    if record and os.path.isdir(dest):
+        for name, body in (("CHECK.json", json.dumps({"formal": formal, "checked": now(), "sha256sums": hashed, "items": {
                 str(k): {"item": ITEMS[k], "status": r[k][0], "missing": r[k][1]} for k in sorted(r)}}, indent=1) + "\n"),
                            ("CHECK.txt", text)):
             with open(os.path.join(dest, name), "w") as f:  # the check may be repeated; the records are not
                 f.write(body)
+        with open(os.path.join(dest, "CHECK.sha256"), "w") as f:  # the three files SHA256SUMS cannot list
+            for rel in NOT_LISTED[:3]:
+                if os.path.isfile(os.path.join(out, rel)):
+                    f.write(f"{sha256(os.path.join(out, rel))}  {rel}\n")
     return formal, text
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] != "verify":
+    if len(sys.argv) not in (3, 4) or sys.argv[1] != "verify" or sys.argv[3:] not in ([], ["--read-only"]):
         sys.exit(__doc__)
-    ok, report = verify(sys.argv[2])
+    ok, report = verify(sys.argv[2], record=len(sys.argv) == 3)
     print(report, end="")
     sys.exit(0 if ok else 1)

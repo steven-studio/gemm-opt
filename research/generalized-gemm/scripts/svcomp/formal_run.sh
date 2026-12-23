@@ -1,0 +1,112 @@
+#!/bin/bash
+# formal_run.sh CHECKOUT OUT_DIR [--limit N]
+#
+# One run of gemm-opt over the termination tasks of SV-COMP 2026 it is given (49 directories of
+# sv-benchmarks, 1044 tasks with termination.prp at the tag svcomp26), with everything the Provenance
+# Protocol of CLAUDE.md asks for written by the run. --limit N: at most N tasks of each directory (a
+# smoke test: --limit 1 is 49 tasks); such a run is a trial and its tables are not those of the whole.
+#
+# CHECKOUT  a clean checkout of gemm-opt with a configured build directory (BUILD_DIR, default
+#           CHECKOUT/build-rc): cmake -S CHECKOUT/research/generalized-gemm -B BUILD_DIR -G Ninja
+#           -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=... -DMLIR_DIR=...   The driver is built again by the run.
+# OUT_DIR   new. The run writes there and into OUT_DIR.launch (new, too): this script, its command line,
+#           everything printed, start, end and exit code, with a SHA256SUMS of its own.
+#
+# From the environment, each needed:
+#   SV_BENCHMARKS     a checkout of sv-benchmarks; its commit must be BENCHMARK_COMMIT
+#                     (default 7efe28dd29576b46927b7a34e8f742bd90966a75, the tag svcomp26)
+#   OFFICIAL_RESULTS  the directory of the competition's result files *.xml.bz2 (score.py all)
+#   MLIR_OPT          mlir-opt of the LLVM the driver is built with
+#   ULTIMATE_DIR      UAutomizer (the directory of Ultimate.py); JAVA_BIN: the directory of its java
+# With defaults: JOBS=4, CPU=900 (seconds a task, the limit), WALL=1800 (a backstop), CLANG_DIR=/usr/lib/llvm-18/bin.
+#
+# Fixed here, as in the run of the release candidate: GG_TERM_BIT_INVARIANTS=1; convert.py with
+# --signed-overflow stop --calls inline --recursion loop --arrays scalars --cells typed --allocas arguments
+# --pure-input '__VERIFIER_nondet_*' --out-of-range access (and its defaults: --unwritten fresh, --undef
+# refuse); the driver with --piecewise-ranks --max-rank-candidates=400. Validator: validate_uautomizer.py,
+# 2 cores, 7 GB, 90 s of CPU time for a violation witness and 300 s for a correctness witness, each for
+# the validator's whole process tree (limited.py).
+set -u
+[ $# -ge 2 ] || { sed -n '2,30p' "$0"; exit 2; }
+RC=$(readlink -f "$1"); OUT=$2; shift 2
+for v in SV_BENCHMARKS OFFICIAL_RESULTS MLIR_OPT ULTIMATE_DIR JAVA_BIN; do
+  [ -n "${!v:-}" ] || { echo "formal_run.sh: \$$v is not set"; exit 2; }
+done
+[ ! -e "$OUT" ] && [ ! -e "$OUT.launch" ] || { echo "formal_run.sh: $OUT or $OUT.launch exists: a run goes to a new directory"; exit 2; }
+[ -z "$(git -C "$RC" status --porcelain)" ] || { echo "formal_run.sh: the checkout $RC is not clean"; exit 2; }
+WANT=${BENCHMARK_COMMIT:-7efe28dd29576b46927b7a34e8f742bd90966a75}
+[ "$(git -C "$SV_BENCHMARKS" rev-parse HEAD)" = "$WANT" ] || { echo "formal_run.sh: $SV_BENCHMARKS is not at $WANT"; exit 2; }
+B=$(readlink -f "$SV_BENCHMARKS")/c; S=$RC/research/generalized-gemm/scripts/svcomp
+V="python3 $S/validate_uautomizer.py --ultimate $(readlink -f "$ULTIMATE_DIR") --java-bin $(readlink -f "$JAVA_BIN")"
+L=$OUT.launch; mkdir "$L" || exit 2
+cp "$0" "$L/formal_run.sh"
+{ echo "cwd: $(pwd)"; echo "command: $0 $RC $OUT $*"
+  for v in SV_BENCHMARKS OFFICIAL_RESULTS MLIR_OPT ULTIMATE_DIR JAVA_BIN BUILD_DIR JOBS CPU WALL CLANG_DIR BENCHMARK_COMMIT; do echo "$v=${!v:-(not set: the default)}"; done
+} > "$L/command.txt"
+date -Is > "$L/started"
+export GG_TERM_BIT_INVARIANTS=1
+python3 "$S/run_termination.py" --build-dir "${BUILD_DIR:-$RC/build-rc}" --clean-build \
+  --mlir-opt "$MLIR_OPT" --clang-dir "${CLANG_DIR:-/usr/lib/llvm-18/bin}" --out "$OUT" \
+  --wall "${WALL:-1800}" --cpu "${CPU:-900}" --jobs "${JOBS:-4}" \
+  --witness --validator "$V" --describe-cmd "$V describe" \
+  --score-cmd "python3 $S/score.py all $(readlink -f "$OFFICIAL_RESULTS") {scored} {out}" \
+  --signed-overflow stop --calls inline --recursion loop --arrays scalars --cells typed --allocas arguments \
+  --pure-input "__VERIFIER_nondet_*" --out-of-range access \
+  --driver-flag=--piecewise-ranks --driver-flag=--max-rank-candidates=400 "$@" \
+  "Arrays.array-examples=$B/array-examples/*.yml" \
+  "Arrays.array-industry-pattern=$B/array-industry-pattern/*.yml" \
+  "Arrays.array-memsafety=$B/array-memsafety/*.yml" \
+  "Arrays.reducercommutativity=$B/reducercommutativity/*.yml" \
+  "BitVectors.bitvector=$B/bitvector/*.yml" \
+  "BitVectors.bitvector-loops=$B/bitvector-loops/*.yml" \
+  "BitVectors.bitvector-regression=$B/bitvector-regression/*.yml" \
+  "BitVectors-Termination.termination-bwb=$B/termination-bwb/*.yml" \
+  "ControlFlow.locks=$B/locks/*.yml" \
+  "ControlFlow.openssl-simplified=$B/openssl-simplified/*.yml" \
+  "ControlFlow.signedintegeroverflow-regression=$B/signedintegeroverflow-regression/*.yml" \
+  "ControlFlow-Termination.termination-crafted=$B/termination-crafted/*.yml" \
+  "ControlFlow-Termination.termination-crafted-lit=$B/termination-crafted-lit/*.yml" \
+  "ControlFlow-Termination.termination-input-range-calls=$B/termination-input-range-calls/*.yml" \
+  "ControlFlow-Termination.termination-input-range-control-flow=$B/termination-input-range-control-flow/*.yml" \
+  "ControlFlow-Termination.termination-input-range-derived=$B/termination-input-range-derived/*.yml" \
+  "ControlFlow-Termination.termination-input-range-types=$B/termination-input-range-types/*.yml" \
+  "ControlFlow-Termination.termination-nla=$B/termination-nla/*.yml" \
+  "ControlFlow-Termination.termination-numeric=$B/termination-numeric/*.yml" \
+  "ControlFlow-Termination.termination-restricted-15=$B/termination-restricted-15/*.yml" \
+  "Heap.ldv-memsafety=$B/ldv-memsafety/*.yml" \
+  "Heap.ldv-memsafety-bitfields=$B/ldv-memsafety-bitfields/*.yml" \
+  "Heap.ldv-regression=$B/ldv-regression/*.yml" \
+  "Heap.ldv-sets=$B/ldv-sets/*.yml" \
+  "Heap.list-ext2-properties=$B/list-ext2-properties/*.yml" \
+  "Heap.list-ext-properties=$B/list-ext-properties/*.yml" \
+  "Heap.memsafety=$B/memsafety/*.yml" \
+  "Heap.memsafety-ext=$B/memsafety-ext/*.yml" \
+  "Heap-Termination.termination-15=$B/termination-15/*.yml" \
+  "Heap-Termination.termination-dietlibc=$B/termination-dietlibc/*.yml" \
+  "Heap-Termination.termination-input-range-memory=$B/termination-input-range-memory/*.yml" \
+  "Heap-Termination.termination-memory-alloca=$B/termination-memory-alloca/*.yml" \
+  "Heap-Termination.termination-memory-linkedlists=$B/termination-memory-linkedlists/*.yml" \
+  "Heap-Termination.termination-memory-state=$B/termination-memory-state/*.yml" \
+  "Heap-Termination.termination-recursive-malloc=$B/termination-recursive-malloc/*.yml" \
+  "Loops.loop-acceleration=$B/loop-acceleration/*.yml" \
+  "Loops.loop-crafted=$B/loop-crafted/*.yml" \
+  "Loops.loop-invariants=$B/loop-invariants/*.yml" \
+  "Loops.loop-invariants64=$B/loop-invariants64/*.yml" \
+  "Loops.loop-invgen=$B/loop-invgen/*.yml" \
+  "Loops.loop-lit=$B/loop-lit/*.yml" \
+  "Loops.loop-new=$B/loop-new/*.yml" \
+  "Loops.loops=$B/loops/*.yml" \
+  "Loops.loop-simple=$B/loop-simple/*.yml" \
+  "Recursive.recursified_loop-crafted=$B/recursified_loop-crafted/*.yml" \
+  "Recursive.recursified_loop-invariants=$B/recursified_loop-invariants/*.yml" \
+  "Recursive.recursified_loop-simple=$B/recursified_loop-simple/*.yml" \
+  "Recursive.recursive=$B/recursive/*.yml" \
+  "Recursive.recursive-simple=$B/recursive-simple/*.yml" \
+  > "$L/stdout.log" 2>&1
+code=$?
+date -Is > "$L/finished"; echo "$code" > "$L/exit"
+( cd "$L" && sha256sum command.txt exit finished formal_run.sh started stdout.log > SHA256SUMS )
+tail -n 25 "$L/stdout.log"
+echo "exit $code; the run: $OUT; this launch: $L (sha256 of its SHA256SUMS: $(sha256sum "$L/SHA256SUMS" | cut -d' ' -f1))"
+[ -f "$OUT/SHA256SUMS" ] && echo "sha256 of $OUT/SHA256SUMS: $(sha256sum "$OUT/SHA256SUMS" | cut -d' ' -f1)"
+exit $code

@@ -8,7 +8,9 @@ Writes results.tsv (one row per program) and raw/<name>.json, raw/<name>.stderr.
 outcome is the verdict, or TIMEOUT (killed at the wall limit, or by the kernel at the CPU
 limit of --cpu), or CRASH (another signal or a non-zero exit), or BAD_OUTPUT (exit 0 and no
 JSON). seconds is wall time; cpu_seconds is user plus system time of the driver process, as
-the kernel reports it when the process ends (os.wait4).
+the kernel reports it when the process ends (os.wait4). peak_rss_kb is ru_maxrss of the same
+report: the largest resident set the driver process had, in KiB (getrusage(2)). The driver is one
+process; the conversion to MLIR is done before and is not in this number.
 """
 import argparse
 import concurrent.futures
@@ -22,7 +24,8 @@ import time
 
 
 def measured(cmd, wall, cpu, out_path, err_path):
-    """Runs cmd; returns (exit code or -signal, wall seconds, CPU seconds, which limit ended it)."""
+    """Runs cmd; returns (exit code or -signal, wall seconds, CPU seconds, which limit ended it,
+    peak resident set in KiB)."""
     def limit():
         if cpu:
             resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 5))
@@ -40,7 +43,7 @@ def measured(cmd, wall, cpu, out_path, err_path):
     if not hit and cpu and (p.returncode == -signal.SIGXCPU or
                             (p.returncode == -signal.SIGKILL and usage.ru_utime + usage.ru_stime >= cpu)):
         hit.append("cpu")
-    return p.returncode, time.monotonic() - start, usage.ru_utime + usage.ru_stime, (hit or [""])[0]
+    return p.returncode, time.monotonic() - start, usage.ru_utime + usage.ru_stime, (hit or [""])[0], usage.ru_maxrss
 
 
 def one(driver, path, wall, flags, raw, cpu=0):
@@ -49,10 +52,10 @@ def one(driver, path, wall, flags, raw, cpu=0):
     row = {"name": name, "outcome": "", "seconds": 0.0, "reason": "", "failure": "",
            "queries": "", "rank_candidates": "", "invariants": "", "origins": "",
            "stops": "", "exit": "", "command": " ".join(cmd),
-           "cpu_seconds": "", "wall_limit": wall, "cpu_limit": cpu or "", "timed_out": "no",
+           "cpu_seconds": "", "wall_limit": wall, "cpu_limit": cpu or "", "timed_out": "no", "peak_rss_kb": "",
            "started": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     out_path, err_path = os.path.join(raw, name + ".json"), os.path.join(raw, name + ".stderr")
-    code, row["seconds"], used, hit = measured(cmd, wall, cpu, out_path, err_path)
+    code, row["seconds"], used, hit, row["peak_rss_kb"] = measured(cmd, wall, cpu, out_path, err_path)
     row["cpu_seconds"] = f"{used:.2f}"
     row["exit"] = code
     if hit:
@@ -109,7 +112,7 @@ def main():
     start = time.monotonic()
     columns = ["name", "outcome", "seconds", "reason", "failure", "queries", "rank_candidates",
                "invariants", "origins", "stops", "exit", "command",
-               "cpu_seconds", "wall_limit", "cpu_limit", "timed_out", "started"]
+               "cpu_seconds", "wall_limit", "cpu_limit", "timed_out", "started", "peak_rss_kb"]
     text = lambda row: "\t".join(str(row[c]).replace("\t", " ").replace("\n", " ") for c in columns) + "\n"
     # results.partial.tsv: each program as it ends, so that a run that is interrupted keeps them
     partial = open(os.path.join(a.out, "results.partial.tsv"), "w")

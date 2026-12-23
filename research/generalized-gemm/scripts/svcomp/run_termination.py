@@ -76,6 +76,9 @@ def main():
     ap.add_argument("--hash-file", action="append", default=[],
                     help="a file the run depends on and does not copy, e.g. the program of the validator: "
                          "its SHA-256 goes into the manifest (each)")
+    ap.add_argument("--describe-cmd", action="append", default=[],
+                    help="a command whose output is kept in provenance/ and named in the manifest, e.g. "
+                         "\"validate_uautomizer.py --ultimate DIR --java-bin DIR describe\" (each)")
     ap.add_argument("--mlir-opt", required=True)
     ap.add_argument("--clang-dir", default="/usr/lib/llvm-18/bin")
     ap.add_argument("--out", required=True)
@@ -126,8 +129,9 @@ def main():
                  os.path.join(cook, "run.py"), os.path.join(cook, "convert.py")]
                 + [w for w in score_words + validator_words
                    if os.path.isfile(w) and w.endswith((".py", ".sh"))] + a.scoring_file
+                + ([os.path.join(HERE, "limited.py")] if any(os.path.basename(w) == "validate_uautomizer.py" for w in validator_words) else [])
                 + ([os.path.join(HERE, "rank_meta.py")] if os.path.join(HERE, "score.py") in map(os.path.abspath, score_words) else []),
-        hashed=a.hash_file)
+        hashed=a.hash_file, described=[shlex.split(c) for c in a.describe_cmd])
     with open(os.path.join(a.out, "scored.tsv"), "x") as f:  # a line for each task as it is done
         f.write("\t".join(score.COLUMNS) + "\n")
     records, converter_configuration = [], []
@@ -235,6 +239,7 @@ def main():
             answer = {"PROVEN_TERMINATING": "true", "REFUTED_NONTERMINATING": "false"}.get(r["outcome"], "unknown")
             want = "true" if expected else "false"
             w = {"witness": "", "own_check": "", "witnesslint": "", "witness_note": "", "validation": ""}
+            used = {}  # what the validator's process tree used, where its wrapper recorded it (limits.json)
             if a.witness and answer != "unknown":
                 wdir = os.path.join(out, "witnesses"); os.makedirs(wdir, exist_ok=True)
                 target = os.path.join(wdir, base + ".yml")
@@ -265,6 +270,10 @@ def main():
                             f.write("$ " + " ".join(vcmd) + "\n" + v.stdout + v.stderr + f"[exit {v.returncode}]\n")
                         last = [l for l in v.stdout.strip().splitlines() if l.strip()]
                         w["validation"] = (last[-1].strip() if last else "no output") + f" (exit {v.returncode})"
+                        try:
+                            used = json.load(open(os.path.join(vdir, "limits.json")))
+                        except (OSError, ValueError):
+                            used = {}
                     else:
                         w["validation"] = "NOT_RUN: no --validator"
                     if a.witnesslint:
@@ -281,8 +290,12 @@ def main():
                    "data_model": model, "expected": want, "outcome": r["outcome"], "answer": answer,
                    "cpu_seconds": r.get("cpu_seconds", ""), "wall_seconds": r["seconds"],
                    "cpu_limit": r.get("cpu_limit", ""), "wall_limit": r.get("wall_limit", ""),
-                   "timed_out": r.get("timed_out", ""), "witness": w["witness"], "witness_own_check": w["own_check"],
+                   "timed_out": r.get("timed_out", ""), "peak_rss_kb": r.get("peak_rss_kb", ""),
+                   "witness": w["witness"], "witness_own_check": w["own_check"],
                    "validation": w["validation"],
+                   "validation_ended_by": (used.get("terminated_by") or "itself") if used else "",
+                   "validation_cpu_seconds": used.get("cpu_seconds", ""), "validation_wall_seconds": used.get("wall_seconds", ""),
+                   "validation_peak_memory_bytes": used.get("peak_memory_bytes", ""),
                    "witness_file": os.path.relpath(os.path.join(out, "witnesses", base + ".yml"), a.out)
                    if w["witness"] not in ("", "none") else ""}
             rec["task"] = os.path.relpath(source, os.path.dirname(os.path.dirname(source)))
@@ -301,7 +314,7 @@ def main():
                 except (ValueError, IndexError, AttributeError):
                     rec["certificate"] = "none: the report is not JSON"
             records.append(rec)
-            result = {k: r[k] for k in ("outcome", "seconds", "reason")}
+            result = {**{k: r[k] for k in ("outcome", "seconds", "reason")}, "timed_out": r.get("timed_out", "")}
             rows.append(score.row_of(name, rec["task"], want, result, w))
             # the task is done: what score.py rebuild needs of it, then its line of the table
             with open(os.path.join(out, "done", base + ".json"), "x") as f:

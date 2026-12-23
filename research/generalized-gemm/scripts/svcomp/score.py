@@ -25,7 +25,8 @@
         invalid-in-official.tsv. That is decided by the official files alone, not by our answer.
 
     score.py all OFFICIAL_DIR SCORED OUT_DIR
-        derive with --official, then rank_meta.py (next to this file, unchanged) over each table.
+        derive with --official, then rank_meta.py (next to this file) over each table, told which
+        of the three tables it is given.
 
 Confirmed: the column validation begins with FALSE(TERM) for a violation witness, TRUE for a
 correctness witness: what UAutomizer prints as its result.
@@ -38,6 +39,9 @@ COLUMNS = ["subset", "task", "expected", "answer", "kind", "outcome", "seconds",
 WITNESS = ["witness", "own_check", "witnesslint", "witness_note", "validation"]
 ANSWER = {"PROVEN_TERMINATING": "true", "REFUTED_NONTERMINATING": "false"}
 CONFIRMED = {"false": "FALSE(TERM)", "true": "TRUE"}
+RULE = {"by-verdict": "by-verdict: every answer as given, no witness asked for",
+        "official-rule": "official-rule: an answer false only with a confirmed violation witness, an answer true as given",
+        "all-validated": "all-validated: every answer only with a confirmed witness"}
 
 
 def bucket(row):
@@ -46,8 +50,9 @@ def bucket(row):
         return "Unsupported C/IR (conversion refused)"
     if o == "NOT_RUN":
         return "Not run (the run was interrupted)"
-    if o == "TIMEOUT":
-        return "Timeout (wall limit)"
+    if o == "TIMEOUT":  # which of the two limits ended it: the column timed_out of run.py
+        return {"cpu": "Timeout (CPU limit)", "wall": "Timeout (wall limit)"}.get(
+            row.get("timed_out", ""), "Timeout (which limit: not recorded)")
     if o in ("CRASH", "BAD_OUTPUT"):
         return "Crash / bad output"
     if o == "PROVEN_TERMINATING_IF_DEFINED":
@@ -64,7 +69,8 @@ def bucket(row):
 
 
 def row_of(subset, task, expected, result, witness):
-    """One line of scored.tsv. result: outcome, seconds, reason; witness: the five columns of WITNESS."""
+    """One line of scored.tsv. result: outcome, seconds, reason and, for the bucket of a TIMEOUT,
+    timed_out (cpu or wall); witness: the five columns of WITNESS."""
     answer = ANSWER.get(result["outcome"], "unknown")
     kind = "unknown" if answer == "unknown" else "correct " + answer if answer == expected else "wrong " + answer
     return {"subset": subset, "task": task, "expected": expected, "answer": answer, "kind": kind,
@@ -97,6 +103,8 @@ def rebuild(out):
             if os.path.isfile(done):
                 d = json.load(open(done))
                 result, witness = d["result"], d["witness"]
+                if "timed_out" not in result and "timed_out" in d.get("record", {}):
+                    result = {**result, "timed_out": d["record"]["timed_out"]}  # a record of before the field was kept there
             elif t["base"] in got:
                 result, witness = got[t["base"]], dict.fromkeys(WITNESS, "")
                 no_witness_step.append(t["task"])
@@ -166,7 +174,8 @@ def main(argv):
         for name in ("by-verdict", "official-rule", "all-validated"):
             dest = os.path.join(out, name); os.makedirs(dest)
             done = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "rank_meta.py"),
-                                   official, os.path.join(out, "tables", name + ".tsv"), dest], capture_output=True, text=True)
+                                   official, os.path.join(out, "tables", name + ".tsv"), dest, RULE[name]],
+                                  capture_output=True, text=True)
             open(os.path.join(dest, "rank_meta.log"), "x").write(done.stdout + done.stderr)
             print(f"== {name} ==\n{done.stdout}{done.stderr}")
             code = code or done.returncode
