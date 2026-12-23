@@ -33,6 +33,7 @@ public:
   std::map<unsigned, Term> invariants();
   std::optional<std::vector<RankLevel>> levels(std::map<unsigned, Term> &invariants);
   std::optional<std::map<unsigned, Term>> strengthen(const std::map<unsigned, Term> &invariants);
+  std::optional<std::map<unsigned, Term>> bitGuarded();
 
 private:
   /// Whether `t` names the parameter of a pure input call (Parameter::Input). The checker
@@ -962,6 +963,58 @@ std::map<unsigned, Term> Proposer::invariants() {
     stats.failure = "invariant search ran out of queries";
     return result;
   }
+  for (unsigned cut : in.cuts) {
+    stats.invariantsKept += active[cut].size();
+    result[cut] = conjunction(active[cut]);
+  }
+  return result;
+}
+
+// Invariants under a one-bit state, for a function the whole analysis left without an answer
+// (bitGuardedInvariants, called last by analyzeTermination, and only with the environment
+// variable GG_TERM_BIT_INVARIANTS set). At each cut, with the candidates Houdini starts from
+// (invariantCandidates), for each one-bit loop-carried state b that is live there (two at
+// most) and each candidate c:  "b implies c"  and  "not b implies c".  Houdini then drops
+// what a model falsifies, as in invariants(). A fact that holds only once a flag is set
+// (the value of a cell from its first write on) is none of the plain candidates.
+// nullopt where no cut has such a state: nothing is asked, and the analysis ends as it did.
+// Candidates like the others: what is kept goes to checkCertificate with the ranks.
+std::optional<std::map<unsigned, Term>> Proposer::bitGuarded() {
+  if (in.cuts.empty())
+    return std::nullopt;
+  live = liveStates();
+  loop = loopOf();
+  std::map<unsigned, std::vector<Term>> bits;
+  for (unsigned cut : in.cuts)
+    for (unsigned id : live[cut])
+      if (program.state[id].loopCarried && program.state[id].sort.kind == Sort::BV &&
+          program.state[id].sort.width == 1 && bits[cut].size() < 2)
+        bits[cut].push_back(terms.state(id, program.state[id].sort));
+  if (llvm::all_of(bits, [](const auto &entry) { return entry.second.empty(); }))
+    return std::nullopt;
+  std::map<unsigned, CandidateList> active;
+  for (unsigned cut : in.cuts) {
+    active[cut] = invariantCandidates(cut);
+    CandidateList plain = active[cut];
+    llvm::DenseSet<Term> unique(plain.begin(), plain.end());
+    for (Term b : bits[cut])
+      for (Term c : plain)
+        for (Term fact : {terms.logicalOr(terms.logicalNot(b), c), terms.logicalOr(b, c)})
+          if (unique.insert(fact).second)
+            active[cut].push_back(fact);
+  }
+  try {
+    bool changed = true;
+    while (changed) {
+      changed = false;
+      for (const CutPath &path : in.set.paths)
+        if (path.to != program.exitLocation())
+          refine(path, active, changed);
+    }
+  } catch (const BudgetExhausted &) {
+    return std::nullopt;
+  }
+  std::map<unsigned, Term> result;
   for (unsigned cut : in.cuts) {
     stats.invariantsKept += active[cut].size();
     result[cut] = conjunction(active[cut]);
@@ -3100,6 +3153,11 @@ strengthenInvariants(const ProposalInput &input,
                      const std::map<unsigned, Term> &invariants,
                      ProposalStatistics &statistics) {
   return Proposer(input, statistics).strengthen(invariants);
+}
+
+std::optional<std::map<unsigned, Term>>
+bitGuardedInvariants(const ProposalInput &input, ProposalStatistics &statistics) {
+  return Proposer(input, statistics).bitGuarded();
 }
 
 } // namespace mlir::generalized_gemm

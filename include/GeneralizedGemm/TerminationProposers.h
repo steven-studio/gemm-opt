@@ -79,6 +79,12 @@ strengthenInvariants(const ProposalInput &input,
                      const std::map<unsigned, Term> &invariants,
                      ProposalStatistics &statistics);
 
+/// For a function left without an answer: invariants with, beside Houdini's candidates, each
+/// of them under a one-bit loop-carried state of its cut and under its negation. nullopt
+/// where no cut has such a state or the queries ran out. A suggestion like the rest.
+std::optional<std::map<unsigned, Term>>
+bitGuardedInvariants(const ProposalInput &input, ProposalStatistics &statistics);
+
 /// Recurrent sets for one entry (TerminationCertificate.h, RecurrentSetWitness), each given
 /// to `accept` as it is made, until `accept` returns true or `budget` queries are spent
 /// (what is spent is taken from it). The run from the entry is followed through
