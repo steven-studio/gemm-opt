@@ -162,6 +162,9 @@ Use the LLVM 24 tools first on PATH. Tests live under `research/`, so
 
 ## Validation (2026-10-31, LLVM 24.0.0git, base d5fb2a7)
 
+> Record of its date. `d5fb2a7` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
+
 | Check | Result |
 | --- | --- |
 | Unit suite, I1 to I9 | 37,739 checks, 0 failures, including 11,220 integer table cases |

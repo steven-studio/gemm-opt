@@ -203,6 +203,9 @@ python3 research/generalized-gemm/test/fuzz/coordinate_mutation.py --source . \
 
 ## Validation (2026-11-01, LLVM 24.0.0git, Z3 4.8.12, base 13205db)
 
+> Record of its date. `13205db` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
+
 | Check | Result |
 | --- | --- |
 | `check-generalized-gemm` | 11 of 11 CTest suites, including G1, G2a and 11 lit tests |
