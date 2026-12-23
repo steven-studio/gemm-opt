@@ -122,6 +122,7 @@ def build(build_dir, target, jobs, clean, dest):
         record["steps"].append({"command": cmd, "exit": p.returncode})
         return p.returncode
     if clean:
+        step(["cmake", build_dir])  # configured again, so that what the configuration prints is in the log
         step(["ninja", "-C", build_dir, "-t", "clean"])
     code = step(["ninja", "-C", build_dir, "-v", f"-j{jobs}", target])
     log.close()
@@ -240,7 +241,7 @@ def environment():
 
 def begin(out, *, repo, converter, driver, mlir_opt, clang_dir, sv_benchmarks, jobs, argv,
           build_dir=None, build_target="generalized-gemm-termination-report", clean_build=False,
-          driver_flags=(), scripts=()):
+          driver_flags=(), scripts=(), hashed=()):
     """Before the first task. `out` is new (new_directory). Returns the manifest, to give to finish()."""
     dest = os.path.join(out, "provenance")
     os.makedirs(dest)
@@ -278,6 +279,7 @@ def begin(out, *, repo, converter, driver, mlir_opt, clang_dir, sv_benchmarks, j
             shutil.copyfile(s, os.path.join(dest, "scripts", name))
             kept[name] = {"path": os.path.abspath(s), "sha256": sha256(s)}
     m["scripts"] = kept
+    m["hashed_files"] = {os.path.abspath(p): (sha256(p) if os.path.isfile(p) else "UNKNOWN: no such file") for p in hashed}
     dump(os.path.join(dest, "manifest.begin.json"), m)
     return m
 
@@ -389,7 +391,9 @@ def verify(out):
     item(10, [x for x in ["" if os.path.isfile(os.path.join(out, "SHA256SUMS")) else "no SHA256SUMS",
                           "scoring not run: " + s.get("not_run", "") if "not_run" in s else "",
                           f"scoring command failed (exit {s.get('exit')})" if s.get("exit") not in (0, None) else "",
-                          "no scoring script kept" if "not_run" not in s and not s.get("scripts") else ""] if x])
+                          "no scoring script kept" if "not_run" not in s and not s.get("scripts") else "",
+                          "scored.tsv is not the table its records give (score.py rebuild)"
+                          if s.get("table_rebuilt_from_the_records_is_the_table") is False else ""] if x])
     item(11, [k + " missing" for k in ("started", "finished") if not m.get(k)])
     item(12, [] if has("manifest.begin.json") else ["the run did not make its directory (no manifest.begin.json)"])
     return _report(out, r)

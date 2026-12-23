@@ -40,36 +40,22 @@ behaviour) is counted unknown and has a bucket of its own.
      is the result recorded. No validator: recorded as NOT_RUN.
   6. --score-cmd "CMD": run at the end with {scored} and {out} replaced by OUT/scored.tsv and
      OUT/score; every script it names, and every --scoring-file, is copied and hashed. The
-     rules of the score are those of that script: nothing here changes them.
+     rules of the score are those of that script: nothing here changes them. The scripts of
+     this directory: score.py (its `all` gives the three tables and rank_meta.py over each).
+
+A run that is interrupted keeps what it did: OUT/scored.tsv has a line for every task done,
+OUT/NAME/results.partial.tsv a line for every program analysed, and `score.py rebuild OUT NEW`
+writes the table again from those records. Such a run has no manifest.json and is not FORMAL;
+it is not continued: a new run goes to a new directory.
 """
 import argparse, json, time, collections, glob, importlib.util, os, re, shlex, subprocess, sys, yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import provenance  # noqa: E402
+import score  # noqa: E402
 
 TARGET = {"LP64": "x86_64-unknown-linux-gnu", "ILP32": "i386-unknown-linux-gnu"}
-
-
-def bucket(row):
-    o, r = row["outcome"], row["reason"]
-    if o == "NOT_CONVERTED":
-        return "Unsupported C/IR (conversion refused)"
-    if o == "TIMEOUT":
-        return "Timeout (wall limit)"
-    if o in ("CRASH", "BAD_OUTPUT"):
-        return "Crash / bad output"
-    if o == "PROVEN_TERMINATING_IF_DEFINED":
-        return "Conditional proof (if defined)"
-    if r.startswith("unsupported: ExternalCall"):
-        return "ExternalCall"
-    if r.startswith("unsupported"):
-        return "Unsupported IR (" + r.split(":")[1].strip() + ")"
-    if r.startswith("no rank"):
-        return "No ranking found"
-    if r.startswith("recurrent set"):
-        return "No recurrent set"
-    return "Other: " + r[:60]
 
 
 def main():
@@ -87,6 +73,9 @@ def main():
     ap.add_argument("--validator", help="see the top of this file")
     ap.add_argument("--score-cmd", help="see the top of this file")
     ap.add_argument("--scoring-file", action="append", default=[], help="a file of the scoring to keep and hash")
+    ap.add_argument("--hash-file", action="append", default=[],
+                    help="a file the run depends on and does not copy, e.g. the program of the validator: "
+                         "its SHA-256 goes into the manifest (each)")
     ap.add_argument("--mlir-opt", required=True)
     ap.add_argument("--clang-dir", default="/usr/lib/llvm-18/bin")
     ap.add_argument("--out", required=True)
@@ -136,7 +125,11 @@ def main():
         scripts=[os.path.abspath(__file__), os.path.join(HERE, "provenance.py"), exporter,
                  os.path.join(cook, "run.py"), os.path.join(cook, "convert.py")]
                 + [w for w in score_words + validator_words
-                   if os.path.isfile(w) and w.endswith((".py", ".sh"))] + a.scoring_file)
+                   if os.path.isfile(w) and w.endswith((".py", ".sh"))] + a.scoring_file
+                + ([os.path.join(HERE, "rank_meta.py")] if os.path.join(HERE, "score.py") in map(os.path.abspath, score_words) else []),
+        hashed=a.hash_file)
+    with open(os.path.join(a.out, "scored.tsv"), "x") as f:  # a line for each task as it is done
+        f.write("\t".join(score.COLUMNS) + "\n")
     records, converter_configuration = [], []
     commands = {"runner": sys.argv, "per_task": "the column command of each OUT/NAME/results.tsv"}
     plain_parse = argparse.ArgumentParser.parse_args
@@ -148,6 +141,9 @@ def main():
         name, pattern = item.split("=", 1)
         out = os.path.join(a.out, name); mlir = os.path.join(out, "mlir")
         os.makedirs(mlir, exist_ok=True)
+        os.makedirs(os.path.join(out, "done"))
+        with open(os.path.join(a.out, "subsets.txt"), "a") as f:
+            f.write(name + "\n")
         tasks = {}
         for yml in sorted(glob.glob(pattern)):
             y = yaml.safe_load(open(yml))
@@ -169,6 +165,11 @@ def main():
                 if k not in keep:
                     left_out.append(f"{name}\t{tasks[k][0]}\tnot in the sample of {a.limit} of {len(keys)}")
             tasks = {k: tasks[k] for k in keys if k in keep}
+        with open(os.path.join(out, "tasks.tsv"), "x") as f:  # before anything is run: what the subset is
+            f.write("base\ttask\texpected\tdata_model\tsource\n")
+            for base, (source, expected, model) in tasks.items():
+                f.write(f"{base}\t{os.path.relpath(source, os.path.dirname(os.path.dirname(source)))}\t"
+                        f"{'true' if expected else 'false'}\t{model}\t{source}\n")
         by_model = collections.defaultdict(list)
         for base, (source, _, model) in tasks.items():
             by_model[model].append(source)
@@ -233,8 +234,6 @@ def main():
                                   "reason": notes.get(base, ("", ""))[1]}
             answer = {"PROVEN_TERMINATING": "true", "REFUTED_NONTERMINATING": "false"}.get(r["outcome"], "unknown")
             want = "true" if expected else "false"
-            kind = ("unknown" if answer == "unknown" else
-                    "correct " + answer if answer == want else "wrong " + answer)
             w = {"witness": "", "own_check": "", "witnesslint": "", "witness_note": "", "validation": ""}
             if a.witness and answer != "unknown":
                 wdir = os.path.join(out, "witnesses"); os.makedirs(wdir, exist_ok=True)
@@ -302,16 +301,15 @@ def main():
                 except (ValueError, IndexError, AttributeError):
                     rec["certificate"] = "none: the report is not JSON"
             records.append(rec)
-            rows.append({"subset": name, "task": os.path.relpath(source, os.path.dirname(os.path.dirname(source))),
-                         "expected": want, "answer": answer, "kind": kind, "outcome": r["outcome"],
-                         "seconds": r["seconds"], "bucket": "" if answer != "unknown" else bucket(r),
-                         "reason": r["reason"], **w})
-    columns = ["subset", "task", "expected", "answer", "kind", "outcome", "seconds", "bucket", "reason",
-               "witness", "own_check", "witnesslint", "witness_note", "validation"]
-    with open(os.path.join(a.out, "scored.tsv"), "w") as f:
-        f.write("\t".join(columns) + "\n")
-        for r in rows:
-            f.write("\t".join(str(r[c]).replace("\t", " ") for c in columns) + "\n")
+            result = {k: r[k] for k in ("outcome", "seconds", "reason")}
+            rows.append(score.row_of(name, rec["task"], want, result, w))
+            # the task is done: what score.py rebuild needs of it, then its line of the table
+            with open(os.path.join(out, "done", base + ".json"), "x") as f:
+                json.dump({"result": result, "witness": w, "record": rec}, f, indent=1)
+            with open(os.path.join(a.out, "scored.tsv"), "a") as f:
+                f.write(score.line(rows[-1]))
+    again = score.rebuild(a.out)
+    rebuilt = "".join(score.line(r) for r in again[0]) == "".join(score.line(r) for r in rows) and not again[1] and not again[2]
     points = {"correct true": 2, "correct false": 1, "unknown": 0, "wrong true": -32, "wrong false": -16}
     lines = []
     wrong = [r for r in rows if r["kind"].startswith("wrong")]
@@ -321,12 +319,12 @@ def main():
     for name in sorted({r["subset"] for r in rows}) + ["ALL"]:
         part = [r for r in rows if name == "ALL" or r["subset"] == name]
         count = collections.Counter(r["kind"] for r in part)
-        score = sum(points[k] * v for k, v in count.items())
+        total = sum(points[k] * v for k, v in count.items())
         best = sum(2 if r["expected"] == "true" else 1 for r in part)
         lines.append(f"\n{name}: {len(part)} tasks")
         for k in points:
             lines.append(f"  {k:14} {count.get(k, 0):4}  ({points[k]:+d} each)")
-        lines.append(f"  score {score} of {best} ({100.0 * score / best:.1f}%)")
+        lines.append(f"  score {total} of {best} ({100.0 * total / best:.1f}%)")
         lost = collections.Counter(); n = collections.Counter()
         for r in part:
             if r["kind"] == "unknown":
@@ -362,13 +360,15 @@ def main():
         done = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
         open(os.path.join(sdir, "score-cmd.log"), "w").write("$ " + " ".join(cmd) + "\n" + done.stdout + done.stderr)
         named = [os.path.abspath(x) for x in score_words + a.scoring_file]
+        named += [os.path.join(HERE, "rank_meta.py")]
         scoring = {"command": cmd, "exit": done.returncode, "log": "score/score-cmd.log",
                    "scripts": {k: v for k, v in manifest["scripts"].items() if v["path"] in named}}
     formal, check = provenance.finish(
         a.out, manifest, tasks=records, converter_configuration=converter_configuration, commands=commands,
         validation={"command": validator_words or "NOT_RUN: no --validator",
                     "witnesslint": a.witnesslint or "NOT_RUN: no --witnesslint"},
-        scoring=scoring, results_files=["scored.tsv", "score.txt", "left-out.tsv", "NAME/results.tsv", "NAME/raw/"])
+        scoring={**scoring, "table_rebuilt_from_the_records_is_the_table": rebuilt}, results_files=["scored.tsv", "score.txt", "left-out.tsv", "subsets.txt", "NAME/tasks.tsv", "NAME/results.tsv",
+                                         "NAME/results.partial.tsv", "NAME/raw/", "NAME/done/"])
     print("PROVENANCE (" + os.path.join(a.out, "provenance", "CHECK.txt") + ")\n" + check)
 
 

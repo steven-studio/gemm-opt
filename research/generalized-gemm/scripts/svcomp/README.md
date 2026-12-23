@@ -138,13 +138,39 @@ when all twelve are PRESENT. That needs `--build-dir DIR --clean-build` (the run
 driver, at most 4 jobs, and keeps the whole log), `--witness --validator CMD` and
 `--score-cmd CMD`. Without one of them the run still ends, and says which item is incomplete.
 
+Scores. `score.py` and `rank_meta.py` are the scoring scripts (`rank_meta.py`: the copy used
+for every table so far, SHA-256 `83009f8a…b750b`, unchanged). `--score-cmd "python3 score.py all
+OFFICIAL_DIR {scored} {out}"` writes three tables and the ranking over each:
+
+| table | an answer counts when |
+|---|---|
+| `by-verdict` | it is given |
+| `official-rule` | false: its violation witness is confirmed by the validator; true: it is given |
+| `all-validated` | false and true: its witness is confirmed |
+
+`official-rule` is the rule of SV-COMP 2026 for termination: its rules (rules.php, "Witnesses")
+have correctness witnesses of `C.termination` in demo mode and ask for no witness of a TRUE
+result there. `all-validated` asks for more than the competition did and is not its score. A
+wrong answer keeps its penalty in all three. A task that every tool has as `invalid task` in the
+official result files is in none of them, whatever our answer (`tables/invalid-in-official.tsv`).
+
+A run that is interrupted keeps its records: `scored.tsv` gets a line as each task is done,
+`NAME/results.partial.tsv` a line as each program is analysed, `NAME/done/` what was recorded
+of each task. `score.py rebuild OUT NEW.tsv` writes the table again from them; for a run that
+ended it is `scored.tsv` byte for byte, and the run checks that itself (item 10). An
+interrupted run has no manifest and is not FORMAL. It is not continued.
+
+`--hash-file PATH` records the SHA-256 of a file the run depends on and does not copy, such as
+the validator's program. With `--clean-build` the build directory is configured again first
+(`cmake DIR`), so that what the configuration prints is in `build/build.log`.
+
 Limits of what is recorded:
 
 - The driver prints no table of its options. Their defaults are read from
   `TerminationReport.cpp` of the recorded tree; this is the source of the driver only when the
   run built it (`built_here` in the manifest), and item 6 is INCOMPLETE otherwise.
-- The build directory is configured before the run (`cmake`): the configuration is recorded
-  through `CMakeCache.txt`, not through a log of `cmake`.
+- The build directory is first configured before the run; of that configuration the run has
+  `CMakeCache.txt`, and the log of configuring it again.
 - A validator is a command of the machine the run is on; its script is copied and hashed,
-  the validator itself is not.
+  the validator itself only where `--hash-file` names its files.
 - CPU time is that of the driver process (`os.wait4`), not of the conversion.

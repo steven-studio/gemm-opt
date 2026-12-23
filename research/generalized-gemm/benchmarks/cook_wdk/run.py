@@ -107,16 +107,28 @@ def main():
     os.makedirs(raw, exist_ok=True)
     files = sorted(os.path.join(a.mlir, f) for f in os.listdir(a.mlir) if f.endswith(".mlir"))
     start = time.monotonic()
-    with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
-        rows = list(pool.map(lambda p: one(a.driver, p, a.wall, a.flags, raw, a.cpu), files))
     columns = ["name", "outcome", "seconds", "reason", "failure", "queries", "rank_candidates",
                "invariants", "origins", "stops", "exit", "command",
                "cpu_seconds", "wall_limit", "cpu_limit", "timed_out", "started"]
+    text = lambda row: "\t".join(str(row[c]).replace("\t", " ").replace("\n", " ") for c in columns) + "\n"
+    # results.partial.tsv: each program as it ends, so that a run that is interrupted keeps them
+    partial = open(os.path.join(a.out, "results.partial.tsv"), "w")
+    partial.write("\t".join(columns) + "\n"); partial.flush()
+    lock = threading.Lock()
+
+    def job(path):
+        row = one(a.driver, path, a.wall, a.flags, raw, a.cpu)
+        row["seconds"] = f"{row['seconds']:.2f}"
+        with lock:
+            partial.write(text(row)); partial.flush()
+        return row
+    with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
+        rows = list(pool.map(job, files))
+    partial.close()
     with open(os.path.join(a.out, "results.tsv"), "w") as f:
         f.write("\t".join(columns) + "\n")
         for row in rows:
-            row["seconds"] = f"{row['seconds']:.2f}"
-            f.write("\t".join(str(row[c]).replace("\t", " ").replace("\n", " ") for c in columns) + "\n")
+            f.write(text(row))
     count = {}
     for row in rows:
         count[row["outcome"]] = count.get(row["outcome"], 0) + 1
