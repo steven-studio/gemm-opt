@@ -438,3 +438,119 @@ $T $F --function=multi_var_4 --log=- | grep -v '^\[gg-term\]'     # the JSON alo
 - `rlimit` is the limit that was set. What a query used of it is not reported by the backend.
 - The scripts themselves are not in the trace, only their digests. The checker's scripts are
   in the JSON with `--print-scripts`.
+
+## 9. The SV-COMP 2026 termination run (gemm-opt as a termination verifier)
+
+Separate from Table 6. What follows was measured on one machine (Intel Core i7-9700KF, 8 cores,
+29.4 GB, Ubuntu 26.04.1, Linux 7.0.0-44) on 2026-12-23 and 2026-12-24. The scripts are in
+`research/generalized-gemm/scripts/svcomp/`; its `README.md` says what each record holds.
+
+### Dependencies
+
+Versions are those the run of the release candidate (tag `v0.5-svcomp26-rc1`) recorded in its
+`provenance/manifest.json`; another version is not known to give the same answers.
+
+| | |
+|---|---|
+| C++ compiler, build | g++ 15.2.0, cmake 4.2.3, ninja 1.11.1 |
+| LLVM / MLIR | 24.0.0git, commit `40546308d47115861f2b068297667827ba33f7f9` (`mlir-opt` and the CMake packages) |
+| Z3 | 4.13.3 (the library the driver links, `libz3.so.4`) |
+| C front end of `convert.py` | clang 18.1.8 |
+| Python | 3.13.9 with pyyaml 6.0.4 |
+| benchmark | sv-benchmarks at `7efe28dd29576b46927b7a34e8f742bd90966a75` (tag `svcomp26`) |
+| official results | the 100 files `*.xml.bz2` of SV-COMP 2026, C.Termination (25 tools, 4 sub-categories); `score/tables/official-results.sha256` of a run lists their hashes |
+| witness validator | UAutomizer 0.3.2 (`Ultimate.py`), with a JDK 21 (Temurin 21.0.13.1+2 was used) |
+| limits of the validator | Linux with cgroup v2 and a systemd user session that delegates the `cpu`, `memory` and `pids` controllers (`limited.py`; systemd 259 was used) |
+
+Neither the benchmark, the official result files nor the validator is in this repository.
+
+### Build and tests
+
+```
+cmake -S research/generalized-gemm -B build-rc -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DLLVM_DIR=$LLVM_BUILD/lib/cmake/llvm -DMLIR_DIR=$LLVM_BUILD/lib/cmake/mlir
+ninja -C build-rc -j4 all polynomial-recurrence/all      # the second target: 9 of the tests need it
+(cd build-rc && GG_REQUIRE_LIMITS=1 ctest -j2)           # 43 tests
+```
+
+Time: 43 tests, about 66 minutes with `-j4`. With `-j4` three tests with a time limit of their
+own (`generalized-gemm-synthesis` 900 s, `-termination-replay` 600 s, and one file of
+`-lit`) did not pass on 2026-12-23 and passed alone with `-j2` (735 s, 525 s, 331 s); the
+tests of the scripts only: `ctest -R svcomp` (3 tests, under 15 s).
+
+### Smoke test
+
+```
+SV_BENCHMARKS=... OFFICIAL_RESULTS=... MLIR_OPT=$LLVM_BUILD/bin/mlir-opt ULTIMATE_DIR=... JAVA_BIN=... \
+  research/generalized-gemm/scripts/svcomp/formal_run.sh . NEW_DIR --limit 1
+```
+
+The checkout has to be clean and `NEW_DIR` new. Measured: 19 min 11 s, the driver built again
+included; 43 tasks (one of each directory that has a termination task). Expected at the end of
+what it prints: the twelve items of the Provenance Protocol each `PRESENT`, the line
+`SHA256SUMS: N files hashed again, all as listed`, `FORMAL: all twelve items present`, `exit 0`.
+In `NEW_DIR/score/tables/summary.txt` of that run: by-verdict 9 true and 5 false correct, 0
+wrong, 23 points. The validator's answers depend on its time limit and may differ by a task on
+another machine; a wrong answer (`wrong true`, `wrong false`) may not appear.
+
+### The whole run
+
+The same command without `--limit`: 1044 tasks in 49 directories, 4 at a time, 900 s of CPU
+time a task. The run of the release candidate took 5 h 54 min (21228 s of wall time for the
+analyses and validations). It was made before `formal_run.sh` existed, with the same options
+and a validator script outside this repository; a whole run with `formal_run.sh` has not been
+made.
+
+### Validation again, with limits on the whole process tree
+
+```
+V="python3 $S/validate_uautomizer.py --ultimate $ULTIMATE_DIR --java-bin $JAVA_BIN"
+python3 $S/revalidate.py RUN_DIR NEW_DIR --property $SV_BENCHMARKS/c/properties/termination.prp \
+  --validator "$V" --describe-cmd "$V describe" --jobs 3 \
+  --score-cmd "python3 $S/score.py all $OFFICIAL_RESULTS {scored} {out}"
+```
+
+Measured on the 509 witnesses of the run of the release candidate: 1 h 22 min. `RUN_DIR` is
+only read.
+
+### Checking a result directory
+
+```
+python3 $S/provenance.py verify RUN_DIR --read-only     # hashes every listed file again
+(cd REVALIDATED_DIR && sha256sum -c --quiet SHA256SUMS)
+```
+
+### Where each number is
+
+| quantity | file of a run directory |
+|---|---|
+| tasks run, answer and outcome of each | `scored.tsv`; tasks not run: `left-out.tsv` |
+| correct, wrong and unknown answers and the points, under each of the three rules | `score/tables/summary.txt` |
+| meta-category score and rank among the official tools | `score/by-verdict/`, `score/official-rule/`, `score/all-validated/` (`rank_meta.log`, line `gemm-opt*`) |
+| reasons of the answers that are not a proof | column `bucket` of `scored.tsv` |
+| witnesses confirmed, per kind | column `validation` of `scored.tsv`; after a validation again: `validations.tsv` |
+| CPU time, wall time, peak memory of each task | `provenance/tasks.tsv` |
+| versions, machine, options | `provenance/manifest.json` |
+
+The numbering of the paper's tables is not known in this repository (its text is kept
+elsewhere), so this table is by quantity and not by table number.
+
+### Results so far
+
+| | by-verdict | official-rule | all-validated |
+|---|---|---|---|
+| release candidate, validator limited per process (`ulimit -t`) | 978 points, meta 2206 | 913, meta 2080 | 675, meta 1663 |
+| the same answers and witnesses, validator limited per process tree (2 CPUs, 7 GB, 90 s / 300 s) | 978, meta 2206 | 913, meta 2080 | 673, meta 1662 |
+
+1043 tasks scored, 0 wrong answers in both. Under the limits on the tree 14 validations of
+correctness witnesses ended at 300 s of CPU time; one of them (`loop-simple/nested_5.c`) had
+confirmed its witness before, after 482 s. The 80 violation witnesses gave the same results
+(55 confirmed). `official-rule` is the rule of SV-COMP 2026 for this category and asks for no
+correctness witness; it did not change. The official score of AProVE there is 2074.
+
+### Limits
+
+- The run was not made with BenchExec, nor on the competition's machines; the time limit is
+  CPU time of the driver process, and its memory is recorded and not limited.
+- One validator (UAutomizer 0.3.2). The competition's validation uses several.
+- `limited.py` needs the delegation named above; without it nothing is validated (`NOT_LIMITED`).

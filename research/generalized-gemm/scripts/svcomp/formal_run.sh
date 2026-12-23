@@ -4,7 +4,7 @@
 # One run of gemm-opt over the termination tasks of SV-COMP 2026 it is given (49 directories of
 # sv-benchmarks, 1044 tasks with termination.prp at the tag svcomp26), with everything the Provenance
 # Protocol of CLAUDE.md asks for written by the run. --limit N: at most N tasks of each directory (a
-# smoke test: --limit 1 is 49 tasks); such a run is a trial and its tables are not those of the whole.
+# smoke test: --limit 1 is 43 tasks, six of the directories having none with this property); such a run is a trial and its tables are not those of the whole.
 #
 # CHECKOUT  a clean checkout of gemm-opt with a configured build directory (BUILD_DIR, default
 #           CHECKOUT/build-rc): cmake -S CHECKOUT/research/generalized-gemm -B BUILD_DIR -G Ninja
