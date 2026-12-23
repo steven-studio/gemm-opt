@@ -105,3 +105,46 @@ Measured, outside this repository (sv-benchmarks 7512b3bc):
   of exactly one `while` and nothing else get none, and 2 answers had no report kept. No
   validator was run on the 102.
 
+
+## The benchmark runner and the provenance of a run
+
+`run_termination.py` is the runner of the SV-COMP termination tasks: C to MLIR by
+`benchmarks/cook_wdk/convert.py`, the driver on each program by `benchmarks/cook_wdk/run.py`,
+the witnesses by `witness.py`, the table `scored.tsv`. Until 2026-12-23 it was kept outside
+this repository (`run_gemm_termination.py`, SHA-256 `4655cdac…7bc4d` of the copy it was taken
+from); the answers and the score are computed as there.
+
+`provenance.py` writes, for every run and by the run itself, what the Mandatory Experiment
+Provenance Protocol of `CLAUDE.md` asks for, into `OUT/provenance/`:
+
+| item | where |
+|---|---|
+| 1 commit, branch, status, patch | `manifest.json` (`git`), `repository.working-tree.patch`, `repository.status.txt`, `repository.untracked.sha256` |
+| 2 executables | `manifest.json` (`executables`): converter, driver, `mlir-opt`, `clang`, the checker library. The checker is linked into the driver: the driver's hash is the checker's |
+| 3 build | `build/build.log` (`ninja -v`), `build/build-commands.txt`, `build/CMakeCache.txt`, `build/build.json` |
+| 4 versions | `manifest.json` (`versions`): what each tool prints, the commit of the LLVM checkout, the Z3 library and the solver each report names |
+| 5 machine | `manifest.json` (`machine`): `lscpu`, `/proc/meminfo`, `/etc/os-release`, `uname`, jobs, load |
+| 6 configuration | `manifest.json` (`configuration`): every option of the driver with its default and the value given; what `convert.py` parsed, defaults included; the `GG_*` variables; the command of each task in `NAME/results.tsv` |
+| 7 benchmark | `manifest.json` (`benchmark`): commit and status of the benchmark checkout; `tasks.tsv`: every task with the SHA-256 of its definition and its source |
+| 8 per task | `tasks.tsv`: outcome, CPU seconds, wall seconds, both limits, which limit ended it, report, witness |
+| 9 checks | `tasks.tsv`: obligations discharged and the checker's status from the report; the validator's result for each witness (`NAME/witnesses/*.validation.txt`) |
+| 10 results and scoring | `NAME/raw/`, `scored.tsv`, `score/`, `scripts/` (copies of the scripts run), `OUT/SHA256SUMS` |
+| 11 time | `manifest.json` (`started`, `finished`); `started` of each task in `NAME/results.tsv` |
+| 12 no overwrite | `OUT` must not exist; every record is opened for exclusive creation |
+
+`OUT/provenance/CHECK.txt` lists the twelve items as PRESENT, INCOMPLETE (with what is
+missing) or UNKNOWN, and `provenance.py verify OUT` computes it again. A run is FORMAL only
+when all twelve are PRESENT. That needs `--build-dir DIR --clean-build` (the run builds the
+driver, at most 4 jobs, and keeps the whole log), `--witness --validator CMD` and
+`--score-cmd CMD`. Without one of them the run still ends, and says which item is incomplete.
+
+Limits of what is recorded:
+
+- The driver prints no table of its options. Their defaults are read from
+  `TerminationReport.cpp` of the recorded tree; this is the source of the driver only when the
+  run built it (`built_here` in the manifest), and item 6 is INCOMPLETE otherwise.
+- The build directory is configured before the run (`cmake`): the configuration is recorded
+  through `CMakeCache.txt`, not through a log of `cmake`.
+- A validator is a command of the machine the run is on; its script is copied and hashed,
+  the validator itself is not.
+- CPU time is that of the driver process (`os.wait4`), not of the conversion.
