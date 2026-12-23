@@ -23,6 +23,7 @@
         --official DIR (the result files *.xml.bz2 of the competition): a task that every tool
         there has as "invalid task" is taken out of the three tables and listed in
         invalid-in-official.tsv. That is decided by the official files alone, not by our answer.
+        official-results.sha256 lists the SHA-256 of every file of DIR that was read.
 
     score.py all OFFICIAL_DIR SCORED OUT_DIR
         derive with --official, then rank_meta.py (next to this file) over each table, told which
@@ -31,7 +32,7 @@
 Confirmed: the column validation begins with FALSE(TERM) for a violation witness, TRUE for a
 correctness witness: what UAutomizer prints as its result.
 """
-import bz2, collections, glob, json, os, re, subprocess, sys
+import bz2, collections, glob, hashlib, json, os, re, subprocess, sys
 import xml.etree.ElementTree as ET
 
 COLUMNS = ["subset", "task", "expected", "answer", "kind", "outcome", "seconds", "bucket", "reason",
@@ -134,6 +135,10 @@ def derive(scored, out, official=None):
     rows = [r for r in rows if os.path.splitext(r["task"])[0] not in invalid]
     with open(os.path.join(out, "invalid-in-official.tsv"), "x") as f:
         f.write("\t".join(head) + "\n" + "".join("\t".join(r[c] for c in head) + "\n" for r in taken))
+    if official:  # which official files these tables were made from: they are read, not copied
+        with open(os.path.join(out, "official-results.sha256"), "x") as f:
+            for path in sorted(glob.glob(os.path.join(official, "*.xml.bz2"))):
+                f.write(hashlib.sha256(open(path, "rb").read()).hexdigest() + "  " + os.path.basename(path) + "\n")
     text = [f"from {scored}: {len(rows) + len(taken)} tasks, {len(taken)} taken out as invalid in the official files"
             + ("" if official else " (no --official: none looked for)")]
     for name, need in (("by-verdict", ()), ("official-rule", ("false",)), ("all-validated", ("false", "true"))):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of provenance.py and of the time measurement of benchmarks/cook_wdk/run.py.
 No driver, no solver and no benchmark is needed: python3 provenance_test.py"""
-import importlib.util, json, os, subprocess, sys, tempfile, unittest
+import bz2, hashlib, importlib.util, json, os, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "../../../.."))
@@ -242,6 +242,22 @@ class Score(unittest.TestCase):
             self.assertEqual(answers("all-validated"), ["true", "unknown", "false", "unknown", "false"])
             with self.assertRaises(FileExistsError):
                 score.derive(scored, os.path.join(d, "t"))
+
+    def test_the_official_files_read_are_listed_with_their_hashes(self):
+        with tempfile.TemporaryDirectory() as d:
+            official = os.path.join(d, "official"); os.makedirs(official)
+            xml = b'<result><run name="../sv-benchmarks/c/x/t0.yml"><column title="status" value="true"/></run></result>'
+            for name in ("b.xml.bz2", "a.xml.bz2"):
+                open(os.path.join(official, name), "wb").write(bz2.compress(xml))
+            open(os.path.join(official, "notes.txt"), "w").write("not a result file")
+            scored = os.path.join(d, "scored.tsv")
+            open(scored, "w").write("\t".join(score.COLUMNS) + "\n")
+            score.derive(scored, os.path.join(d, "t"), official)
+            want = hashlib.sha256(bz2.compress(xml)).hexdigest()
+            self.assertEqual(open(os.path.join(d, "t", "official-results.sha256")).read(),
+                             f"{want}  a.xml.bz2\n{want}  b.xml.bz2\n")
+            score.derive(scored, os.path.join(d, "u"))   # no official files: no such list
+            self.assertFalse(os.path.exists(os.path.join(d, "u", "official-results.sha256")))
 
 
 if __name__ == "__main__":
