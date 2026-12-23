@@ -91,7 +91,7 @@ class Times(unittest.TestCase):
 
     def test_the_cpu_limit(self):
         code, wall, cpu, hit = self.go("while True: pass", 60, 1)
-        self.assertEqual(hit, "cpu"); self.assertGreaterEqual(cpu, 1.0); self.assertLess(wall, 30)
+        self.assertEqual(hit, "cpu"); self.assertGreaterEqual(cpu, 0.9); self.assertLess(wall, 30)
 
 
 if __name__ == "__main__":

@@ -35,8 +35,10 @@ def measured(cmd, wall, cpu, out_path, err_path):
     _, status, usage = os.wait4(p.pid, 0)
     timer.cancel()
     p.returncode = os.waitstatus_to_exitcode(status)  # the process is reaped: Popen must not wait again
-    if not hit and cpu and p.returncode in (-signal.SIGXCPU, -signal.SIGKILL) \
-            and usage.ru_utime + usage.ru_stime >= cpu:
+    # SIGXCPU is the soft limit itself.  The accounted time at that moment can read a fraction of a
+    # millisecond under the limit, so it is not compared; SIGKILL has other senders, so there it is.
+    if not hit and cpu and (p.returncode == -signal.SIGXCPU or
+                            (p.returncode == -signal.SIGKILL and usage.ru_utime + usage.ru_stime >= cpu)):
         hit.append("cpu")
     return p.returncode, time.monotonic() - start, usage.ru_utime + usage.ru_stime, (hit or [""])[0]
 
