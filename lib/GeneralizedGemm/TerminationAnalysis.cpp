@@ -253,6 +253,9 @@ TerminationResult analyzeTermination(const SemanticProgram &program,
   certificate.cuts = computeCutSet(program);
   std::optional<CheckOutcome> outcome;
   PathSet set;
+  // An exact cycle was replayed, in the short replay before the search or in the replay after
+  // it, verified as a witness or not. Read only by the last step (GG_TERM_BIT_INVARIANTS).
+  bool cycleSeen = false;
   try {
     if (backend.check(obligationScript("domain", scope), options.limits.solver,
                       /*wantModel=*/false)
@@ -290,6 +293,7 @@ TerminationResult analyzeTermination(const SemanticProgram &program,
           }
           if (replay.end != ReplayEnd::Cycle)
             continue;
+          cycleSeen = true;
           CheckedVerdict refuted = verifyNonterminationWitness(
               program, options.scope, *replay.witness, options.limits.replayCells);
           if (refuted.kind() != TerminationVerdict::RefutedNonterminating)
@@ -356,7 +360,6 @@ TerminationResult analyzeTermination(const SemanticProgram &program,
   // The entries replay did not settle: no entry of that size could be made, or the fuel
   // ran out. Where the whole of replay finds no cycle, a recurrent set is looked for at them.
   std::vector<std::pair<std::vector<APInt>, bool>> unsettled;
-  bool cycleSeen = false; // An exact cycle was replayed, verified as a witness or not.
   uint64_t budget = options.limits.replayFuel * 4;
   for (const auto &point :
        parameterPoints(program, options.scope, options.limits, result.statistics)) {
@@ -478,7 +481,8 @@ TerminationResult analyzeTermination(const SemanticProgram &program,
   // cycle; a stop it reached that the new proof calls unreachable is a conflict, as there.
   // A cycle that was replayed and could not be verified as a witness leaves the verdict
   // UNKNOWN: a proof found before the replay would have been a conflict with it ("a proof
-  // and an exact cycle disagree"), so none is looked for after it.
+  // and an exact cycle disagree"), so none is looked for after it. That holds for a cycle of
+  // the short replay before the search too, which the replay after it need not reach again.
   const char *bits = std::getenv("GG_TERM_BIT_INVARIANTS");
   if (bits && llvm::StringRef(bits) != "0" && !proven && !result.witness && !cycleSeen &&
       !result.recurrence && result.conflict.empty() && set.complete &&
