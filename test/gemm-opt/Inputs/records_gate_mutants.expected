@@ -1,0 +1,224 @@
+as written: affine GEMM: record agrees: nest 0 of single (binding <sha>, index width 64): VERIFIED for runs that complete; 16x8x12, the loops of I, J and K, the roots and views of A, B and C, the element type, the update and its flags agree; separations assumed: (0, 2), (1, 2), which the lowering's alias gate checks itself
+delete authorizes_lowering: affine GEMM: record refused: the record is incomplete: `function.authorizes_lowering` is no boolean
+delete function: error: gemm-opt: --check-nest-records: <records>: a function object names no function
+delete nests: error: gemm-opt: --check-nest-records: <records>: function single has no list of nests
+delete nests[0].authorizes_lowering: affine GEMM: record refused: the record is incomplete: `nest.authorizes_lowering` is no boolean
+delete nests[0].binding: affine GEMM: record refused: the record is incomplete: `nest.binding` is no object
+delete nests[0].binding.index_width: affine GEMM: record refused: the record is incomplete: `binding.index_width` is no integer
+delete nests[0].binding.scheme: affine GEMM: record refused: the record is incomplete: `binding.scheme` is no string
+delete nests[0].binding.sha256: affine GEMM: record refused: the record has no binding: 
+delete nests[0].gemm: affine GEMM: record refused: the record is incomplete: `nest.gemm` is no object
+delete nests[0].gemm.accumulation: affine GEMM: record refused: the record is incomplete: `gemm.accumulation` is no object
+delete nests[0].gemm.accumulation.accumulator_first: affine GEMM: record refused: the record is incomplete: `gemm.accumulation.accumulator_first` is no boolean
+delete nests[0].gemm.accumulation.element: affine GEMM: record refused: the record is incomplete: `gemm.accumulation.element` is no string
+delete nests[0].gemm.accumulation.multiply: affine GEMM: record refused: the record is incomplete: `gemm.accumulation.multiply` is no string
+delete nests[0].gemm.accumulation.reduction: affine GEMM: record refused: the record is incomplete: `gemm.accumulation.reduction` is no string
+delete nests[0].gemm.accumulation.sites: affine GEMM: record refused: the record is incomplete: `gemm.accumulation.sites` is no integer
+delete nests[0].gemm.accumulation.sites_agree: affine GEMM: record refused: the record is incomplete: `gemm.accumulation.sites_agree` is no boolean
+delete nests[0].gemm.axes: affine GEMM: record refused: the record is incomplete: `gemm.axes` is no object
+delete nests[0].gemm.axes.I: affine GEMM: record refused: the record is incomplete: `gemm.axes.I` is no array
+delete nests[0].gemm.axes.J: affine GEMM: record refused: the record is incomplete: `gemm.axes.J` is no array
+delete nests[0].gemm.axes.K: affine GEMM: record refused: the record is incomplete: `gemm.axes.K` is no array
+delete nests[0].gemm.box: affine GEMM: record refused: the record is incomplete: `gemm.box` is no boolean
+delete nests[0].gemm.extents: affine GEMM: record refused: the record is incomplete: `gemm.extents` is no object
+delete nests[0].gemm.extents.K: affine GEMM: record refused: the record is incomplete: `gemm.extents.K` is no integer
+delete nests[0].gemm.extents.M: affine GEMM: record refused: the record is incomplete: `gemm.extents.M` is no integer
+delete nests[0].gemm.extents.N: affine GEMM: record refused: the record is incomplete: `gemm.extents.N` is no integer
+delete nests[0].gemm.frame: affine GEMM: record refused: the record is incomplete: `gemm.frame` is no object
+delete nests[0].gemm.frame.other_writes: affine GEMM: record refused: the record is incomplete: `gemm.frame.other_writes` is no integer
+delete nests[0].gemm.guard: affine GEMM: record refused: the record is incomplete: `gemm.guard` is no string
+delete nests[0].gemm.levels: affine GEMM: record refused: the record is incomplete: `gemm.levels` is no array
+delete nests[0].gemm.levels[0].axis: affine GEMM: record refused: the record is incomplete: `gemm.levels[].axis` is no string
+delete nests[0].gemm.levels[0].descending: affine GEMM: record refused: the record is incomplete: `gemm.levels[].descending` is no boolean
+delete nests[0].gemm.levels[0].lower: affine GEMM: record refused: the record is incomplete: `gemm.levels[].lower` is no integer
+delete nests[0].gemm.levels[0].upper: affine GEMM: record refused: the record is incomplete: `gemm.levels[].upper` is no integer
+delete nests[0].gemm.levels[1].axis: affine GEMM: record refused: the record is incomplete: `gemm.levels[].axis` is no string
+delete nests[0].gemm.levels[1].descending: affine GEMM: record refused: the record is incomplete: `gemm.levels[].descending` is no boolean
+delete nests[0].gemm.levels[1].lower: affine GEMM: record refused: the record is incomplete: `gemm.levels[].lower` is no integer
+delete nests[0].gemm.levels[1].upper: affine GEMM: record refused: the record is incomplete: `gemm.levels[].upper` is no integer
+delete nests[0].gemm.levels[2].axis: affine GEMM: record refused: the record is incomplete: `gemm.levels[].axis` is no string
+delete nests[0].gemm.levels[2].descending: affine GEMM: record refused: the record is incomplete: `gemm.levels[].descending` is no boolean
+delete nests[0].gemm.levels[2].lower: affine GEMM: record refused: the record is incomplete: `gemm.levels[].lower` is no integer
+delete nests[0].gemm.levels[2].upper: affine GEMM: record refused: the record is incomplete: `gemm.levels[].upper` is no integer
+delete nests[0].gemm.multiply_flags: affine GEMM: record refused: the record is incomplete: `gemm.multiply_flags` is no array
+delete nests[0].gemm.reduction_flags: affine GEMM: record refused: the record is incomplete: `gemm.reduction_flags` is no array
+delete nests[0].gemm.tiers: affine GEMM: record refused: the record is incomplete: `gemm.tiers` is no object
+delete nests[0].gemm.tiers.theorem13: affine GEMM: record refused: the record is incomplete: `gemm.tiers.theorem13` is no object
+delete nests[0].gemm.tiers.theorem13.holds_for: affine GEMM: record refused: the record is incomplete: `gemm.tiers.theorem13.holds_for` is no string
+delete nests[0].gemm.tiers.theorem13.logical_tier: affine GEMM: record refused: the record is incomplete: `gemm.tiers.theorem13.logical_tier` is no string
+delete nests[0].gemm.tiers.theorem13.status: affine GEMM: record refused: the record is incomplete: `gemm.tiers.theorem13.status` is no string
+delete nests[0].gemm.tiers.theorem13.tier: affine GEMM: record refused: the record is incomplete: `gemm.tiers.theorem13.tier` is no string
+delete nests[0].gemm.views: affine GEMM: record refused: the record is incomplete: `gemm.views` is no object
+delete nests[0].gemm.views.A: affine GEMM: record refused: the record is incomplete: `gemm.views.A` is no object
+delete nests[0].gemm.views.A.dimensions: affine GEMM: record refused: the record is incomplete: `gemm.views.A.dimensions` is no array
+delete nests[0].gemm.views.A.dimensions[0].affine: affine GEMM: record refused: the record is incomplete: `gemm.views.A.dimensions[].affine` is no boolean
+delete nests[0].gemm.views.A.dimensions[0].constant: affine GEMM: record refused: the record is incomplete: `gemm.views.A.dimensions[].constant` is no integer
+delete nests[0].gemm.views.A.dimensions[0].levels: affine GEMM: record refused: the record is incomplete: `gemm.views.A.dimensions[].levels` is no array
+delete nests[0].gemm.views.A.dimensions[0].levels[0].coefficient: affine GEMM: record refused: dimension 0 of the record's view of A is not the lowering's: 1 * loop 0 + 0
+delete nests[0].gemm.views.A.dimensions[0].levels[0].level: affine GEMM: record refused: dimension 0 of the record's view of A is not the lowering's: 1 * loop 0 + 0
+delete nests[0].gemm.views.A.dimensions[0].parameters: affine GEMM: record refused: the record is incomplete: `gemm.views.A.dimensions[].parameters` is no array
+delete nests[0].gemm.views.A.dimensions[1].affine: affine GEMM: record refused: the record is incomplete: `gemm.views.A.dimensions[].affine` is no boolean
+delete nests[0].gemm.views.A.dimensions[1].constant: affine GEMM: record refused: the record is incomplete: `gemm.views.A.dimensions[].constant` is no integer
+delete nests[0].gemm.views.A.dimensions[1].levels: affine GEMM: record refused: the record is incomplete: `gemm.views.A.dimensions[].levels` is no array
+delete nests[0].gemm.views.A.dimensions[1].levels[0].coefficient: affine GEMM: record refused: dimension 1 of the record's view of A is not the lowering's: 1 * loop 2 + 0
+delete nests[0].gemm.views.A.dimensions[1].levels[0].level: affine GEMM: record refused: dimension 1 of the record's view of A is not the lowering's: 1 * loop 2 + 0
+delete nests[0].gemm.views.A.dimensions[1].parameters: affine GEMM: record refused: the record is incomplete: `gemm.views.A.dimensions[].parameters` is no array
+delete nests[0].gemm.views.A.proved: affine GEMM: record refused: the record is incomplete: `gemm.views.A.proved` is no boolean
+delete nests[0].gemm.views.A.root: affine GEMM: record refused: the record is incomplete: `gemm.views.A.root` is no object
+delete nests[0].gemm.views.A.root.root: affine GEMM: record refused: the record is incomplete: `gemm.views.A.root.root` is no integer
+delete nests[0].gemm.views.B: affine GEMM: record refused: the record is incomplete: `gemm.views.B` is no object
+delete nests[0].gemm.views.B.dimensions: affine GEMM: record refused: the record is incomplete: `gemm.views.B.dimensions` is no array
+delete nests[0].gemm.views.B.dimensions[0].affine: affine GEMM: record refused: the record is incomplete: `gemm.views.B.dimensions[].affine` is no boolean
+delete nests[0].gemm.views.B.dimensions[0].constant: affine GEMM: record refused: the record is incomplete: `gemm.views.B.dimensions[].constant` is no integer
+delete nests[0].gemm.views.B.dimensions[0].levels: affine GEMM: record refused: the record is incomplete: `gemm.views.B.dimensions[].levels` is no array
+delete nests[0].gemm.views.B.dimensions[0].levels[0].coefficient: affine GEMM: record refused: dimension 0 of the record's view of B is not the lowering's: 1 * loop 2 + 0
+delete nests[0].gemm.views.B.dimensions[0].levels[0].level: affine GEMM: record refused: dimension 0 of the record's view of B is not the lowering's: 1 * loop 2 + 0
+delete nests[0].gemm.views.B.dimensions[0].parameters: affine GEMM: record refused: the record is incomplete: `gemm.views.B.dimensions[].parameters` is no array
+delete nests[0].gemm.views.B.dimensions[1].affine: affine GEMM: record refused: the record is incomplete: `gemm.views.B.dimensions[].affine` is no boolean
+delete nests[0].gemm.views.B.dimensions[1].constant: affine GEMM: record refused: the record is incomplete: `gemm.views.B.dimensions[].constant` is no integer
+delete nests[0].gemm.views.B.dimensions[1].levels: affine GEMM: record refused: the record is incomplete: `gemm.views.B.dimensions[].levels` is no array
+delete nests[0].gemm.views.B.dimensions[1].levels[0].coefficient: affine GEMM: record refused: dimension 1 of the record's view of B is not the lowering's: 1 * loop 1 + 0
+delete nests[0].gemm.views.B.dimensions[1].levels[0].level: affine GEMM: record refused: dimension 1 of the record's view of B is not the lowering's: 1 * loop 1 + 0
+delete nests[0].gemm.views.B.dimensions[1].parameters: affine GEMM: record refused: the record is incomplete: `gemm.views.B.dimensions[].parameters` is no array
+delete nests[0].gemm.views.B.proved: affine GEMM: record refused: the record is incomplete: `gemm.views.B.proved` is no boolean
+delete nests[0].gemm.views.B.root: affine GEMM: record refused: the record is incomplete: `gemm.views.B.root` is no object
+delete nests[0].gemm.views.B.root.root: affine GEMM: record refused: the record is incomplete: `gemm.views.B.root.root` is no integer
+delete nests[0].gemm.views.C: affine GEMM: record refused: the record is incomplete: `gemm.views.C` is no object
+delete nests[0].gemm.views.C.dimensions: affine GEMM: record refused: the record is incomplete: `gemm.views.C.dimensions` is no array
+delete nests[0].gemm.views.C.dimensions[0].affine: affine GEMM: record refused: the record is incomplete: `gemm.views.C.dimensions[].affine` is no boolean
+delete nests[0].gemm.views.C.dimensions[0].constant: affine GEMM: record refused: the record is incomplete: `gemm.views.C.dimensions[].constant` is no integer
+delete nests[0].gemm.views.C.dimensions[0].levels: affine GEMM: record refused: the record is incomplete: `gemm.views.C.dimensions[].levels` is no array
+delete nests[0].gemm.views.C.dimensions[0].levels[0].coefficient: affine GEMM: record refused: dimension 0 of the record's view of C is not the lowering's: 1 * loop 0 + 0
+delete nests[0].gemm.views.C.dimensions[0].levels[0].level: affine GEMM: record refused: dimension 0 of the record's view of C is not the lowering's: 1 * loop 0 + 0
+delete nests[0].gemm.views.C.dimensions[0].parameters: affine GEMM: record refused: the record is incomplete: `gemm.views.C.dimensions[].parameters` is no array
+delete nests[0].gemm.views.C.dimensions[1].affine: affine GEMM: record refused: the record is incomplete: `gemm.views.C.dimensions[].affine` is no boolean
+delete nests[0].gemm.views.C.dimensions[1].constant: affine GEMM: record refused: the record is incomplete: `gemm.views.C.dimensions[].constant` is no integer
+delete nests[0].gemm.views.C.dimensions[1].levels: affine GEMM: record refused: the record is incomplete: `gemm.views.C.dimensions[].levels` is no array
+delete nests[0].gemm.views.C.dimensions[1].levels[0].coefficient: affine GEMM: record refused: dimension 1 of the record's view of C is not the lowering's: 1 * loop 1 + 0
+delete nests[0].gemm.views.C.dimensions[1].levels[0].level: affine GEMM: record refused: dimension 1 of the record's view of C is not the lowering's: 1 * loop 1 + 0
+delete nests[0].gemm.views.C.dimensions[1].parameters: affine GEMM: record refused: the record is incomplete: `gemm.views.C.dimensions[].parameters` is no array
+delete nests[0].gemm.views.C.proved: affine GEMM: record refused: the record is incomplete: `gemm.views.C.proved` is no boolean
+delete nests[0].gemm.views.C.root: affine GEMM: record refused: the record is incomplete: `gemm.views.C.root` is no object
+delete nests[0].gemm.views.C.root.root: affine GEMM: record refused: the record is incomplete: `gemm.views.C.root.root` is no integer
+delete nests[0].nest: error: gemm-opt: --check-nest-records: <records>: a nest of single has no number
+delete nests[0].ordered_fold_verified: affine GEMM: record refused: the record is incomplete: `nest.ordered_fold_verified` is no boolean
+delete nests[0].reassociation: affine GEMM: record refused: the record is incomplete: `nest.reassociation` is no object
+delete nests[0].reassociation.source_flag_reassoc: affine GEMM: record refused: the record's `reassociation.source_flag_reassoc` is not the GEMM's flag
+delete nests[0].refusals: affine GEMM: record refused: the record is incomplete: `nest.refusals` is no array
+delete nests[0].scope: affine GEMM: record refused: the record is incomplete: `nest.scope` is no array
+delete nests[0].separation: affine GEMM: record refused: the record is incomplete: `nest.separation` is no array
+delete nests[0].separation[0].kind: affine GEMM: record refused: the record is incomplete: `separation[].kind` is no string
+delete nests[0].separation[0].roots: affine GEMM: record refused: the record is incomplete: `separation[].roots` is no array
+delete nests[0].separation[0].used: affine GEMM: record refused: the record is incomplete: `separation[].used` is no boolean
+delete nests[0].separation[1].kind: affine GEMM: record refused: the record is incomplete: `separation[].kind` is no string
+delete nests[0].separation[1].roots: affine GEMM: record refused: the record is incomplete: `separation[].roots` is no array
+delete nests[0].separation[1].used: affine GEMM: record refused: the record is incomplete: `separation[].used` is no boolean
+delete nests[0].separation[2].kind: affine GEMM: record refused: the record is incomplete: `separation[].kind` is no string
+delete nests[0].separation[2].roots: affine GEMM: record refused: the record is incomplete: `separation[].roots` is no array
+delete nests[0].separation[2].used: affine GEMM: record refused: the record is incomplete: `separation[].used` is no boolean
+delete nests[0].status: affine GEMM: record refused: the record is incomplete: `nest.status` is no string
+delete roots: affine GEMM: record refused: the record is incomplete: `function.roots` is no array
+delete roots[0].argument: affine GEMM: record refused: the record is incomplete: `roots[].argument` is no integer
+delete roots[0].noalias: affine GEMM: record refused: the record is incomplete: `roots[].noalias` is no boolean
+delete roots[0].origin: affine GEMM: record refused: the record is incomplete: `roots[].origin` is no string
+delete roots[0].root: affine GEMM: record refused: the record is incomplete: `roots[].root` is no integer
+delete roots[0].type: affine GEMM: record refused: the record is incomplete: `roots[].type` is no string
+delete roots[1].argument: affine GEMM: record refused: the record is incomplete: `roots[].argument` is no integer
+delete roots[1].noalias: affine GEMM: record refused: the record is incomplete: `roots[].noalias` is no boolean
+delete roots[1].origin: affine GEMM: record refused: the record is incomplete: `roots[].origin` is no string
+delete roots[1].root: affine GEMM: record refused: the record is incomplete: `roots[].root` is no integer
+delete roots[1].type: affine GEMM: record refused: the record is incomplete: `roots[].type` is no string
+delete roots[2].argument: affine GEMM: record refused: the record is incomplete: `roots[].argument` is no integer
+delete roots[2].noalias: affine GEMM: record refused: the record is incomplete: `roots[].noalias` is no boolean
+delete roots[2].origin: affine GEMM: record refused: the record is incomplete: `roots[].origin` is no string
+delete roots[2].root: affine GEMM: record refused: the record is incomplete: `roots[].root` is no integer
+delete roots[2].type: affine GEMM: record refused: the record is incomplete: `roots[].type` is no string
+delete schema: error: gemm-opt: --check-nest-records: <records>: a function object is not of the format generalized-gemm-nest/2 (it names none)
+file: no array: error: gemm-opt: --check-nest-records: <records> is no array of function objects
+file: an element that is no object: error: gemm-opt: --check-nest-records: <records>: an element is no function object
+file: another schema: error: gemm-opt: --check-nest-records: <records>: a function object is not of the format generalized-gemm-nest/2 (it is generalized-gemm-nest/1)
+file: a function twice: error: gemm-opt: --check-nest-records: <records>: two function objects for single
+file: a nest with a negative number: error: gemm-opt: --check-nest-records: <records>: a nest of single has no number
+file: a nest twice: error: gemm-opt: --check-nest-records: <records>: two records of nest 0 of single
+file: the nest under another number: affine GEMM: record refused: the function's records have no record of this nest
+roots: one root fewer: affine GEMM: record refused: the record's function has 2 roots and single has 3: the record is about another version of the function
+roots: a root that is no object: affine GEMM: record refused: the record is incomplete: a root of the function is no object
+roots: another noalias: affine GEMM: record refused: root 2 of the record's function is not root 2 of single: the record is about another version of the function
+roots: another type: affine GEMM: record refused: root 0 of the record's function is not root 0 of single: the record is about another version of the function
+roots: an allocation: affine GEMM: record refused: root 0 of the record's function is not root 0 of single: the record is about another version of the function
+authorizes: the function: affine GEMM: record refused: the record claims to authorize a lowering, and no record this pass reads does
+authorizes: the nest: affine GEMM: record refused: the record claims to authorize a lowering, and no record this pass reads does
+binding: another scheme: affine GEMM: record refused: the record's binding is of the scheme generalized-gemm-nest-binding/0, and this pass computes generalized-gemm-nest-binding/1
+binding: another hash: affine GEMM: record refused: the record's binding is not this nest's: the record is about another version of the nest, or another nest
+binding: another index width: affine GEMM: record refused: the record's claims are about index values of 32 bits, and this program's index has 64
+status: NOT_VERIFIED: affine GEMM: record refused: the record's status is NOT_VERIFIED
+status: NOT_VERIFIED with a reason: affine GEMM: record refused: the record's status is NOT_VERIFIED: a reason
+status: VERIFIED_NOT_MAPPED for another reason: affine GEMM: record refused: the record's status is VERIFIED_NOT_MAPPED: a reason
+ordered fold: not verified: affine GEMM: record refused: the record does not verify the ordered fold
+refusals: one beside VERIFIED: affine GEMM: record refused: the record has refusals
+refusals: one that is no string: affine GEMM: record refused: the record has refusals
+scope: a range: affine GEMM: record refused: the record's claims hold for a range of arguments only, and the lowering is for every value
+scope: an entry with no range: affine GEMM: record refused: the record's claims hold for a range of arguments only, and the lowering is for every value
+theorem 13: UNKNOWN: affine GEMM: record refused: the record's Theorem 13 is UNKNOWN at SYMBOLIC, logical tier SYMBOLIC, and a record is read only when all three are VERIFIED at SYMBOLIC
+theorem 13: at another tier: affine GEMM: record refused: the record's Theorem 13 is VERIFIED at SCOPE_ENUMERATED, logical tier SYMBOLIC, and a record is read only when all three are VERIFIED at SYMBOLIC
+theorem 13: at another logical tier: affine GEMM: record refused: the record's Theorem 13 is VERIFIED at SYMBOLIC, logical tier SCOPE_ENUMERATED, and a record is read only when all three are VERIFIED at SYMBOLIC
+frame: another write: affine GEMM: record refused: the record says the nest writes memory outside the multiply-accumulate
+domain: no box: affine GEMM: record refused: the record's domain is no box
+domain: a guard: affine GEMM: record refused: the record's domain is no box
+extents: another N: affine GEMM: record refused: the record's N is 9 and the lowering's is 8
+extents: another K: affine GEMM: record refused: the record's K is 11 and the lowering's is 12
+extents: a negative M: affine GEMM: record refused: the record's M is -1 and the lowering's is 16
+axes: I on another loop: affine GEMM: record refused: the record's coordinate I is not on loop 0, where the lowering has it
+axes: I on two loops: affine GEMM: record refused: the record's coordinate I is not on loop 0, where the lowering has it
+levels: a fourth: affine GEMM: record refused: the record has 4 levels, and the GEMM's nest 3 loops
+levels: one that is no object: affine GEMM: record refused: the record is incomplete: a level is no object
+levels: another axis: affine GEMM: record refused: level 0 of the record is not loop 0 of the GEMM: axis, direction or bounds differ
+levels: descending: affine GEMM: record refused: level 0 of the record is not loop 0 of the GEMM: axis, direction or bounds differ
+levels: another lower bound: affine GEMM: record refused: level 0 of the record is not loop 0 of the GEMM: axis, direction or bounds differ
+levels: another upper bound: affine GEMM: record refused: level 2 of the record is not loop 2 of the GEMM: axis, direction or bounds differ
+levels: a stride of 0: as written
+views: A on another root: affine GEMM: record refused: the record's A is root 1 and the lowering's is root 0
+views: A not proved: affine GEMM: record refused: the record does not prove the view of A
+views: a third dimension of B: affine GEMM: record refused: the record's view of B has 3 dimensions
+views: a dimension that is no object: affine GEMM: record refused: the record is incomplete: a dimension of a view is no object
+views: a dimension that is not affine: affine GEMM: record refused: dimension 0 of the record's view of A is not the lowering's: 1 * loop 0 + 0
+views: another constant: affine GEMM: record refused: dimension 1 of the record's view of A is not the lowering's: 1 * loop 2 + 0
+views: another coefficient: affine GEMM: record refused: dimension 0 of the record's view of B is not the lowering's: 1 * loop 2 + 0
+views: another level: affine GEMM: record refused: dimension 0 of the record's view of C is not the lowering's: 1 * loop 0 + 0
+views: a negative level: affine GEMM: record refused: dimension 0 of the record's view of C is not the lowering's: 1 * loop 0 + 0
+views: a parameter: affine GEMM: record refused: dimension 0 of the record's view of A is not the lowering's: 1 * loop 0 + 0
+update: another element type: affine GEMM: record refused: the record's element type is f64 and the GEMM's is f32
+update: another reduction: affine GEMM: record refused: the record's update is not one site of fadd over fmul
+update: another multiplication: affine GEMM: record refused: the record's update is not one site of fadd over fmul
+update: two sites: affine GEMM: record refused: the record's update is not one site of fadd over fmul
+update: sites that disagree: affine GEMM: record refused: the record's update is not one site of fadd over fmul
+update: the accumulator second: affine GEMM: record refused: the record's addition takes the accumulator second and the GEMM's takes it first
+flags: no reassoc on the addition: affine GEMM: record refused: the record's flags (addition: none; multiplication: none) are not the GEMM's (reassoc; none)
+flags: nnan on the multiplication: affine GEMM: record refused: the record's flags (addition: reassoc; multiplication: nnan) are not the GEMM's (reassoc; none)
+flags: one that is no string: affine GEMM: record refused: the record is incomplete: a flag is no string
+reassociation: another source flag: affine GEMM: record refused: the record's `reassociation.source_flag_reassoc` is not the GEMM's flag
+reassociation: not permitted, in one place: as written
+separation: an entry that is no object: affine GEMM: record refused: the record is incomplete: a separation is no object
+separation: one root: affine GEMM: record refused: the record is incomplete: a separation names no two roots of the function
+separation: a root the function has not: affine GEMM: record refused: the record is incomplete: a separation names no two roots of the function
+separation: a proof between two arguments: affine GEMM: record refused: the record proves two roots apart by an allocation, and both are arguments here
+separation: a kind that is not known: affine GEMM: record refused: the record rests on a separation it does not know (guess)
+separation: A and B assumed apart: affine GEMM: record refused: the record assumes roots 0 and 1 apart, and the lowering checks only A and B against C
+distinct: no object: as written
+distinct: no premise: as written
+distinct: a group that is no array: as written
+distinct: a group of no argument numbers: as written
+group axis: a negative level: as written
+parametric extents: an entry that is no object: as written
+parametric extents: a window with no side: as written
+parametric extents: a window's form with no constant: as written
+parametric extents: a window's term with no level: as written
+parametric extents: a window's side with no form: as written
+parametric extents: affine with no forms: as written
+parametric extents: a parameter with no source: as written
+parametric extents: a parameter's scope of one value: as written
+dynamic bounds: no object: as written
+dynamic bounds: no guard list: as written
+dynamic bounds: a conjunct of another kind: as written
+dynamic bounds: a term of another source: as written
+dynamic bounds: rules that are no names: as written
