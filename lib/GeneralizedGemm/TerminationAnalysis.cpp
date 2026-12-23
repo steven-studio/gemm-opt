@@ -356,6 +356,7 @@ TerminationResult analyzeTermination(const SemanticProgram &program,
   // The entries replay did not settle: no entry of that size could be made, or the fuel
   // ran out. Where the whole of replay finds no cycle, a recurrent set is looked for at them.
   std::vector<std::pair<std::vector<APInt>, bool>> unsettled;
+  bool cycleSeen = false; // An exact cycle was replayed, verified as a witness or not.
   uint64_t budget = options.limits.replayFuel * 4;
   for (const auto &point :
        parameterPoints(program, options.scope, options.limits, result.statistics)) {
@@ -377,6 +378,7 @@ TerminationResult analyzeTermination(const SemanticProgram &program,
       if (replay.end == ReplayEnd::OutOfFuel)
         unsettled.push_back({point, fillOnes});
       if (replay.end == ReplayEnd::Cycle) {
+        cycleSeen = true;
         if (proven) {
           result.conflict = "a proof and an exact cycle disagree";
           verdict = CheckedVerdict::unknown(result.conflict);
@@ -474,8 +476,11 @@ TerminationResult analyzeTermination(const SemanticProgram &program,
   // as for any certificate. A function that had an answer does not come here, so it is
   // analyzed query for query as before. The replay above is not run again: it found no
   // cycle; a stop it reached that the new proof calls unreachable is a conflict, as there.
+  // A cycle that was replayed and could not be verified as a witness leaves the verdict
+  // UNKNOWN: a proof found before the replay would have been a conflict with it ("a proof
+  // and an exact cycle disagree"), so none is looked for after it.
   const char *bits = std::getenv("GG_TERM_BIT_INVARIANTS");
-  if (bits && llvm::StringRef(bits) != "0" && !proven && !result.witness &&
+  if (bits && llvm::StringRef(bits) != "0" && !proven && !result.witness && !cycleSeen &&
       !result.recurrence && result.conflict.empty() && set.complete &&
       verdict.kind() == TerminationVerdict::Unknown) {
     try {
