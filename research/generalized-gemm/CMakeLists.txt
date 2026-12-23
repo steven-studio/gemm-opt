@@ -293,6 +293,8 @@ set_tests_properties(generalized-gemm-termination-replay PROPERTIES TIMEOUT 600)
 # SV-COMP witnesses from a report: the exporter's own tests (standard library only).
 add_test(NAME generalized-gemm-svcomp-witness COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/svcomp/witness_test.py")
+add_test(NAME generalized-gemm-svcomp-provenance COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/svcomp/provenance_test.py")
 add_test(NAME generalized-gemm-convert-signed-overflow
   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/cook_wdk/convert_test.py")
 

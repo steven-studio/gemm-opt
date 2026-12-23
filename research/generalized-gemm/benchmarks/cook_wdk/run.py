@@ -2,69 +2,93 @@
 """Runs generalized-gemm-termination-report on every .mlir of a directory, one process per
 program, each under a wall-clock limit; a crash or a timeout of one does not stop the rest.
 
-    run.py --driver PATH --mlir DIR --out DIR [--wall 60] [--jobs 3] [-- extra driver flags]
+    run.py --driver PATH --mlir DIR --out DIR [--wall 60] [--cpu S] [--jobs 3] [-- extra driver flags]
 
 Writes results.tsv (one row per program) and raw/<name>.json, raw/<name>.stderr.
-outcome is the verdict, or TIMEOUT (killed at the wall limit), or CRASH (a signal or a
-non-zero exit), or BAD_OUTPUT (exit 0 and no JSON).
+outcome is the verdict, or TIMEOUT (killed at the wall limit, or by the kernel at the CPU
+limit of --cpu), or CRASH (another signal or a non-zero exit), or BAD_OUTPUT (exit 0 and no
+JSON). seconds is wall time; cpu_seconds is user plus system time of the driver process, as
+the kernel reports it when the process ends (os.wait4).
 """
 import argparse
 import concurrent.futures
 import json
 import os
 import resource
+import signal
 import subprocess
+import threading
 import time
 
 
-def one(driver, path, wall, flags, raw):
+def measured(cmd, wall, cpu, out_path, err_path):
+    """Runs cmd; returns (exit code or -signal, wall seconds, CPU seconds, which limit ended it)."""
+    def limit():
+        if cpu:
+            resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 5))
+    start = time.monotonic()
+    with open(out_path, "wb") as out, open(err_path, "wb") as err:
+        p = subprocess.Popen(cmd, stdout=out, stderr=err, preexec_fn=limit)
+    hit = []
+    timer = threading.Timer(wall, lambda: (hit.append("wall"), p.kill()))
+    timer.start()
+    _, status, usage = os.wait4(p.pid, 0)
+    timer.cancel()
+    p.returncode = os.waitstatus_to_exitcode(status)  # the process is reaped: Popen must not wait again
+    # SIGXCPU is the soft limit itself.  The accounted time at that moment can read a fraction of a
+    # millisecond under the limit, so it is not compared; SIGKILL has other senders, so there it is.
+    if not hit and cpu and (p.returncode == -signal.SIGXCPU or
+                            (p.returncode == -signal.SIGKILL and usage.ru_utime + usage.ru_stime >= cpu)):
+        hit.append("cpu")
+    return p.returncode, time.monotonic() - start, usage.ru_utime + usage.ru_stime, (hit or [""])[0]
+
+
+def one(driver, path, wall, flags, raw, cpu=0):
     name = os.path.splitext(os.path.basename(path))[0]
     cmd = [driver, path, "--index-bit-width=64"] + flags
-    start = time.monotonic()
     row = {"name": name, "outcome": "", "seconds": 0.0, "reason": "", "failure": "",
            "queries": "", "rank_candidates": "", "invariants": "", "origins": "",
-           "stops": "", "exit": "", "command": " ".join(cmd)}
-    try:
-        done = subprocess.run(cmd, capture_output=True, timeout=wall)
-        row["seconds"] = time.monotonic() - start
-        row["exit"] = done.returncode
-        with open(os.path.join(raw, name + ".stderr"), "wb") as f:
-            f.write(done.stderr)
-        with open(os.path.join(raw, name + ".json"), "wb") as f:
-            f.write(done.stdout)
-        if done.returncode != 0:
-            row["outcome"] = "CRASH"
-            row["reason"] = done.stderr.decode(errors="replace").strip().splitlines()[-1:] or ""
-            row["reason"] = row["reason"][0][:200] if row["reason"] else ""
-            return row
-        try:
-            report = json.loads(done.stdout)[0]
-        except (ValueError, IndexError):
-            row["outcome"] = "BAD_OUTPUT"
-            return row
-        row["outcome"] = report["verdict"]
-        row["reason"] = report.get("reason", "")
-        proposal = report.get("proposal", {})
-        row["failure"] = proposal.get("failure", "")
-        row["queries"] = proposal.get("queries", "")
-        row["rank_candidates"] = proposal.get("rank_candidates", "")
-        row["invariants"] = proposal.get("invariants_kept", "")
-        origins = []
-
-        def walk(levels):
-            for level in levels or []:
-                origins.append(level.get("origin", "?"))
-                walk(level.get("children"))
-
-        walk(report.get("certificate", {}).get("levels"))
-        row["origins"] = " > ".join(origins)
-        row["stops"] = ",".join(f"{s['kind']}:{s['status']}:{s['discharged']}/{s['sites']}"
-                                for s in report.get("stops", []))
-    except subprocess.TimeoutExpired as e:
-        row["seconds"] = time.monotonic() - start
+           "stops": "", "exit": "", "command": " ".join(cmd),
+           "cpu_seconds": "", "wall_limit": wall, "cpu_limit": cpu or "", "timed_out": "no",
+           "started": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    out_path, err_path = os.path.join(raw, name + ".json"), os.path.join(raw, name + ".stderr")
+    code, row["seconds"], used, hit = measured(cmd, wall, cpu, out_path, err_path)
+    row["cpu_seconds"] = f"{used:.2f}"
+    row["exit"] = code
+    if hit:
         row["outcome"] = "TIMEOUT"
-        with open(os.path.join(raw, name + ".stderr"), "wb") as f:
-            f.write(e.stderr or b"")
+        row["timed_out"] = hit
+        return row
+    if code != 0:
+        row["outcome"] = "CRASH"
+        with open(err_path, "rb") as f:
+            row["reason"] = f.read().decode(errors="replace").strip().splitlines()[-1:] or ""
+        row["reason"] = row["reason"][0][:200] if row["reason"] else ""
+        return row
+    try:
+        with open(out_path, "rb") as f:
+            report = json.loads(f.read())[0]
+    except (ValueError, IndexError):
+        row["outcome"] = "BAD_OUTPUT"
+        return row
+    row["outcome"] = report["verdict"]
+    row["reason"] = report.get("reason", "")
+    proposal = report.get("proposal", {})
+    row["failure"] = proposal.get("failure", "")
+    row["queries"] = proposal.get("queries", "")
+    row["rank_candidates"] = proposal.get("rank_candidates", "")
+    row["invariants"] = proposal.get("invariants_kept", "")
+    origins = []
+
+    def walk(levels):
+        for level in levels or []:
+            origins.append(level.get("origin", "?"))
+            walk(level.get("children"))
+
+    walk(report.get("certificate", {}).get("levels"))
+    row["origins"] = " > ".join(origins)
+    row["stops"] = ",".join(f"{s['kind']}:{s['status']}:{s['discharged']}/{s['sites']}"
+                            for s in report.get("stops", []))
     return row
 
 
@@ -74,6 +98,8 @@ def main():
     ap.add_argument("--mlir", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--wall", type=float, default=60)
+    ap.add_argument("--cpu", type=int, default=0,
+                    help="CPU seconds a program may use (RLIMIT_CPU); 0: no such limit")
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("flags", nargs="*")
     a = ap.parse_args()
@@ -81,15 +107,28 @@ def main():
     os.makedirs(raw, exist_ok=True)
     files = sorted(os.path.join(a.mlir, f) for f in os.listdir(a.mlir) if f.endswith(".mlir"))
     start = time.monotonic()
-    with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
-        rows = list(pool.map(lambda p: one(a.driver, p, a.wall, a.flags, raw), files))
     columns = ["name", "outcome", "seconds", "reason", "failure", "queries", "rank_candidates",
-               "invariants", "origins", "stops", "exit", "command"]
+               "invariants", "origins", "stops", "exit", "command",
+               "cpu_seconds", "wall_limit", "cpu_limit", "timed_out", "started"]
+    text = lambda row: "\t".join(str(row[c]).replace("\t", " ").replace("\n", " ") for c in columns) + "\n"
+    # results.partial.tsv: each program as it ends, so that a run that is interrupted keeps them
+    partial = open(os.path.join(a.out, "results.partial.tsv"), "w")
+    partial.write("\t".join(columns) + "\n"); partial.flush()
+    lock = threading.Lock()
+
+    def job(path):
+        row = one(a.driver, path, a.wall, a.flags, raw, a.cpu)
+        row["seconds"] = f"{row['seconds']:.2f}"
+        with lock:
+            partial.write(text(row)); partial.flush()
+        return row
+    with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
+        rows = list(pool.map(job, files))
+    partial.close()
     with open(os.path.join(a.out, "results.tsv"), "w") as f:
         f.write("\t".join(columns) + "\n")
         for row in rows:
-            row["seconds"] = f"{row['seconds']:.2f}"
-            f.write("\t".join(str(row[c]).replace("\t", " ").replace("\n", " ") for c in columns) + "\n")
+            f.write(text(row))
     count = {}
     for row in rows:
         count[row["outcome"]] = count.get(row["outcome"], 0) + 1
