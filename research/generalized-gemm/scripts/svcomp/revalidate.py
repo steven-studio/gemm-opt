@@ -60,7 +60,7 @@ def main(argv):
         recorded = json.load(open(os.path.join(a.run, "provenance", "manifest.json"))).get("hashed_files", {})
     except (OSError, ValueError):
         recorded = {}
-    of_the_run = {h for p, h in recorded.items() if os.path.basename(p) == os.path.basename(a.property)}
+    of_the_run = {h for p, h in recorded.items() if p.endswith(".prp")}  # whatever the file given here is called
     if of_the_run and provenance.sha256(a.property) not in of_the_run:
         sys.exit(f"{a.property}: not the property file the run read ({', '.join(sorted(of_the_run))})")
     property_record = {"path": os.path.abspath(a.property), "sha256": provenance.sha256(a.property),

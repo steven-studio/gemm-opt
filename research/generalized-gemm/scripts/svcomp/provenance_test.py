@@ -114,6 +114,22 @@ class Launch(unittest.TestCase):
             self.assertIn("termination.prp has SHA-256", p.stdout)
             self.assertFalse(os.path.exists(os.path.join(d, "out")) or os.path.exists(os.path.join(d, "out.launch")))
 
+    def test_a_validation_again_with_another_property_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            run_dir, new = os.path.join(d, "run"), os.path.join(d, "new")
+            os.makedirs(os.path.join(run_dir, "provenance"))
+            files = {"scored.tsv": "subset\ttask\n", "provenance/tasks.tsv": "subset\ttask\n", "the.prp": "the property\n", "other.prp": "another\n"}
+            for name, text in files.items():
+                open(os.path.join(run_dir, name), "w").write(text)
+            sha = lambda name: hashlib.sha256(files[name].encode()).hexdigest()
+            open(os.path.join(run_dir, "SHA256SUMS"), "w").write("".join(f"{sha(n)}  {n}\n" for n in ("scored.tsv", "provenance/tasks.tsv")))
+            json.dump({"hashed_files": {"/somewhere/termination.prp": sha("the.prp")}}, open(os.path.join(run_dir, "provenance", "manifest.json"), "w"))
+            p = subprocess.run([sys.executable, os.path.join(HERE, "revalidate.py"), run_dir, new, "--property", os.path.join(run_dir, "other.prp"),
+                                "--validator", "true"], capture_output=True, text=True)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("not the property file the run read", p.stderr)
+            self.assertFalse(os.path.exists(new))
+
     def test_more_memory_for_the_jobs_than_the_machine_has(self):
         with tempfile.TemporaryDirectory() as d:
             p = subprocess.run([sys.executable, os.path.join(HERE, "run_termination.py"), "--driver", "x", "--mlir-opt", "x", "--out", os.path.join(d, "out"),
