@@ -1302,6 +1302,9 @@ leave Unknown.
 
 ## Validation of M4b-2b-2 (2026-11-16, LLVM 24.0.0git, Z3 4.8.12, base dd2432e)
 
+> Record of its date. `dd2432e` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
+
 Every result below is from one frozen tree (hash `b3a5fdf4…` over `include/GeneralizedGemm`,
 `lib/GeneralizedGemm` and `research/generalized-gemm`), the same at the start, after each phase
 and at the end, with every subprocess under a limit. Four phases, one after the other. It is a
@@ -1354,6 +1357,9 @@ certificate to the solver limit on a loaded machine and was replaced by plain tw
 
 ## Validation of M4b-2b-1 (2026-11-14 and 15, LLVM 24.0.0git, Z3 4.8.12, base c98571b)
 
+> Record of its date. `c98571b` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
+
 Every result below is from one frozen tree (hash `85a1741b…` over `include/`, `lib/` and
 `research/generalized-gemm`), with every subprocess under a limit, but **not from one
 uninterrupted run**. Part 1 (2026-11-14, 08:38:04 to 11:16:44) ran the build, the units and
@@ -1381,6 +1387,9 @@ log's last write.
 
 ## Validation of M4b-2a (2026-11-13, LLVM 24.0.0git, Z3 4.8.12, base 184d0eb)
 
+> Record of its date. `184d0eb` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
+
 Every result below is from one frozen tree (hash `2765d220…` over `include/`, `lib/` and
 `research/generalized-gemm`), unchanged from the start of the run to its end, with the suites
 run one at a time and every subprocess under a limit. The binaries it is compared with were
@@ -1406,6 +1415,9 @@ described in the M4b-2a section above, and the whole run was repeated after each
 | Final tree, two steps | (1) Hash `cbd1ae93…`, the frozen tree plus the two NB-2 cases: Debug domain core 1,285 checks, 0 failures (`setreorder` 118); lit 23 of 23; the harness for the survivor alone, its baseline passing: SURVIVED again (so not a test gap); the sanitized domain core alone on the idle machine: 1,285 checks, 0 failures, 0 reports (`segments` 1,121 s); whitespace clean; tree unchanged through the run. (2) Hash `6d96ec4a355711cb…`, plus the equivalence declaration in `domain_mutation.py` (a harness file: no binary changes): every mutant's pattern occurs once, 212 mutants, 20 equivalents; the result stands at 192 killed, 20 equivalent, 0 survived, 0 timeouts, 0 crashes. The 191 other kills and the 19 earlier equivalences are the frozen tree's; neither step can turn a kill into a survival |
 
 ## Validation of M4b-1 (2026-11-12, LLVM 24.0.0git, Z3 4.8.12, base c6c7ded)
+
+> Record of its date. `c6c7ded` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
 
 Every result below is from one frozen tree (hash `98ec7f04…` over `include/`, `lib/` and
 `research/generalized-gemm`), unchanged from the start of the run to its end, with the
@@ -1433,6 +1445,9 @@ survivor; its own run is the last row.
 
 ## Validation of M4a (2026-11-11, LLVM 24.0.0git, Z3 4.8.12, base 5e08faa)
 
+> Record of its date. `5e08faa` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
+
 Every result below is from one frozen tree (hash `9d1bed38…` over `include/`, `lib/` and
 `research/generalized-gemm`), unchanged from the start of the run to its end, with the
 suites run one at a time and every subprocess under a limit. The M4-0 binaries it is
@@ -1454,6 +1469,9 @@ compared with were built from a snapshot of the commit, not from this worktree.
 | Not rerun | The mutants of files M4a did not change: 33 in the G4a harness, 110 in the G3b harness, the 88 of the G3a harness. The four G3b and G3a mutants left open at M4-0 stay open |
 
 ## Validation of M4-0 (2026-11-10, LLVM 24.0.0git, Z3 4.8.12, base 7bf6534)
+
+> Record of its date. `7bf6534` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
 
 Every result below is from one frozen tree (hash `1846937d…` over `include/`, `lib/` and
 `research/generalized-gemm`), unchanged from the start of the run to its end, with the
@@ -1479,6 +1497,9 @@ The oracle was fixed and checked on eight seeds, and the whole run repeated.
 
 ## Validation of M3 (2026-11-08, LLVM 24.0.0git, Z3 4.8.12, base 8d6c8d0)
 
+> Record of its date. `8d6c8d0` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
+
 Every result below is from one frozen tree (hash `dea9972f…` over `include/`, `lib/` and
 `research/generalized-gemm`), unchanged from the start of the run to its end, with the
 suites run one at a time and every subprocess under a limit. The first run of the same
@@ -1499,6 +1520,9 @@ whole run was repeated after the fix.
 
 ## Validation of M2 (2026-11-07, LLVM 24.0.0git, Z3 4.8.12, base 2a1afa0)
 
+> Record of its date. `2a1afa0` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
+
 Every result below is from one frozen tree (hash `f1c676a8…` over `include/`, `lib/` and
 `research/generalized-gemm`), unchanged from the start of the run to its end, with the
 suites run one at a time and every subprocess under a limit. A first run of the same
@@ -1516,6 +1540,9 @@ at 1800 s) and five open mutants; the tests were added, and the whole run repeat
 | Lit | `dom_segments.mlir`: the sibling program verified through `--segments`, Unknown without |
 
 ## Validation of M1 (2026-11-06, LLVM 24.0.0git, Z3 4.8.12, base 8aa5447)
+
+> Record of its date. `8aa5447` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
 
 Every result below is from one frozen tree, unchanged from the start of the run to its
 end, with the suites run one at a time and every subprocess under a limit.

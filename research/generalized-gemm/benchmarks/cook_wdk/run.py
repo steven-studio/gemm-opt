@@ -8,21 +8,26 @@ Writes results.tsv (one row per program) and raw/<name>.json, raw/<name>.stderr.
 outcome is the verdict, or TIMEOUT (killed at the wall limit, or by the kernel at the CPU
 limit of --cpu), or CRASH (another signal or a non-zero exit), or BAD_OUTPUT (exit 0 and no
 JSON). seconds is wall time; cpu_seconds is user plus system time of the driver process, as
-the kernel reports it when the process ends (os.wait4).
+the kernel reports it when the process ends (os.wait4). peak_rss_kb is ru_maxrss of the same
+report: the largest resident set the driver process had, in KiB (getrusage(2)). The driver is one
+process; the conversion to MLIR is done before and is not in this number.
 """
 import argparse
 import concurrent.futures
 import json
 import os
+import queue
 import resource
 import signal
 import subprocess
+import sys
 import threading
 import time
 
 
 def measured(cmd, wall, cpu, out_path, err_path):
-    """Runs cmd; returns (exit code or -signal, wall seconds, CPU seconds, which limit ended it)."""
+    """Runs cmd; returns (exit code or -signal, wall seconds, CPU seconds, which limit ended it,
+    peak resident set in KiB)."""
     def limit():
         if cpu:
             resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 5))
@@ -40,21 +45,49 @@ def measured(cmd, wall, cpu, out_path, err_path):
     if not hit and cpu and (p.returncode == -signal.SIGXCPU or
                             (p.returncode == -signal.SIGKILL and usage.ru_utime + usage.ru_stime >= cpu)):
         hit.append("cpu")
-    return p.returncode, time.monotonic() - start, usage.ru_utime + usage.ru_stime, (hit or [""])[0]
+    return p.returncode, time.monotonic() - start, usage.ru_utime + usage.ru_stime, (hit or [""])[0], usage.ru_maxrss
 
 
-def one(driver, path, wall, flags, raw, cpu=0):
+def limited(cmd, wall, cpu, out_path, err_path, limiter, memory, cpus):
+    """cmd under scripts/svcomp/limited.py: the limits are those of a control group of its own, on
+    every process cmd starts, with a limit of memory and of CPUs besides. Returns what measured
+    returns; the CPU seconds and the peak (KiB) are the group's, from the limiter's record. The
+    fourth value is cpu, wall, memory, or "not limited" where the limits could not be put in place
+    (the command was not run then)."""
+    record = out_path + ".limits.json"
+    words = [sys.executable, limiter, "--record", record, "--wall", str(wall), "--memory", memory,
+             "--cpus", cpus] + (["--cpu", str(cpu)] if cpu else []) + ["--"] + cmd
+    start = time.monotonic()
+    with open(out_path, "wb") as out, open(err_path, "wb") as err:
+        code = subprocess.run(words, stdout=out, stderr=err).returncode
+    try:
+        with open(record) as f:
+            used = json.load(f)
+    except (OSError, ValueError):
+        return code, time.monotonic() - start, 0.0, "not limited", ""
+    return (used.get("exit", code), time.monotonic() - start, float(used.get("cpu_seconds") or 0),
+            used.get("terminated_by", ""), (used.get("peak_memory_bytes") or 0) // 1024)
+
+
+def one(driver, path, wall, flags, raw, cpu=0, limits=None):
     name = os.path.splitext(os.path.basename(path))[0]
     cmd = [driver, path, "--index-bit-width=64"] + flags
     row = {"name": name, "outcome": "", "seconds": 0.0, "reason": "", "failure": "",
            "queries": "", "rank_candidates": "", "invariants": "", "origins": "",
            "stops": "", "exit": "", "command": " ".join(cmd),
-           "cpu_seconds": "", "wall_limit": wall, "cpu_limit": cpu or "", "timed_out": "no",
+           "cpu_seconds": "", "wall_limit": wall, "cpu_limit": cpu or "", "timed_out": "no", "peak_rss_kb": "",
            "started": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     out_path, err_path = os.path.join(raw, name + ".json"), os.path.join(raw, name + ".stderr")
-    code, row["seconds"], used, hit = measured(cmd, wall, cpu, out_path, err_path)
+    if limits:  # (limiter, memory, CPUs): see limited()
+        code, row["seconds"], used, hit, row["peak_rss_kb"] = limited(cmd, wall, cpu, out_path, err_path, *limits)
+    else:
+        code, row["seconds"], used, hit, row["peak_rss_kb"] = measured(cmd, wall, cpu, out_path, err_path)
     row["cpu_seconds"] = f"{used:.2f}"
     row["exit"] = code
+    if hit in ("memory", "not limited"):  # neither is an answer, and neither is a timeout
+        row["outcome"] = "OUT_OF_MEMORY" if hit == "memory" else "NOT_LIMITED"
+        row["timed_out"] = hit
+        return row
     if hit:
         row["outcome"] = "TIMEOUT"
         row["timed_out"] = hit
@@ -101,15 +134,29 @@ def main():
     ap.add_argument("--cpu", type=int, default=0,
                     help="CPU seconds a program may use (RLIMIT_CPU); 0: no such limit")
     ap.add_argument("--jobs", type=int, default=3)
+    ap.add_argument("--limiter", default="",
+                    help="scripts/svcomp/limited.py: each program in a control group of its own, with --memory and "
+                         "--cores; --cpu and --wall are then limits of the group. Without it: RLIMIT_CPU of the "
+                         "driver process and no limit of memory or of CPUs")
+    ap.add_argument("--memory", default="15GB", help="with --limiter: the memory a program may use")
+    ap.add_argument("--cores", type=int, default=2,
+                    help="with --limiter: the CPUs of a program, its own; jobs * cores CPUs are needed")
     ap.add_argument("flags", nargs="*")
     a = ap.parse_args()
+    slots = queue.Queue()  # with --limiter: the CPUs of each job, no CPU in two of them
+    if a.limiter:
+        usable = sorted(os.sched_getaffinity(0))
+        if a.cores < 1 or a.jobs * a.cores > len(usable):
+            ap.error(f"--jobs {a.jobs} with --cores {a.cores} needs {a.jobs * a.cores} CPUs; {len(usable)} are usable")
+        for j in range(a.jobs):
+            slots.put(",".join(str(c) for c in usable[j * a.cores:(j + 1) * a.cores]))
     raw = os.path.join(a.out, "raw")
     os.makedirs(raw, exist_ok=True)
     files = sorted(os.path.join(a.mlir, f) for f in os.listdir(a.mlir) if f.endswith(".mlir"))
     start = time.monotonic()
     columns = ["name", "outcome", "seconds", "reason", "failure", "queries", "rank_candidates",
                "invariants", "origins", "stops", "exit", "command",
-               "cpu_seconds", "wall_limit", "cpu_limit", "timed_out", "started"]
+               "cpu_seconds", "wall_limit", "cpu_limit", "timed_out", "started", "peak_rss_kb"]
     text = lambda row: "\t".join(str(row[c]).replace("\t", " ").replace("\n", " ") for c in columns) + "\n"
     # results.partial.tsv: each program as it ends, so that a run that is interrupted keeps them
     partial = open(os.path.join(a.out, "results.partial.tsv"), "w")
@@ -117,7 +164,14 @@ def main():
     lock = threading.Lock()
 
     def job(path):
-        row = one(a.driver, path, a.wall, a.flags, raw, a.cpu)
+        if a.limiter:
+            cpus = slots.get()
+            try:
+                row = one(a.driver, path, a.wall, a.flags, raw, a.cpu, (a.limiter, a.memory, cpus))
+            finally:
+                slots.put(cpus)
+        else:
+            row = one(a.driver, path, a.wall, a.flags, raw, a.cpu)
         row["seconds"] = f"{row['seconds']:.2f}"
         with lock:
             partial.write(text(row)); partial.flush()

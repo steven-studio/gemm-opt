@@ -52,6 +52,7 @@ import argparse, json, time, collections, glob, importlib.util, os, re, shlex, s
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import limited  # noqa: E402
 import provenance  # noqa: E402
 import score  # noqa: E402
 
@@ -68,6 +69,12 @@ def main():
     ap.add_argument("--clean-build", action="store_true",
                     help="clean --build-dir first, so that the log is that of the whole build")
     ap.add_argument("--cpu", type=int, default=0, help="CPU seconds a task may use; 0: no such limit")
+    ap.add_argument("--task-memory", default="",
+                    help="e.g. 15GB: every analysis in a control group of its own (limited.py) with this limit of "
+                         "memory and --task-cores CPUs of its own; --cpu and --wall are then limits of the group, and "
+                         "the CPU time and the peak memory recorded are the group's. Default: not used (RLIMIT_CPU "
+                         "of the driver process, no limit of memory, no CPUs of its own)")
+    ap.add_argument("--task-cores", type=int, default=2, help="with --task-memory: CPUs of one analysis")
     ap.add_argument("--convert-flag", action="append", default=[],
                     help="passed to convert.py after the options below (repeat for each word)")
     ap.add_argument("--validator", help="see the top of this file")
@@ -76,6 +83,9 @@ def main():
     ap.add_argument("--hash-file", action="append", default=[],
                     help="a file the run depends on and does not copy, e.g. the program of the validator: "
                          "its SHA-256 goes into the manifest (each)")
+    ap.add_argument("--describe-cmd", action="append", default=[],
+                    help="a command whose output is kept in provenance/ and named in the manifest, e.g. "
+                         "\"validate_uautomizer.py --ultimate DIR --java-bin DIR describe\" (each)")
     ap.add_argument("--mlir-opt", required=True)
     ap.add_argument("--clang-dir", default="/usr/lib/llvm-18/bin")
     ap.add_argument("--out", required=True)
@@ -105,6 +115,14 @@ def main():
             ap.error("--driver or --build-dir is needed")
         a.driver = os.path.join(a.build_dir, "generalized-gemm-termination-report")
     provenance.new_directory(a.out)
+    if a.task_memory and (a.task_cores < 1 or a.jobs * a.task_cores > len(os.sched_getaffinity(0))):
+        ap.error(f"--task-memory: --jobs {a.jobs} with --task-cores {a.task_cores} needs {a.jobs * a.task_cores} CPUs; "
+                 f"{len(os.sched_getaffinity(0))} are usable")
+    if a.task_memory:
+        total = int(re.search(r"MemTotal:\s+(\d+) kB", open("/proc/meminfo").read()).group(1)) * 1024
+        if a.jobs * limited.size(a.task_memory) > total:
+            ap.error(f"--task-memory: --jobs {a.jobs} of {a.task_memory} each may use {a.jobs * limited.size(a.task_memory)} bytes "
+                     f"together; the machine has {total}")
     if a.arrays_limit is not None and a.arrays_limit <= 0:
         ap.error(f"--arrays-limit: {a.arrays_limit} is not a number of elements: it has to be 1 or more")
     cook = os.path.join(a.gemm, "research/generalized-gemm/benchmarks/cook_wdk")
@@ -126,8 +144,9 @@ def main():
                  os.path.join(cook, "run.py"), os.path.join(cook, "convert.py")]
                 + [w for w in score_words + validator_words
                    if os.path.isfile(w) and w.endswith((".py", ".sh"))] + a.scoring_file
+                + ([os.path.join(HERE, "limited.py")] if a.task_memory or any(os.path.basename(w) == "validate_uautomizer.py" for w in validator_words) else [])
                 + ([os.path.join(HERE, "rank_meta.py")] if os.path.join(HERE, "score.py") in map(os.path.abspath, score_words) else []),
-        hashed=a.hash_file)
+        hashed=a.hash_file, described=[shlex.split(c) for c in a.describe_cmd])
     with open(os.path.join(a.out, "scored.tsv"), "x") as f:  # a line for each task as it is done
         f.write("\t".join(score.COLUMNS) + "\n")
     records, converter_configuration = [], []
@@ -214,16 +233,18 @@ def main():
             for f in os.listdir(part):
                 if f.endswith(".mlir"):
                     os.replace(os.path.join(part, f), os.path.join(mlir, f))
-        with open(os.path.join(out, "conversion.tsv"), "w") as f:
+        with open(os.path.join(out, "conversion.tsv"), "x") as f:
             f.write("task\tstatus\tnotes\n")
             for base in tasks:
                 f.write(f"{base}\t{notes.get(base, ('?', ''))[0]}\t{notes.get(base, ('', ''))[1]}\n")
         done = subprocess.run([sys.executable, os.path.join(cook, "run.py"), "--driver", a.driver,
                                "--mlir", mlir, "--out", out, "--wall", str(a.wall), "--cpu", str(a.cpu),
                                "--jobs", str(a.jobs)]
+                              + (["--limiter", os.path.join(HERE, "limited.py"), "--memory", a.task_memory,
+                                  "--cores", str(a.task_cores)] if a.task_memory else [])
                               + (["--"] + a.driver_flag if a.driver_flag else []),
                               capture_output=True, text=True)
-        open(os.path.join(out, "summary.txt"), "w").write(done.stdout + done.stderr)
+        open(os.path.join(out, "summary.txt"), "x").write(done.stdout + done.stderr)
         got = {}
         lines = open(os.path.join(out, "results.tsv")).read().splitlines()
         head = lines[0].split("\t")
@@ -235,6 +256,7 @@ def main():
             answer = {"PROVEN_TERMINATING": "true", "REFUTED_NONTERMINATING": "false"}.get(r["outcome"], "unknown")
             want = "true" if expected else "false"
             w = {"witness": "", "own_check": "", "witnesslint": "", "witness_note": "", "validation": ""}
+            used = {}  # what the validator's process tree used, where its wrapper recorded it (limits.json)
             if a.witness and answer != "unknown":
                 wdir = os.path.join(out, "witnesses"); os.makedirs(wdir, exist_ok=True)
                 target = os.path.join(wdir, base + ".yml")
@@ -261,16 +283,20 @@ def main():
                         vdir = os.path.join(wdir, base + ".validation"); os.makedirs(vdir)
                         vcmd = validator_words + [target, source, prp, model, wkind, vdir]
                         v = subprocess.run(vcmd, capture_output=True, text=True, errors="replace")
-                        with open(os.path.join(wdir, base + ".validation.txt"), "w") as f:
+                        with open(os.path.join(wdir, base + ".validation.txt"), "x") as f:
                             f.write("$ " + " ".join(vcmd) + "\n" + v.stdout + v.stderr + f"[exit {v.returncode}]\n")
                         last = [l for l in v.stdout.strip().splitlines() if l.strip()]
                         w["validation"] = (last[-1].strip() if last else "no output") + f" (exit {v.returncode})"
+                        try:
+                            used = json.load(open(os.path.join(vdir, "limits.json")))
+                        except (OSError, ValueError):
+                            used = {}
                     else:
                         w["validation"] = "NOT_RUN: no --validator"
                     if a.witnesslint:
                         lint = subprocess.run(a.witnesslint.split() + ["--strictChecking", "--witness", target, source],
                                               capture_output=True, text=True)
-                        with open(os.path.join(wdir, base + ".witnesslint.txt"), "w") as f:
+                        with open(os.path.join(wdir, base + ".witnesslint.txt"), "x") as f:
                             f.write(lint.stdout + lint.stderr)
                         text = lint.stdout + lint.stderr
                         code = __import__("re").search(r"witnesslint finished with exit code (\d+)", text)
@@ -281,8 +307,12 @@ def main():
                    "data_model": model, "expected": want, "outcome": r["outcome"], "answer": answer,
                    "cpu_seconds": r.get("cpu_seconds", ""), "wall_seconds": r["seconds"],
                    "cpu_limit": r.get("cpu_limit", ""), "wall_limit": r.get("wall_limit", ""),
-                   "timed_out": r.get("timed_out", ""), "witness": w["witness"], "witness_own_check": w["own_check"],
+                   "timed_out": r.get("timed_out", ""), "peak_rss_kb": r.get("peak_rss_kb", ""),
+                   "witness": w["witness"], "witness_own_check": w["own_check"],
                    "validation": w["validation"],
+                   "validation_ended_by": (used.get("terminated_by") or "itself") if used else "",
+                   "validation_cpu_seconds": used.get("cpu_seconds", ""), "validation_wall_seconds": used.get("wall_seconds", ""),
+                   "validation_peak_memory_bytes": used.get("peak_memory_bytes", ""),
                    "witness_file": os.path.relpath(os.path.join(out, "witnesses", base + ".yml"), a.out)
                    if w["witness"] not in ("", "none") else ""}
             rec["task"] = os.path.relpath(source, os.path.dirname(os.path.dirname(source)))
@@ -301,7 +331,7 @@ def main():
                 except (ValueError, IndexError, AttributeError):
                     rec["certificate"] = "none: the report is not JSON"
             records.append(rec)
-            result = {k: r[k] for k in ("outcome", "seconds", "reason")}
+            result = {**{k: r[k] for k in ("outcome", "seconds", "reason")}, "timed_out": r.get("timed_out", "")}
             rows.append(score.row_of(name, rec["task"], want, result, w))
             # the task is done: what score.py rebuild needs of it, then its line of the table
             with open(os.path.join(out, "done", base + ".json"), "x") as f:
@@ -349,16 +379,16 @@ def main():
             lines.append("  WitnessLint: " + a.witnesslint + " --strictChecking")
     lines.append(f"\nwall time of the whole run: {time.time() - started:.0f} s (wall limit {a.wall:g} s a task, {a.jobs} jobs)")
     lines.append(f"tasks left out: {len(left_out)} (left-out.tsv)")
-    open(os.path.join(a.out, "left-out.tsv"), "w").write("".join(l + "\n" for l in left_out))
+    open(os.path.join(a.out, "left-out.tsv"), "x").write("".join(l + "\n" for l in left_out))
     text = "\n".join(lines) + "\n"
-    open(os.path.join(a.out, "score.txt"), "w").write(text)
+    open(os.path.join(a.out, "score.txt"), "x").write(text)
     print(text)
     scoring = {"not_run": "no --score-cmd"}
     if score_words:
         sdir = os.path.join(a.out, "score"); os.makedirs(sdir)
         cmd = [x.replace("{scored}", os.path.join(a.out, "scored.tsv")).replace("{out}", sdir) for x in score_words]
         done = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
-        open(os.path.join(sdir, "score-cmd.log"), "w").write("$ " + " ".join(cmd) + "\n" + done.stdout + done.stderr)
+        open(os.path.join(sdir, "score-cmd.log"), "x").write("$ " + " ".join(cmd) + "\n" + done.stdout + done.stderr)
         named = [os.path.abspath(x) for x in score_words + a.scoring_file]
         named += [os.path.join(HERE, "rank_meta.py")]
         scoring = {"command": cmd, "exit": done.returncode, "log": "score/score-cmd.log",

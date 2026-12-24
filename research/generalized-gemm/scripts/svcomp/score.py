@@ -4,7 +4,8 @@
     score.py rebuild OUT NEW_TSV
         The table scored.tsv again, from OUT/subsets.txt, OUT/NAME/tasks.tsv, done/*.json and,
         where the subset did not finish, results.tsv or results.partial.tsv. For a run that
-        ended: the same bytes as its scored.tsv. For a run that was interrupted: every task that
+        ended: the same bytes as its scored.tsv (a run made before 2026-12-23 has its CPU timeouts
+        as "Timeout (wall limit)" in scored.tsv and as "Timeout (CPU limit)" here). For a run that was interrupted: every task that
         was analysed, with its verdict, and the others as NOT_RUN (answer unknown); exit 1.
         NEW_TSV must not exist.
 
@@ -23,14 +24,16 @@
         --official DIR (the result files *.xml.bz2 of the competition): a task that every tool
         there has as "invalid task" is taken out of the three tables and listed in
         invalid-in-official.tsv. That is decided by the official files alone, not by our answer.
+        official-results.sha256 lists the SHA-256 of every file of DIR that was read.
 
     score.py all OFFICIAL_DIR SCORED OUT_DIR
-        derive with --official, then rank_meta.py (next to this file, unchanged) over each table.
+        derive with --official, then rank_meta.py (next to this file) over each table, told which
+        of the three tables it is given.
 
 Confirmed: the column validation begins with FALSE(TERM) for a violation witness, TRUE for a
 correctness witness: what UAutomizer prints as its result.
 """
-import bz2, collections, glob, json, os, re, subprocess, sys
+import bz2, collections, glob, hashlib, json, os, re, subprocess, sys
 import xml.etree.ElementTree as ET
 
 COLUMNS = ["subset", "task", "expected", "answer", "kind", "outcome", "seconds", "bucket", "reason",
@@ -38,6 +41,9 @@ COLUMNS = ["subset", "task", "expected", "answer", "kind", "outcome", "seconds",
 WITNESS = ["witness", "own_check", "witnesslint", "witness_note", "validation"]
 ANSWER = {"PROVEN_TERMINATING": "true", "REFUTED_NONTERMINATING": "false"}
 CONFIRMED = {"false": "FALSE(TERM)", "true": "TRUE"}
+RULE = {"by-verdict": "by-verdict: every answer as given, no witness asked for",
+        "official-rule": "official-rule: an answer false only with a confirmed violation witness, an answer true as given",
+        "all-validated": "all-validated: every answer only with a confirmed witness"}
 
 
 def bucket(row):
@@ -46,8 +52,13 @@ def bucket(row):
         return "Unsupported C/IR (conversion refused)"
     if o == "NOT_RUN":
         return "Not run (the run was interrupted)"
-    if o == "TIMEOUT":
-        return "Timeout (wall limit)"
+    if o == "TIMEOUT":  # which of the two limits ended it: the column timed_out of run.py
+        return {"cpu": "Timeout (CPU limit)", "wall": "Timeout (wall limit)"}.get(
+            row.get("timed_out", ""), "Timeout (which limit: not recorded)")
+    if o == "OUT_OF_MEMORY":
+        return "Out of memory (memory limit)"
+    if o == "NOT_LIMITED":
+        return "Not run (the limits could not be put in place)"
     if o in ("CRASH", "BAD_OUTPUT"):
         return "Crash / bad output"
     if o == "PROVEN_TERMINATING_IF_DEFINED":
@@ -64,7 +75,8 @@ def bucket(row):
 
 
 def row_of(subset, task, expected, result, witness):
-    """One line of scored.tsv. result: outcome, seconds, reason; witness: the five columns of WITNESS."""
+    """One line of scored.tsv. result: outcome, seconds, reason and, for the bucket of a TIMEOUT,
+    timed_out (cpu or wall); witness: the five columns of WITNESS."""
     answer = ANSWER.get(result["outcome"], "unknown")
     kind = "unknown" if answer == "unknown" else "correct " + answer if answer == expected else "wrong " + answer
     return {"subset": subset, "task": task, "expected": expected, "answer": answer, "kind": kind,
@@ -77,7 +89,8 @@ def line(row):
 
 
 def table(path):
-    lines = open(path).read().splitlines()
+    with open(path) as f:
+        lines = f.read().splitlines()
     head = lines[0].split("\t")
     return head, [dict(zip(head, l.split("\t"))) for l in lines[1:]]
 
@@ -97,6 +110,8 @@ def rebuild(out):
             if os.path.isfile(done):
                 d = json.load(open(done))
                 result, witness = d["result"], d["witness"]
+                if "timed_out" not in result and "timed_out" in d.get("record", {}):
+                    result = {**result, "timed_out": d["record"]["timed_out"]}  # a record of before the field was kept there
             elif t["base"] in got:
                 result, witness = got[t["base"]], dict.fromkeys(WITNESS, "")
                 no_witness_step.append(t["task"])
@@ -126,6 +141,10 @@ def derive(scored, out, official=None):
     rows = [r for r in rows if os.path.splitext(r["task"])[0] not in invalid]
     with open(os.path.join(out, "invalid-in-official.tsv"), "x") as f:
         f.write("\t".join(head) + "\n" + "".join("\t".join(r[c] for c in head) + "\n" for r in taken))
+    if official:  # which official files these tables were made from: they are read, not copied
+        with open(os.path.join(out, "official-results.sha256"), "x") as f:
+            for path in sorted(glob.glob(os.path.join(official, "*.xml.bz2"))):
+                f.write(hashlib.sha256(open(path, "rb").read()).hexdigest() + "  " + os.path.basename(path) + "\n")
     text = [f"from {scored}: {len(rows) + len(taken)} tasks, {len(taken)} taken out as invalid in the official files"
             + ("" if official else " (no --official: none looked for)")]
     for name, need in (("by-verdict", ()), ("official-rule", ("false",)), ("all-validated", ("false", "true"))):
@@ -166,7 +185,8 @@ def main(argv):
         for name in ("by-verdict", "official-rule", "all-validated"):
             dest = os.path.join(out, name); os.makedirs(dest)
             done = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "rank_meta.py"),
-                                   official, os.path.join(out, "tables", name + ".tsv"), dest], capture_output=True, text=True)
+                                   official, os.path.join(out, "tables", name + ".tsv"), dest, RULE[name]],
+                                  capture_output=True, text=True)
             open(os.path.join(dest, "rank_meta.log"), "x").write(done.stdout + done.stderr)
             print(f"== {name} ==\n{done.stdout}{done.stderr}")
             code = code or done.returncode

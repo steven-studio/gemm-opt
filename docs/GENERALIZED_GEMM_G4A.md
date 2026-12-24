@@ -228,6 +228,9 @@ source changed, and no G3a source changed.
 
 ## Validation (2026-11-03, LLVM 24.0.0git, Z3 4.8.12, base 2542b68)
 
+> Record of its date. `2542b68` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
+
 Every result below comes from one frozen tree, and that tree was unchanged from the start
 of the run to its end. The suites ran one at a time.
 

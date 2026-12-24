@@ -208,6 +208,9 @@ Found here first:
 
 ## Validation (2026-11-05, LLVM 24.0.0git, Z3 4.8.12, base 4ecb778)
 
+> Record of its date. `4ecb778` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
+
 Every result below comes from one frozen tree, unchanged from the start of the run to its
 end, with the suites run one at a time.
 

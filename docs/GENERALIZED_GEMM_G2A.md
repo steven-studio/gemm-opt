@@ -177,7 +177,12 @@ terminates. Piecewise `+3/+7` under wrap with the full domain was one until T2p
 ## Trusted base
 
 - Everything in the G1 record's trusted base.
-- Z3 4.8.12's `unsat` answers. There is no proof object and no second solver.
+- The `unsat` answers of the Z3 library the driver is linked with. There is no proof object and
+  no second solver. The version is not fixed by this repository: it was 4.8.12 when this section
+  was written and has been 4.13.3 since 2026-11-17 ("The rank search and the solver's models"
+  below). Each report names its solver in the field `solver`, and a benchmark run records the
+  library and its SHA-256 (`scripts/svcomp/provenance.py`); the run of the tag
+  `v0.5-svcomp26-rc1` (2026-12-23) had `z3 4.13.3` in every report.
   Replay uses the same Z3, so it finds wrong records and hidden state, not a Z3
   bug. The exhaustive oracle covers only small widths.
 - A crash inside the Z3 library cannot be contained in process. API errors can.
@@ -217,7 +222,34 @@ G2b is deferred. These limits stay as they are until it is designed:
 - Houdini can keep an invariant no rank needs. If its consecution reads memory, the
   proof gains the separation premise. A lone `s += a*b` over three roots shows this.
 
+## Records from before the import (note of 2026-12-23)
+
+The history of this repository begins with the commit `9036fc2` ("Initial import", dated
+2026-11-20; it is the only commit without a parent). The sections headed "Validation (DATE, ...,
+base HASH)" in the `docs/` files carry dates from 2026-10-31 to 2026-11-16 and name commits this
+repository does not have; so do the rows "Byte-identical to HASH" in them. Of the 22 hashes found
+after "base " or "identical to " in `docs/*.md`, 16 are not objects of this repository
+(`git cat-file -t HASH`: "Not a valid object name"), checked at `d5e8c87`:
+`05727c9`, `13205db`, `184d0eb`, `2542b68`, `2a1afa0`, `4ecb778`, `5e08faa`, `7bf6534`, `8aa5447`,
+`8d6c8d0`, `b0f0814`, `c6c7ded`, `c98571b`, `d5fb2a7`, `d974400`, `dd2432e`.
+(`d974400` is named outside such a heading, in `GENERALIZED_GEMM_STATEMENT_BV.md` and
+`GENERALIZED_GEMM_SCOPE.md`; the date of those passages was not checked.)
+The 6 that are: `0df7215`, `176954c`, `1dc73cc`, `553ac2a`, `59379cb`, `ff52767`.
+
+What follows from that, and no more: the numbers of those sections are records of their dates
+and cannot be computed again from this repository at the commit they name. Where they are (added 2026-12-24; the note of 2026-12-23 said UNKNOWN): this repository was split
+from systolic-mlir at its commit `d21e842` (`README.md`, "Origin"), and all 16 are commits of that
+repository (`git cat-file -t HASH` there: `commit`; author dates from 2026-10-31 to 2026-11-16;
+`b0f0814` is dated 2026-10-31, the day before its heading's) and ancestors of `d21e842`. Checked in a clone of
+`github.com/steven-studio/systolic-mlir`. The paths of that repository differ from the ones here
+(`README.md`, "Origin"), and none of those runs was made again for this note. Nothing in them is corrected or re-dated. The Z3
+version they name (4.8.12) is the one of their date; see "Trusted base" above for the version in
+use since.
+
 ## Validation (2026-11-01, LLVM 24.0.0git, Z3 4.8.12, base b0f0814)
+
+> Record of its date. `b0f0814` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
 
 | Check | Result |
 | --- | --- |

@@ -258,6 +258,9 @@ which the G3a report does not print, and `reportToJSON`. G1 and G2a are unchange
 
 ## Validation (2026-11-02, LLVM 24.0.0git, Z3 4.8.12, base 05727c9)
 
+> Record of its date. `05727c9` is not a commit of this repository, whose history begins with `9036fc2`
+> (2026-11-20): `GENERALIZED_GEMM_G2A.md`, "Records from before the import".
+
 | Check | Result |
 | --- | --- |
 | `check-generalized-gemm` | 13 of 13 CTest suites, including G1, G2a and G3a |

@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Meta-category ranking: official SV-COMP 2026 C.Termination results with gemm-opt put in.
-rank_meta.py OFFICIAL_DIR SCORED_TSV OUT_DIR
+rank_meta.py OFFICIAL_DIR SCORED_TSV OUT_DIR [RULE]
+RULE: one line saying which answers SCORED_TSV counts (score.py gives it for each of its three
+tables). This script counts the answers of SCORED_TSV as they stand there and asks for no witness
+itself; without RULE it says only that.
 Score of a meta category (rules.php, "Computation of Scores for Meta Categories"):
 (sum over sub-categories of s_i / n_i) * (average number of tasks per sub-category)."""
 import bz2, collections, glob, os, re, sys, xml.etree.ElementTree as ET
 official, scored, out = sys.argv[1:4]
+rule = sys.argv[4] if len(sys.argv) > 4 else "the answers as " + os.path.basename(scored) + " has them (no rule named)"
 CATS = ["BitVectors", "MainControlFlow", "MainHeap", "Other"]
 def points(expected, answer):
     if answer == "unknown": return 0
@@ -37,7 +41,7 @@ lines = [f"official 2026 tasks per sub-category (runs in the result files): {n}"
          f"of which with an expected verdict: {valid}",
          f"gemm-opt tasks found in the official task lists: { {c: len(ours[c]) for c in CATS} }",
          f"gemm-opt tasks not in the official 2026 lists (left out): {dict(skipped)}",
-         "gemm-opt: by verdict, no witness validated; sub-categories it did not run count 0", ""]
+         f"gemm-opt: {rule}; tasks it did not run count 0", ""]
 def meta(per, cats):
     return sum(per[c] / valid[c] for c in cats) * sum(valid[c] for c in cats) / len(cats)
 for title, cats in (("C.Termination (4 sub-categories)", CATS), ("BitVectors + MainControlFlow only", CATS[:2])):
@@ -47,7 +51,8 @@ for title, cats in (("C.Termination (4 sub-categories)", CATS), ("BitVectors + M
         rows.append((tool, meta(s, cats), meta(v, cats), s, v))
     mine = {c: sum(ours[c].values()) for c in CATS}
     rows.append(("gemm-opt*", meta(mine, cats), meta(mine, cats), mine, mine))
-    for key, name in ((1, "official tools by their score column (witness-confirmed); gemm-opt by verdict"), (2, "every tool by verdict only")):
+    for key, name in ((1, "official tools by their score column (witness-confirmed); gemm-opt* as said above"),
+                      (2, "official tools by verdict only; gemm-opt* as said above")):
         lines.append(f"== {title}: {name} ==")
         lines.append(f"{'rank':>4} {'tool':14} {'meta':>8}   " + " ".join(f"{c:>15}" for c in cats))
         for i, r in enumerate(sorted(rows, key=lambda r: -r[key]), 1):
