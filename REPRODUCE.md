@@ -504,7 +504,12 @@ made.
 With `TASK_MEMORY=15GB` (and `TASK_CORES`, default 2) in the environment each analysis runs in a
 control group of its own, as the validator does: 900 s of CPU time, that memory and those CPUs
 for the driver and everything it starts, and the CPU time and peak memory recorded are the
-group's. `JOBS` times `TASK_CORES` CPUs are needed. The run of the release candidate did not
+group's. `JOBS` times `TASK_CORES` CPUs are needed, and `JOBS` times `TASK_MEMORY` must be within the memory of the machine
+(the run is refused otherwise; on a machine of 28 GiB that is `JOBS=1` for 15 GB). `formal_run.sh` refuses to start
+where a variable `GG_*` is set or `termination.prp` has not the SHA-256 it names (`PROPERTY_SHA256`), lists the property
+file with its hash in `provenance/manifest.json` (`hashed_files`), and keeps in `OUT.launch/kernel-oom.txt` what the
+kernel ended for lack of memory during the run: its exit code is 3 where that was for lack of memory in the machine
+and not by the limit of a group, or where the kernel's log could not be read. The run of the release candidate did not
 use this (`RLIMIT_CPU` of the driver process, no limit of memory). Before it starts,
 `formal_run.sh` checks that the validator is there and that the limits can be put in place.
 

@@ -52,6 +52,7 @@ import argparse, json, time, collections, glob, importlib.util, os, re, shlex, s
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import limited  # noqa: E402
 import provenance  # noqa: E402
 import score  # noqa: E402
 
@@ -117,6 +118,11 @@ def main():
     if a.task_memory and (a.task_cores < 1 or a.jobs * a.task_cores > len(os.sched_getaffinity(0))):
         ap.error(f"--task-memory: --jobs {a.jobs} with --task-cores {a.task_cores} needs {a.jobs * a.task_cores} CPUs; "
                  f"{len(os.sched_getaffinity(0))} are usable")
+    if a.task_memory:
+        total = int(re.search(r"MemTotal:\s+(\d+) kB", open("/proc/meminfo").read()).group(1)) * 1024
+        if a.jobs * limited.size(a.task_memory) > total:
+            ap.error(f"--task-memory: --jobs {a.jobs} of {a.task_memory} each may use {a.jobs * limited.size(a.task_memory)} bytes "
+                     f"together; the machine has {total}")
     if a.arrays_limit is not None and a.arrays_limit <= 0:
         ap.error(f"--arrays-limit: {a.arrays_limit} is not a number of elements: it has to be 1 or more")
     cook = os.path.join(a.gemm, "research/generalized-gemm/benchmarks/cook_wdk")

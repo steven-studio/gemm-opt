@@ -87,6 +87,41 @@ class Provenance(unittest.TestCase):
                 self.assertEqual("validat" not in str(item.get("missing", "")), complete, (said, item))
 
 
+class Launch(unittest.TestCase):
+    """What formal_run.sh and run_termination.py refuse before anything is run or written."""
+
+    def test_a_variable_of_the_proposers_that_was_not_set_by_the_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = subprocess.run(["bash", os.path.join(HERE, "formal_run.sh"), d, os.path.join(d, "out")], capture_output=True, text=True,
+                               env=dict(os.environ, GG_TERM_UNCAPPED="1"))
+            self.assertEqual(p.returncode, 2)
+            self.assertIn("GG_TERM_UNCAPPED", p.stdout)
+            self.assertEqual(os.listdir(d), [])
+
+    def test_a_property_file_that_is_not_the_one_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo, bench = os.path.join(d, "repo"), os.path.join(d, "bench")
+            for r in (repo, bench):
+                os.makedirs(r)
+                subprocess.run("git init -q . && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m m", shell=True, cwd=r, check=True)
+            os.makedirs(os.path.join(bench, "c", "properties"))
+            open(os.path.join(bench, "c", "properties", "termination.prp"), "w").write("another property\n")
+            head = subprocess.run(["git", "-C", bench, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GG_")}
+            env.update(SV_BENCHMARKS=bench, BENCHMARK_COMMIT=head, OFFICIAL_RESULTS=d, MLIR_OPT="x", ULTIMATE_DIR=d, JAVA_BIN=d)
+            p = subprocess.run(["bash", os.path.join(HERE, "formal_run.sh"), repo, os.path.join(d, "out")], capture_output=True, text=True, env=env)
+            self.assertEqual(p.returncode, 2)
+            self.assertIn("termination.prp has SHA-256", p.stdout)
+            self.assertFalse(os.path.exists(os.path.join(d, "out")) or os.path.exists(os.path.join(d, "out.launch")))
+
+    def test_more_memory_for_the_jobs_than_the_machine_has(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = subprocess.run([sys.executable, os.path.join(HERE, "run_termination.py"), "--driver", "x", "--mlir-opt", "x", "--out", os.path.join(d, "out"),
+                                "--jobs", "1", "--task-memory", "100000GB", "A=" + os.path.join(d, "*.yml")], capture_output=True, text=True)
+            self.assertEqual(p.returncode, 2)
+            self.assertIn("the machine has", p.stderr)
+
+
 class Sums(unittest.TestCase):
     def run_directory(self, d):
         os.makedirs(os.path.join(d, "provenance")); os.makedirs(os.path.join(d, "A"))

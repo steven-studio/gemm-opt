@@ -56,6 +56,16 @@ def main(argv):
     for name in ("scored.tsv", os.path.join("provenance", "tasks.tsv")):  # the two tables everything below is read from
         if provenance.sha256(os.path.join(a.run, name)) != listed.get(name):
             sys.exit(f"{os.path.join(a.run, name)}: not the file of RUN_DIR/SHA256SUMS")
+    try:  # the property file of the run, where the run recorded it
+        recorded = json.load(open(os.path.join(a.run, "provenance", "manifest.json"))).get("hashed_files", {})
+    except (OSError, ValueError):
+        recorded = {}
+    of_the_run = {h for p, h in recorded.items() if os.path.basename(p) == os.path.basename(a.property)}
+    if of_the_run and provenance.sha256(a.property) not in of_the_run:
+        sys.exit(f"{a.property}: not the property file the run read ({', '.join(sorted(of_the_run))})")
+    property_record = {"path": os.path.abspath(a.property), "sha256": provenance.sha256(a.property),
+                       "of_the_run": "the same" if of_the_run else "UNKNOWN: the run did not record the hash of its property file"}
+    print("property file:", property_record["sha256"], "-", property_record["of_the_run"], flush=True)
     provenance.new_directory(a.new)
     started = provenance.now()
     head, rows = score.table(os.path.join(a.run, "scored.tsv"))
@@ -136,7 +146,7 @@ def main(argv):
         "argv": sys.argv, "cwd": os.getcwd(), "started": started, "finished": provenance.now(),
         "run": {"path": os.path.abspath(a.run), "SHA256SUMS_sha256": provenance.sha256(os.path.join(a.run, "SHA256SUMS")),
                 "manifest_commit": json.load(open(os.path.join(a.run, "provenance", "manifest.json")))["git"]["repository"].get("commit", "UNKNOWN")},
-        "git_of_these_scripts": repo, "scripts": kept, "validator": validator, "described": described,
+        "property_file": property_record, "git_of_these_scripts": repo, "scripts": kept, "validator": validator, "described": described,
         "jobs": a.jobs, "cores_per_validation": a.cores, "witnesses": len(todo), "limit": a.limit or None,
         "witnesses_and_programs": "each hashed and found as RUN_DIR recorded it, before the first validation",
         "machine": machine, "scoring": scoring,

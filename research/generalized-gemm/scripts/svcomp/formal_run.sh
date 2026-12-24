@@ -23,6 +23,14 @@
 #   this limit of memory and TASK_CORES (default 2) CPUs of its own; CPU is then the limit of the group. The run
 #   of the release candidate had no such limit: RLIMIT_CPU of the driver process only.
 #
+# PROPERTY_SHA256 (default: that of termination.prp at the tag svcomp26): the SHA-256 the property file must have;
+#   the file is listed with its hash in provenance/manifest.json (hashed_files).
+# No variable GG_* may be set where this is started: they switch parts of the proposers, and the only one of
+#   the run is the one set here. The memory of the jobs together (JOBS times TASK_MEMORY) must be within that
+#   of the machine (run_termination.py). After the run the kernel's log since the start is kept in
+#   OUT_DIR.launch/kernel-oom.txt: a process ended for lack of memory in the machine, and not by the limit of
+#   its own group, makes the exit code 3, and the run is then not one to take numbers from.
+#
 # Fixed here, as in the run of the release candidate: GG_TERM_BIT_INVARIANTS=1; convert.py with
 # --signed-overflow stop --calls inline --recursion loop --arrays scalars --cells typed --allocas arguments
 # --pure-input '__VERIFIER_nondet_*' --out-of-range access (and its defaults: --unwritten fresh, --undef
@@ -30,7 +38,9 @@
 # 2 cores, 7 GB, 90 s of CPU time for a violation witness and 300 s for a correctness witness, each for
 # the validator's whole process tree (limited.py).
 set -u
-[ $# -ge 2 ] || { sed -n '2,30p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,37p' "$0"; exit 2; }
+SET=$(env | grep -o '^GG_[A-Za-z0-9_]*' | tr '\n' ' ')
+[ -z "$SET" ] || { echo "formal_run.sh: set in the environment, and not by this script: $SET(unset them: the run sets its own)"; exit 2; }
 RC=$(readlink -f "$1"); OUT=$2; shift 2
 for v in SV_BENCHMARKS OFFICIAL_RESULTS MLIR_OPT ULTIMATE_DIR JAVA_BIN; do
   [ -n "${!v:-}" ] || { echo "formal_run.sh: \$$v is not set"; exit 2; }
@@ -39,7 +49,11 @@ done
 [ -z "$(git -C "$RC" status --porcelain)" ] || { echo "formal_run.sh: the checkout $RC is not clean"; exit 2; }
 WANT=${BENCHMARK_COMMIT:-7efe28dd29576b46927b7a34e8f742bd90966a75}
 [ "$(git -C "$SV_BENCHMARKS" rev-parse HEAD)" = "$WANT" ] || { echo "formal_run.sh: $SV_BENCHMARKS is not at $WANT"; exit 2; }
-B=$(readlink -f "$SV_BENCHMARKS")/c; S=$RC/research/generalized-gemm/scripts/svcomp
+B=$(readlink -f "$SV_BENCHMARKS")/c
+PRP=$B/properties/termination.prp; PRP_WANT=${PROPERTY_SHA256:-1e9ed9441e9f7768516957a8b76e53c94ea717b44e652edefc6cf4b53e5931f9}
+PRP_IS=$(sha256sum "$PRP" 2>/dev/null | cut -d' ' -f1)
+[ "$PRP_IS" = "$PRP_WANT" ] || { echo "formal_run.sh: $PRP has SHA-256 ${PRP_IS:-(no such file)}, not $PRP_WANT"; exit 2; }
+S=$RC/research/generalized-gemm/scripts/svcomp
 V="python3 $S/validate_uautomizer.py --ultimate $(readlink -f "$ULTIMATE_DIR") --java-bin $(readlink -f "$JAVA_BIN")"
 # Before hours of analysis: the validator is where it was said to be, and its limits can be put in place here.
 for f in "$ULTIMATE_DIR/Ultimate.py" "$JAVA_BIN/java"; do
@@ -53,15 +67,15 @@ rm -rf "$T"
 L=$OUT.launch; mkdir "$L" || exit 2
 cp "$0" "$L/formal_run.sh"
 { echo "cwd: $(pwd)"; echo "command: $0 $RC $OUT $*"
-  for v in SV_BENCHMARKS OFFICIAL_RESULTS MLIR_OPT ULTIMATE_DIR JAVA_BIN BUILD_DIR JOBS CPU WALL CLANG_DIR BENCHMARK_COMMIT TASK_MEMORY TASK_CORES; do echo "$v=${!v:-(not set: the default)}"; done
+  for v in SV_BENCHMARKS OFFICIAL_RESULTS MLIR_OPT ULTIMATE_DIR JAVA_BIN BUILD_DIR JOBS CPU WALL CLANG_DIR BENCHMARK_COMMIT PROPERTY_SHA256 TASK_MEMORY TASK_CORES; do echo "$v=${!v:-(not set: the default)}"; done
 } > "$L/command.txt"
-date -Is > "$L/started"
+date -Is > "$L/started"; SINCE=$(date '+%Y-%m-%d %H:%M:%S')
 export GG_TERM_BIT_INVARIANTS=1
 python3 "$S/run_termination.py" --build-dir "${BUILD_DIR:-$RC/build-rc}" --clean-build \
   --mlir-opt "$MLIR_OPT" --clang-dir "${CLANG_DIR:-/usr/lib/llvm-18/bin}" --out "$OUT" \
   --wall "${WALL:-1800}" --cpu "${CPU:-900}" --jobs "${JOBS:-4}" \
   ${TASK_MEMORY:+--task-memory "$TASK_MEMORY" --task-cores "${TASK_CORES:-2}"} \
-  --witness --validator "$V" --describe-cmd "$V describe" \
+  --witness --validator "$V" --describe-cmd "$V describe" --hash-file "$PRP" \
   --score-cmd "python3 $S/score.py all $(readlink -f "$OFFICIAL_RESULTS") {scored} {out}" \
   --signed-overflow stop --calls inline --recursion loop --arrays scalars --cells typed --allocas arguments \
   --pure-input "__VERIFIER_nondet_*" --out-of-range access \
@@ -117,9 +131,22 @@ python3 "$S/run_termination.py" --build-dir "${BUILD_DIR:-$RC/build-rc}" --clean
   "Recursive.recursive-simple=$B/recursive-simple/*.yml" \
   > "$L/stdout.log" 2>&1
 code=$?
-date -Is > "$L/finished"; echo "$code" > "$L/exit"
-( cd "$L" && sha256sum command.txt exit finished formal_run.sh started stdout.log > SHA256SUMS )
-tail -n 25 "$L/stdout.log"
+date -Is > "$L/finished"
+# What the kernel ended for lack of memory during the run. constraint=CONSTRAINT_MEMCG: the limit of a group
+# (a task or a validation over its own limit, recorded as such). Anything else: the machine had too little.
+if journalctl -k --since "$SINCE" --no-pager > "$L/kernel.log" 2> "$L/kernel.err"; then
+  { echo "# journalctl -k --since '$SINCE': the lines with oom-kill:"; grep 'oom-kill:' "$L/kernel.log"; } > "$L/kernel-oom.txt"
+  ALL=$(grep -c 'oom-kill:' "$L/kernel.log"); MACHINE=$(grep 'oom-kill:' "$L/kernel.log" | grep -vc 'constraint=CONSTRAINT_MEMCG')
+  echo "# $ALL in all; $MACHINE not by the limit of a group" >> "$L/kernel-oom.txt"
+  [ "$MACHINE" -eq 0 ] || { echo "formal_run.sh: the kernel ended $MACHINE process(es) for lack of memory in the machine during the run: not a run to take numbers from"; [ "$code" -ne 0 ] || code=3; }
+else
+  echo "UNKNOWN: journalctl -k could not be read: $(tr '\n' ' ' < "$L/kernel.err")" > "$L/kernel-oom.txt"
+  echo "formal_run.sh: the kernel's log could not be read: whether the machine ran out of memory is UNKNOWN"; [ "$code" -ne 0 ] || code=3
+fi
+rm -f "$L/kernel.log" "$L/kernel.err"
+echo "$code" > "$L/exit"
+( cd "$L" && sha256sum command.txt exit finished formal_run.sh kernel-oom.txt started stdout.log > SHA256SUMS )
+tail -n 25 "$L/stdout.log"; tail -n 1 "$L/kernel-oom.txt"
 echo "exit $code; the run: $OUT; this launch: $L (sha256 of its SHA256SUMS: $(sha256sum "$L/SHA256SUMS" | cut -d' ' -f1))"
 [ -f "$OUT/SHA256SUMS" ] && echo "sha256 of $OUT/SHA256SUMS: $(sha256sum "$OUT/SHA256SUMS" | cut -d' ' -f1)"
 exit $code

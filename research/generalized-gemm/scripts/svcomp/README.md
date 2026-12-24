@@ -194,7 +194,9 @@ confirmed a witness had used 482 CPU seconds against a limit of 300.
 a validator again and scores the run with the new results, in a new directory outside `RUN`;
 `RUN` is only read, and `scored.tsv`, `provenance/tasks.tsv`, each witness and each program are
 first compared with the hashes the run recorded. The property file is the one given on the
-command line; it is not compared with anything.
+command line; where the run recorded the hash of its own (`hashed_files` of its manifest, as
+`formal_run.sh` does since 2026-12-24) the two are compared and another file is refused, and
+where it did not, `revalidation.json` says UNKNOWN for that.
 
 `formal_run.sh CHECKOUT OUT` is the whole run with the options of the release candidate; see
 section 9 of `REPRODUCE.md`.
