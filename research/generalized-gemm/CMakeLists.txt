@@ -237,6 +237,12 @@ add_test(NAME generalized-gemm-termination COMMAND generalized-gemm-termination-
   "${CMAKE_CURRENT_BINARY_DIR}/loops4.mlir" "${CMAKE_CURRENT_BINARY_DIR}/loops8.mlir")
 set_tests_properties(generalized-gemm-termination PROPERTIES TIMEOUT 600)
 
+add_executable(generalized-gemm-termination-cycle-guard-test test/unit/TerminationCycleGuardTest.cpp)
+target_link_libraries(generalized-gemm-termination-cycle-guard-test PRIVATE
+  generalized-gemm-termination generalized-gemm-z3)
+add_test(NAME generalized-gemm-termination-cycle-guard COMMAND generalized-gemm-termination-cycle-guard-test)
+set_tests_properties(generalized-gemm-termination-cycle-guard PROPERTIES TIMEOUT 600)
+
 add_executable(generalized-gemm-coordinate-test test/unit/CoordinateRecoveryTest.cpp)
 target_link_libraries(generalized-gemm-coordinate-test PRIVATE
   generalized-gemm-coordinates generalized-gemm-termination generalized-gemm-z3)
