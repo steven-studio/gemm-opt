@@ -501,6 +501,13 @@ analyses and validations). It was made before `formal_run.sh` existed, with the 
 and a validator script outside this repository; a whole run with `formal_run.sh` has not been
 made.
 
+With `TASK_MEMORY=15GB` (and `TASK_CORES`, default 2) in the environment each analysis runs in a
+control group of its own, as the validator does: 900 s of CPU time, that memory and those CPUs
+for the driver and everything it starts, and the CPU time and peak memory recorded are the
+group's. `JOBS` times `TASK_CORES` CPUs are needed. The run of the release candidate did not
+use this (`RLIMIT_CPU` of the driver process, no limit of memory). Before it starts,
+`formal_run.sh` checks that the validator is there and that the limits can be put in place.
+
 ### Validation again, with limits on the whole process tree
 
 ```

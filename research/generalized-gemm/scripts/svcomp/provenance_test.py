@@ -74,6 +74,18 @@ class Provenance(unittest.TestCase):
             self.assertEqual(len(check["items"]), 12)
             self.assertEqual(check["items"]["11"]["status"], "INCOMPLETE")  # started, and no end
 
+    def test_a_validation_that_did_not_run_is_not_a_validation(self):
+        for said, complete in (("TRUE (exit 0)", True), ("UNKNOWN (exit 0)", True), ("TIMEOUT (CPU limit) (exit 0)", True),
+                               ("NOT_LIMITED (exit 0)", False), ("no output (exit 2)", False), ("NOT_RUN (x) (exit 0)", False), ("", False)):
+            with tempfile.TemporaryDirectory() as d:
+                os.makedirs(os.path.join(d, "provenance"))
+                json.dump({"started": "t"}, open(os.path.join(d, "provenance", "manifest.json"), "w"))
+                open(os.path.join(d, "provenance", "tasks.tsv"), "w").write(
+                    "subset\ttask\tanswer\tchecker_status\twitness\tvalidation\nA\tx/t.c\ttrue\tverified\tcorrectness\t" + said + "\n")
+                provenance.verify(d)
+                item = json.load(open(os.path.join(d, "provenance", "CHECK.json")))["items"]["9"]
+                self.assertEqual("validat" not in str(item.get("missing", "")), complete, (said, item))
+
 
 class Sums(unittest.TestCase):
     def run_directory(self, d):

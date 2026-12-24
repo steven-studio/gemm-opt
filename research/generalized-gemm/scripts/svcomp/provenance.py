@@ -428,6 +428,13 @@ def verify(out, record=True):
     n = sum(1 for t in made if not t.get("validation") or t["validation"].startswith("NOT_RUN"))
     if n:
         p9.append(f"{n} of {len(made)} witnesses not given to a validator")
+    # a validator that could not be started, or not with its limits, validated nothing
+    n = sum(1 for t in made if (t.get("validation") or "").startswith(("NOT_LIMITED", "no output")))
+    if n:
+        p9.append(f"{n} of {len(made)} validations did not run (NOT_LIMITED or no output)")
+    bad = [d.get("command") for d in m.get("described", []) if isinstance(d, dict) and d.get("exit") not in (0, None)]
+    if bad:
+        p9.append(f"the description of the validator failed: {bad}")
     if answered and not made:
         p9.append("no witness written for any answer")
     item(9, p9)

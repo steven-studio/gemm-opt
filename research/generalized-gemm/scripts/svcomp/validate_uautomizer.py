@@ -28,7 +28,10 @@ Result (last line): what UAutomizer prints after "Result:", e.g. TRUE, FALSE(TER
   TIMEOUT (CPU limit)      the process tree used the CPU limit and was ended, whatever it had printed
   OUT_OF_MEMORY            the kernel ended it at the memory limit
   TIMEOUT (wall limit)     the backstop
-  NOT_LIMITED              the limits could not be put in place: UAutomizer was not run
+  NOT_LIMITED              limited.py left no record: the limits could not be put in place (then
+                           UAutomizer was not run), or the limiter ended before it wrote one
+  NOT_RUN (why)            the validator is not installed where it was said to be, or OUT_DIR
+                           already holds a validation
   NO_RESULT                it ended by itself and printed no result
 A result printed by a run that a limit ended is not a result: it is in output.txt and is not reported.
 """
@@ -104,8 +107,18 @@ def main(argv):
     model, kind, out = a.rest[3], a.rest[4], os.path.realpath(a.rest[5])
     cpu = a.correctness_cpu if kind == "correctness" else a.violation_cpu
     data = os.path.join(out, "data")
-    os.makedirs(data, exist_ok=True)
     record = os.path.join(out, "limits.json")
+    for old in (record, os.path.join(out, "output.txt")):
+        if os.path.lexists(old):  # what an earlier validation left is not the result of this one
+            print(f"validator: {old} exists: OUT_DIR holds an earlier validation; UAutomizer was not run")
+            print("NOT_RUN (the directory of the validation is not new)")
+            return 0
+    for need in (os.path.join(os.path.realpath(a.ultimate), "Ultimate.py"), os.path.join(os.path.abspath(a.java_bin), "java")):
+        if not os.path.exists(need):
+            print(f"validator: {need} is not there; UAutomizer was not run")
+            print("NOT_RUN (the validator is not installed where it was said to be)")
+            return 0
+    os.makedirs(data, exist_ok=True)
     cmd = [sys.executable, os.path.join(HERE, "limited.py"), "--record", record, "--cpu", str(cpu),
            "--wall", str(a.wall_factor * cpu), "--memory", a.memory, "--cores", str(a.cores),
            "--stdout", os.path.join(out, "output.txt"), "--",
@@ -117,7 +130,8 @@ def main(argv):
     try:
         r = json.load(open(record))
     except (OSError, ValueError):
-        print(f"validator: UAutomizer; limited.py exit {code} and no record: the limits were not put in place")
+        print(f"validator: UAutomizer; limited.py exit {code} and no record: the limits were not put in place, or the "
+              "limiter ended before it wrote its record; no result is taken from this validation")
         print("NOT_LIMITED")
         return 0
     print(f"validator: UAutomizer; limits on the process tree: CPU {cpu:g} s, {a.cores} cores, memory {a.memory}, "

@@ -13,7 +13,7 @@ the group:
              at S the group is killed (cgroup.kill). A command that ends by itself with more than
              S is recorded as over the limit, too.
   cores      --cores N (or --cpus LIST, the CPUs themselves): cpu.max of the group is N CPUs'
-             worth of time per period, which no process of the group can lift, and the CPU
+             worth of time per period, which no process of the group can lift while it is in the group, and the CPU
              affinity of the command is N CPUs (LIST, or $GG_LIMITED_CPUS, or the first N this
              process may use). The affinity alone could be widened by the program; the quota not.
              The cpuset controller is not used: systemd gives a user's session cpu, memory and
@@ -26,9 +26,19 @@ the group:
 
 FILE (new) gets one JSON object: the limits, cpu_seconds, wall_seconds, peak_memory_bytes,
 terminated_by ("" or cpu, wall, memory), exit, and how each limit was put in place. Exit code:
-that of the command; 124 where a limit ended it; 125 where the limits could not be put in place
-(no cgroup v2, no `systemd-run --user --scope -p Delegate=yes`): then the command is NOT run.
-Nothing runs without its limits.
+that of the command; 124 where a limit ended it; where the limits could not be put in place the
+command is NOT run and the exit code is 125 (no cgroup v2, a controller or a file of the group
+missing, the command cannot be started) or what systemd-run gave (no user session to ask for a
+scope: 1). There is no record then; a caller takes "no record" as "not run".
+
+What the limits do not hold for:
+  - a process that asks systemd for a scope of its own (`systemd-run --user --scope ...`) is put
+    into a new group outside this one: outside the quota, the memory limit, the accounting and
+    the kill. Only its CPU affinity stays, and that it can widen. A program that does not ask
+    for such a scope cannot leave.
+  - the limits of CPU seconds and of wall time are kept by this script while it runs: when it is
+    killed (SIGKILL) the command goes on with the limits of memory and of CPUs alone, and no
+    record is written.
 
 How: this script runs itself again inside a new systemd user scope with Delegate=yes; there it
 makes two groups, one for itself and one for the command, turns the controllers on, writes the
@@ -144,6 +154,9 @@ def inner(argv):
         for need in ("cpu", "memory"):
             if need not in how["controllers"]:
                 raise OSError(f"the controller {need} is not delegated to {run}")
+        for need in ("cgroup.kill", "cpu.stat", "memory.peak", "memory.swap.peak", "memory.events", "pids.peak"):
+            if not os.path.exists(os.path.join(run, need)):  # used below: found missing now, not after the command
+                raise OSError(f"{run} has no {need}")
     except (OSError, IndexError) as e:
         print(f"limited.py: the limits could not be put in place ({e}); the command was not run", file=sys.stderr)
         return 125
@@ -157,15 +170,15 @@ def inner(argv):
     usage = lambda: stat(read(os.path.join(run, "cpu.stat")))
     kill = lambda: put(os.path.join(run, "cgroup.kill"), "1")
     out = open(a.stdout, "wb") if a.stdout else None
+    ended = []
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):  # before the command: no moment without them
+        signal.signal(s, lambda n, _: (ended.append("signal " + str(n)), kill()))
     start = time.monotonic()
     try:
         child = subprocess.Popen(a.command, stdout=out, stderr=subprocess.STDOUT if out else None, preexec_fn=enter)
     except (OSError, subprocess.SubprocessError) as e:
-        print(f"limited.py: cannot start {a.command[0]}: {e}", file=sys.stderr)
+        print(f"limited.py: cannot start {a.command[0]}: {e}; the command was not run", file=sys.stderr)
         return 125
-    ended = []
-    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(s, lambda n, _: (ended.append("signal " + str(n)), kill()))
     done = threading.Event()
     threading.Thread(target=lambda: (child.wait(), done.set()), daemon=True).start()
     while not done.wait(POLL):

@@ -237,8 +237,12 @@ after "base " or "identical to " in `docs/*.md`, 16 are not objects of this repo
 The 6 that are: `0df7215`, `176954c`, `1dc73cc`, `553ac2a`, `59379cb`, `ff52767`.
 
 What follows from that, and no more: the numbers of those sections are records of their dates
-and cannot be computed again from this repository at the commit they name. Whether those commits
-belong to a history from before the import, and where it is kept if so, is UNKNOWN here. Nothing in them is corrected or re-dated. The Z3
+and cannot be computed again from this repository at the commit they name. Where they are (added 2026-12-24; the note of 2026-12-23 said UNKNOWN): this repository was split
+from systolic-mlir at its commit `d21e842` (`README.md`, "Origin"), and all 16 are commits of that
+repository (`git cat-file -t HASH` there: `commit`; author dates from 2026-10-31 to 2026-11-16;
+`b0f0814` is dated 2026-10-31, the day before its heading's) and ancestors of `d21e842`. Checked in a clone of
+`github.com/steven-studio/systolic-mlir`. The paths of that repository differ from the ones here
+(`README.md`, "Origin"), and none of those runs was made again for this note. Nothing in them is corrected or re-dated. The Z3
 version they name (4.8.12) is the one of their date; see "Trusted base" above for the version in
 use since.
 

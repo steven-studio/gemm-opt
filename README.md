@@ -129,6 +129,13 @@ Neither `gemm-opt` nor the backend layer runs or links Python
 no interpreter and `ninja` builds `gemm-opt` and the backend layer alone; the tests (lit, the
 oracles) are the only users of Python.
 
+## Experiments and how to run them again
+
+`REPRODUCE.md`: Table 6 (sections 1 to 7), the trace of the termination driver (section 8), and
+the SV-COMP 2026 termination run (section 9: dependencies, build, smoke test, the whole run,
+witness validation, and where each number is). The scripts of section 9 and what each record
+of a run holds: `research/generalized-gemm/scripts/svcomp/README.md`.
+
 ## Origin
 
 Split from systolic-mlir (`feat/generalized-gemm-recognition`, commit `d21e842`) on 2026-11-20.

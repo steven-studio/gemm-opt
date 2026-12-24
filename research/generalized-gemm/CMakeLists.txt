@@ -299,7 +299,8 @@ add_test(NAME generalized-gemm-svcomp-provenance COMMAND "${Python3_EXECUTABLE}"
 # where those are missing the tests are skipped and say so: GG_REQUIRE_LIMITS=1 makes that a failure).
 add_test(NAME generalized-gemm-svcomp-limits COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/svcomp/limited_test.py")
-set_tests_properties(generalized-gemm-svcomp-limits PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
+# Exit code 77: every test was skipped, nothing was tested; ctest then says Skipped, not Passed.
+set_tests_properties(generalized-gemm-svcomp-limits PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
 add_test(NAME generalized-gemm-convert-signed-overflow
   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/cook_wdk/convert_test.py")
 

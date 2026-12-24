@@ -4,7 +4,8 @@
     score.py rebuild OUT NEW_TSV
         The table scored.tsv again, from OUT/subsets.txt, OUT/NAME/tasks.tsv, done/*.json and,
         where the subset did not finish, results.tsv or results.partial.tsv. For a run that
-        ended: the same bytes as its scored.tsv. For a run that was interrupted: every task that
+        ended: the same bytes as its scored.tsv (a run made before 2026-12-23 has its CPU timeouts
+        as "Timeout (wall limit)" in scored.tsv and as "Timeout (CPU limit)" here). For a run that was interrupted: every task that
         was analysed, with its verdict, and the others as NOT_RUN (answer unknown); exit 1.
         NEW_TSV must not exist.
 
@@ -54,6 +55,10 @@ def bucket(row):
     if o == "TIMEOUT":  # which of the two limits ended it: the column timed_out of run.py
         return {"cpu": "Timeout (CPU limit)", "wall": "Timeout (wall limit)"}.get(
             row.get("timed_out", ""), "Timeout (which limit: not recorded)")
+    if o == "OUT_OF_MEMORY":
+        return "Out of memory (memory limit)"
+    if o == "NOT_LIMITED":
+        return "Not run (the limits could not be put in place)"
     if o in ("CRASH", "BAD_OUTPUT"):
         return "Crash / bad output"
     if o == "PROVEN_TERMINATING_IF_DEFINED":
@@ -84,7 +89,8 @@ def line(row):
 
 
 def table(path):
-    lines = open(path).read().splitlines()
+    with open(path) as f:
+        lines = f.read().splitlines()
     head = lines[0].split("\t")
     return head, [dict(zip(head, l.split("\t"))) for l in lines[1:]]
 

@@ -19,6 +19,9 @@
 #   MLIR_OPT          mlir-opt of the LLVM the driver is built with
 #   ULTIMATE_DIR      UAutomizer (the directory of Ultimate.py); JAVA_BIN: the directory of its java
 # With defaults: JOBS=4, CPU=900 (seconds a task, the limit), WALL=1800 (a backstop), CLANG_DIR=/usr/lib/llvm-18/bin.
+# TASK_MEMORY (e.g. 15GB; not set: not used): every analysis in a control group of its own (limited.py) with
+#   this limit of memory and TASK_CORES (default 2) CPUs of its own; CPU is then the limit of the group. The run
+#   of the release candidate had no such limit: RLIMIT_CPU of the driver process only.
 #
 # Fixed here, as in the run of the release candidate: GG_TERM_BIT_INVARIANTS=1; convert.py with
 # --signed-overflow stop --calls inline --recursion loop --arrays scalars --cells typed --allocas arguments
@@ -38,16 +41,26 @@ WANT=${BENCHMARK_COMMIT:-7efe28dd29576b46927b7a34e8f742bd90966a75}
 [ "$(git -C "$SV_BENCHMARKS" rev-parse HEAD)" = "$WANT" ] || { echo "formal_run.sh: $SV_BENCHMARKS is not at $WANT"; exit 2; }
 B=$(readlink -f "$SV_BENCHMARKS")/c; S=$RC/research/generalized-gemm/scripts/svcomp
 V="python3 $S/validate_uautomizer.py --ultimate $(readlink -f "$ULTIMATE_DIR") --java-bin $(readlink -f "$JAVA_BIN")"
+# Before hours of analysis: the validator is where it was said to be, and its limits can be put in place here.
+for f in "$ULTIMATE_DIR/Ultimate.py" "$JAVA_BIN/java"; do
+  [ -x "$f" ] || { echo "formal_run.sh: $f is not there (or not executable)"; exit 2; }
+done
+T=$(mktemp -d) || exit 2
+python3 "$S/limited.py" --record "$T/r.json" --cpu 5 --memory 100MiB --cores "${TASK_CORES:-2}" -- true \
+  || { echo "formal_run.sh: limited.py cannot put its limits in place here (see above): no validation would run"; rm -rf "$T"; exit 2; }
+$V describe > "$T/described.txt" 2>&1 || { echo "formal_run.sh: '$V describe' failed:"; cat "$T/described.txt"; rm -rf "$T"; exit 2; }
+rm -rf "$T"
 L=$OUT.launch; mkdir "$L" || exit 2
 cp "$0" "$L/formal_run.sh"
 { echo "cwd: $(pwd)"; echo "command: $0 $RC $OUT $*"
-  for v in SV_BENCHMARKS OFFICIAL_RESULTS MLIR_OPT ULTIMATE_DIR JAVA_BIN BUILD_DIR JOBS CPU WALL CLANG_DIR BENCHMARK_COMMIT; do echo "$v=${!v:-(not set: the default)}"; done
+  for v in SV_BENCHMARKS OFFICIAL_RESULTS MLIR_OPT ULTIMATE_DIR JAVA_BIN BUILD_DIR JOBS CPU WALL CLANG_DIR BENCHMARK_COMMIT TASK_MEMORY TASK_CORES; do echo "$v=${!v:-(not set: the default)}"; done
 } > "$L/command.txt"
 date -Is > "$L/started"
 export GG_TERM_BIT_INVARIANTS=1
 python3 "$S/run_termination.py" --build-dir "${BUILD_DIR:-$RC/build-rc}" --clean-build \
   --mlir-opt "$MLIR_OPT" --clang-dir "${CLANG_DIR:-/usr/lib/llvm-18/bin}" --out "$OUT" \
   --wall "${WALL:-1800}" --cpu "${CPU:-900}" --jobs "${JOBS:-4}" \
+  ${TASK_MEMORY:+--task-memory "$TASK_MEMORY" --task-cores "${TASK_CORES:-2}"} \
   --witness --validator "$V" --describe-cmd "$V describe" \
   --score-cmd "python3 $S/score.py all $(readlink -f "$OFFICIAL_RESULTS") {scored} {out}" \
   --signed-overflow stop --calls inline --recursion loop --arrays scalars --cells typed --allocas arguments \

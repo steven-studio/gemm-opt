@@ -49,9 +49,15 @@ def main(argv):
     slots = queue.Queue()
     for i in range(a.jobs):
         slots.put(",".join(str(c) for c in usable[i * a.cores:(i + 1) * a.cores]))
+    inside = os.path.relpath(os.path.realpath(a.new), os.path.realpath(a.run))
+    if inside == "." or not inside.startswith(".."):
+        sys.exit(f"{a.new} is inside {a.run}: the directory of the run is only read")
+    listed = {l[66:]: l[:64] for l in open(os.path.join(a.run, "SHA256SUMS")).read().splitlines()}
+    for name in ("scored.tsv", os.path.join("provenance", "tasks.tsv")):  # the two tables everything below is read from
+        if provenance.sha256(os.path.join(a.run, name)) != listed.get(name):
+            sys.exit(f"{os.path.join(a.run, name)}: not the file of RUN_DIR/SHA256SUMS")
     provenance.new_directory(a.new)
     started = provenance.now()
-    listed = {l[66:]: l[:64] for l in open(os.path.join(a.run, "SHA256SUMS")).read().splitlines()}
     head, rows = score.table(os.path.join(a.run, "scored.tsv"))
     _, tasks = score.table(os.path.join(a.run, "provenance", "tasks.tsv"))
     by_task = {(t["subset"], t["task"]): t for t in tasks}

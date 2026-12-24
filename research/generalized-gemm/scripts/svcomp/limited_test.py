@@ -6,10 +6,14 @@ UAutomizer): python3 limited_test.py
 They need what limited.py needs: cgroup v2 and `systemd-run --user --scope -p Delegate=yes`.
 Where that is not there the tests are SKIPPED and say so; with GG_REQUIRE_LIMITS=1 they fail
 instead. A skipped test is not evidence that the limits hold on that machine."""
-import json, os, resource, subprocess, sys, tempfile, time, unittest
+import importlib.util, json, os, resource, subprocess, sys, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIMITED = os.path.join(HERE, "limited.py")
+sys.path.insert(0, HERE)
+import score  # noqa: E402
+spec = importlib.util.spec_from_file_location("run", os.path.join(HERE, "../../benchmarks/cook_wdk/run.py"))
+RUN = importlib.util.module_from_spec(spec); spec.loader.exec_module(RUN)
 FORK4 = "for i in 1 2 3 4; do (while :; do :; done) & done; wait"   # four processes, each busy
 
 
@@ -118,16 +122,40 @@ class Validator(unittest.TestCase):
     """validate_uautomizer.py with a stand-in for Ultimate.py."""
     setUp = Limits.setUp
 
-    def validate(self, body, kind="correctness", flags=()):
+    def validate(self, body, kind="correctness", flags=(), before=None, installed=True):
         with tempfile.TemporaryDirectory() as d:
             ultimate = os.path.join(d, "u"); os.makedirs(ultimate); os.makedirs(os.path.join(d, "java"))
-            put(os.path.join(ultimate, "Ultimate.py"), "#!/bin/bash\n" + body, 0o755)
+            put(os.path.join(d, "java", "java"), "", 0o755)
+            if installed:
+                put(os.path.join(ultimate, "Ultimate.py"), "#!/bin/bash\n" + body, 0o755)
             for f in ("w.yml", "p.c", "t.prp"):
                 put(os.path.join(d, f), "")
+            if before:
+                before(os.path.join(d, "out"))
             p = subprocess.run([sys.executable, os.path.join(HERE, "validate_uautomizer.py"), "--ultimate", ultimate, "--java-bin", os.path.join(d, "java"),
                                 *flags, os.path.join(d, "w.yml"), os.path.join(d, "p.c"), os.path.join(d, "t.prp"), "LP64", kind, os.path.join(d, "out")],
                                capture_output=True, text=True)
-            return p.stdout.strip().splitlines(), load(os.path.join(d, "out", "limits.json"))
+            record = os.path.join(d, "out", "limits.json")
+            return p.stdout.strip().splitlines(), load(record) if os.path.exists(record) and not before else None
+
+    def test_what_an_earlier_validation_left_is_not_a_result(self):
+        def earlier(out):  # a directory that already holds a record and a confirming output
+            os.makedirs(out)
+            put(os.path.join(out, "limits.json"), json.dumps({"terminated_by": "", "cpu_seconds": 1, "wall_seconds": 1, "peak_memory_bytes": 1, "exit": 0}))
+            put(os.path.join(out, "output.txt"), "Result:\nTRUE\n")
+        lines, _ = self.validate("echo 'Result:'; echo 'UNKNOWN'\n", before=earlier)
+        self.assertTrue(lines[-1].startswith("NOT_RUN"), lines)
+
+    def test_a_validator_that_is_not_there_validates_nothing(self):
+        lines, record = self.validate("", installed=False)
+        self.assertTrue(lines[-1].startswith("NOT_RUN"), lines)
+        self.assertIsNone(record)
+
+    def test_no_result_of_these_confirms_a_witness(self):
+        for said in ("TIMEOUT (CPU limit) (exit 0)", "TIMEOUT (wall limit) (exit 0)", "OUT_OF_MEMORY (exit 0)", "NOT_LIMITED (exit 0)",
+                     "NO_RESULT (exit 0)", "NOT_RUN (the directory of the validation is not new) (exit 0)", "no output (exit 2)", ""):
+            for answer in ("true", "false"):
+                self.assertFalse(said.startswith(score.CONFIRMED[answer]), (said, answer))
 
     def test_a_result_within_the_limits_is_reported(self):
         lines, r = self.validate("echo 'Result:'; echo 'TRUE'\n")
@@ -151,5 +179,65 @@ class Validator(unittest.TestCase):
         self.assertEqual(self.validate("echo nothing\n")[0][-1], "NO_RESULT")
 
 
+class Tasks(unittest.TestCase):
+    """benchmarks/cook_wdk/run.py --limiter: an analysis in a group of its own."""
+    setUp = Limits.setUp
+
+    def go(self, code, wall=60, cpu=0, memory="1GiB", cpus="0", limiter=LIMITED):
+        with tempfile.TemporaryDirectory() as d:
+            return RUN.limited(["bash", "-c", code], wall, cpu, os.path.join(d, "o"), os.path.join(d, "e"), limiter, memory, cpus)
+
+    def test_the_cpu_limit_is_that_of_the_tree(self):
+        code, wall, cpu, hit, peak = self.go("for i in 1 2; do (while :; do :; done) & done; wait", cpu=2, cpus="0,1")
+        self.assertEqual(hit, "cpu")
+        self.assertGreaterEqual(cpu, 2.0); self.assertLess(cpu, 2.5)   # two children, one budget
+        self.assertLess(wall, 10)
+
+    def test_the_memory_limit_and_the_peak(self):
+        big = f"{sys.executable} -c 'b = bytearray(300 << 20)\nfor i in range(0, len(b), 4096): b[i] = 1'"
+        self.assertEqual(self.go(big, memory="100MiB")[3], "memory")
+        code, wall, cpu, hit, peak = self.go(big, memory="1GiB")
+        self.assertEqual((code, hit), (0, ""))
+        self.assertGreaterEqual(peak, 300 << 10)   # KiB, of the group
+
+    def test_the_exit_code_of_the_command(self):
+        self.assertEqual(self.go("exit 7")[:1] + self.go("exit 7")[3:4], (7, ""))
+
+    def test_no_record_is_not_a_result(self):
+        # a limiter that puts no limit in place and writes no record: the task is not an answer
+        with tempfile.TemporaryDirectory() as d:
+            fake = os.path.join(d, "fake.py"); put(fake, "import sys; sys.exit(125)\n")
+            self.assertEqual(self.go("true", limiter=fake)[3], "not limited")
+
+    def test_a_run_names_what_ended_each_program(self):
+        with tempfile.TemporaryDirectory() as d:
+            mlir, out = os.path.join(d, "mlir"), os.path.join(d, "out")
+            os.makedirs(mlir)
+            for name in ("fits", "grows"):
+                put(os.path.join(mlir, name + ".mlir"), "")
+            driver = os.path.join(d, "driver")
+            put(driver, "#!/bin/sh\ncase $1 in *grows*) exec " + sys.executable + " -c 'b = bytearray(300 << 20)\nfor i in range(0, len(b), 4096): b[i] = 1';; esac\n"
+                        "echo '[{\"verdict\": \"PROVEN_TERMINATING\", \"reason\": \"r\"}]'\n", 0o755)
+            subprocess.run([sys.executable, os.path.join(HERE, "../../benchmarks/cook_wdk/run.py"), "--driver", driver, "--mlir", mlir,
+                            "--out", out, "--jobs", "2", "--limiter", LIMITED, "--memory", "100MiB", "--cores", "1"],
+                           check=True, capture_output=True)
+            head, rows = score.table(os.path.join(out, "results.tsv"))
+            got = {r["name"]: r for r in rows}
+            self.assertEqual((got["fits"]["outcome"], got["fits"]["timed_out"]), ("PROVEN_TERMINATING", "no"))
+            self.assertGreater(int(got["fits"]["peak_rss_kb"]), 0)
+            self.assertEqual((got["grows"]["outcome"], got["grows"]["timed_out"]), ("OUT_OF_MEMORY", "memory"))
+            row = score.row_of("A", "x/grows.c", "true", got["grows"], dict.fromkeys(score.WITNESS, ""))
+            self.assertEqual((row["answer"], row["bucket"]), ("unknown", "Out of memory (memory limit)"))
+            self.assertTrue(os.path.exists(os.path.join(out, "raw", "fits.json.limits.json")))
+            # more jobs than CPUs for them: refused before anything runs
+            p = subprocess.run([sys.executable, os.path.join(HERE, "../../benchmarks/cook_wdk/run.py"), "--driver", driver, "--mlir", mlir,
+                                "--out", os.path.join(d, "out2"), "--jobs", "64", "--limiter", LIMITED, "--cores", "64"], capture_output=True, text=True)
+            self.assertEqual(p.returncode, 2); self.assertIn("CPUs", p.stderr)
+
+
 if __name__ == "__main__":
-    unittest.main()
+    program = unittest.main(exit=False)
+    r = program.result
+    if r.wasSuccessful() and r.testsRun and len(r.skipped) == r.testsRun:
+        sys.exit(77)  # nothing was tested: ctest shows this as Skipped, not as Passed (SKIP_RETURN_CODE)
+    sys.exit(0 if r.wasSuccessful() else 1)

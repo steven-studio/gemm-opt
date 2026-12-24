@@ -130,13 +130,16 @@ Provenance Protocol of `CLAUDE.md` asks for, into `OUT/provenance/`:
 | 9 checks | `tasks.tsv`: obligations discharged and the checker's status from the report; the validator's result for each witness (`NAME/witnesses/*.validation.txt`) and, where the validator writes a `limits.json`, what ended it and the CPU seconds, wall seconds and peak memory of its whole process tree; `described-N.txt`: what `--describe-cmd` printed (versions and hashes of the validator and its Java) |
 | 10 results and scoring | `NAME/raw/`, `scored.tsv`, `score/`, `scripts/` (copies of the scripts run), `OUT/SHA256SUMS` |
 | 11 time | `manifest.json` (`started`, `finished`); `started` of each task in `NAME/results.tsv` |
-| 12 no overwrite | `OUT` must not exist; every record is opened for exclusive creation |
+| 12 no overwrite | `OUT` must not exist, and that is what keeps an earlier run: a run only writes into the directory it made. The records of `provenance.py` and the files `run_termination.py` writes are opened for exclusive creation; `benchmarks/cook_wdk/run.py` writes `raw/`, `results.partial.tsv` and `results.tsv` of each subset without that check, inside the new directory |
 
 `OUT/provenance/CHECK.txt` lists the twelve items as PRESENT, INCOMPLETE (with what is
 missing) or UNKNOWN, and `provenance.py verify OUT` computes it again: it reads every file
 `OUT/SHA256SUMS` lists, hashes it and compares, and names each file that differs, is gone, or is
 in `OUT` without being listed (item 10 is INCOMPLETE then). `verify OUT --read-only` writes
-nothing, for a run that is kept as it is. Until 2026-12-23 `verify` only looked whether the
+nothing, for a run that is kept as it is; without `--read-only` it writes `CHECK.json`,
+`CHECK.txt` and `CHECK.sha256` of `OUT` again. Symbolic links are neither listed nor looked for:
+a run makes none. Item 9 is INCOMPLETE when a validation did not run (`NOT_RUN`, `NOT_LIMITED`,
+no output) or the validator's description of itself failed. Until 2026-12-23 `verify` only looked whether the
 files were there. `CHECK.txt` and `CHECK.json` cannot be in a list they are written after; their
 hashes are in `provenance/CHECK.sha256`. A run is FORMAL only
 when all twelve are PRESENT. That needs `--build-dir DIR --clean-build` (the run builds the
@@ -172,20 +175,26 @@ the validator's program. With `--clean-build` the build directory is configured 
 The validator and its limits. `limited.py` runs a command in a control group of its own
 (cgroup v2, a scope of the user's systemd): a limit of CPU seconds, of memory (no swap) and of
 CPUs (`cpu.max` and the affinity) on the command and everything it starts, and a record of what
-the group used (`cpu.stat`, `memory.peak`, `pids.peak`). Where the limits cannot be applied it
-exits 125 and the command is not run. `validate_uautomizer.py` is the validator command of the
+the group used (`cpu.stat`, `memory.peak`, `pids.peak`). Where the limits cannot be applied the
+command is not run, no record is written, and the exit code is 125 or the one of `systemd-run`.
+A process that asks systemd for a scope of its own leaves the group and its limits; UAutomizer
+was not seen to do that, and nothing checks for it (see the head of `limited.py` for this and
+for what happens when the limiter itself is killed). `validate_uautomizer.py` is the validator command of the
 runner over it: UAutomizer with, by default, the limits of SV-COMP 2026 for validators (2 CPUs,
 7 GB, 90 s of CPU time for a violation witness, 300 s for a correctness witness). Its last line
 is the validator's result, or `TIMEOUT (CPU limit)`, `TIMEOUT (wall limit)`, `OUT_OF_MEMORY`,
-`NOT_LIMITED`, `NO_RESULT`; none of these confirms a witness. `validate_uautomizer.py ...
+`NOT_LIMITED`, `NO_RESULT`, `NOT_RUN (...)` (the validator is not installed there, or the
+directory of the validation already holds one); none of these confirms a witness. `validate_uautomizer.py ...
 describe` prints the versions and hashes that `--describe-cmd` records. The validations of the
 run of the release candidate (2026-12-23) were made by a shell script outside this repository
 with `ulimit -t`, which limits each process and not the tree: there one validation that
 confirmed a witness had used 482 CPU seconds against a limit of 300.
 
 `revalidate.py RUN NEW --property PRP --validator CMD` gives the witnesses of a finished run to
-a validator again and scores the run with the new results, in a new directory; `RUN` is only
-read, and each witness and program is first compared with the hashes the run recorded.
+a validator again and scores the run with the new results, in a new directory outside `RUN`;
+`RUN` is only read, and `scored.tsv`, `provenance/tasks.tsv`, each witness and each program are
+first compared with the hashes the run recorded. The property file is the one given on the
+command line; it is not compared with anything.
 
 `formal_run.sh CHECKOUT OUT` is the whole run with the options of the release candidate; see
 section 9 of `REPRODUCE.md`.
@@ -209,6 +218,12 @@ Limits of what is recorded:
 - A validator is a command of the machine the run is on; its script is copied and hashed,
   the validator itself only where `--hash-file` names its files.
 - CPU time and peak memory of a task are those of the driver process (`os.wait4`), not of the
-  conversion. The driver is not run under `limited.py`: its memory is recorded, not limited.
+  conversion; the limit of CPU time is `RLIMIT_CPU` of that process, and there is no limit of
+  memory and no CPU of its own. With `--task-memory 15GB [--task-cores 2]` each analysis is run
+  under `limited.py` instead: the limits of CPU time, memory and CPUs are those of a control
+  group, `cpu_seconds` and `peak_rss_kb` are the group's (the record is
+  `NAME/raw/TASK.json.limits.json`), an analysis the kernel ended for its memory has the outcome
+  `OUT_OF_MEMORY`, and one whose limits could not be put in place `NOT_LIMITED`; both are
+  answers "unknown". The conversion (clang, `mlir-opt`, `convert.py`) is limited in neither case.
 - `limited.py` reads the group's CPU time every 0.05 s: a tree may be over its limit by what it
   uses in one such interval before it is killed.

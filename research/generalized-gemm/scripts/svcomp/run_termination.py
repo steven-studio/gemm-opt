@@ -68,6 +68,12 @@ def main():
     ap.add_argument("--clean-build", action="store_true",
                     help="clean --build-dir first, so that the log is that of the whole build")
     ap.add_argument("--cpu", type=int, default=0, help="CPU seconds a task may use; 0: no such limit")
+    ap.add_argument("--task-memory", default="",
+                    help="e.g. 15GB: every analysis in a control group of its own (limited.py) with this limit of "
+                         "memory and --task-cores CPUs of its own; --cpu and --wall are then limits of the group, and "
+                         "the CPU time and the peak memory recorded are the group's. Default: not used (RLIMIT_CPU "
+                         "of the driver process, no limit of memory, no CPUs of its own)")
+    ap.add_argument("--task-cores", type=int, default=2, help="with --task-memory: CPUs of one analysis")
     ap.add_argument("--convert-flag", action="append", default=[],
                     help="passed to convert.py after the options below (repeat for each word)")
     ap.add_argument("--validator", help="see the top of this file")
@@ -108,6 +114,9 @@ def main():
             ap.error("--driver or --build-dir is needed")
         a.driver = os.path.join(a.build_dir, "generalized-gemm-termination-report")
     provenance.new_directory(a.out)
+    if a.task_memory and (a.task_cores < 1 or a.jobs * a.task_cores > len(os.sched_getaffinity(0))):
+        ap.error(f"--task-memory: --jobs {a.jobs} with --task-cores {a.task_cores} needs {a.jobs * a.task_cores} CPUs; "
+                 f"{len(os.sched_getaffinity(0))} are usable")
     if a.arrays_limit is not None and a.arrays_limit <= 0:
         ap.error(f"--arrays-limit: {a.arrays_limit} is not a number of elements: it has to be 1 or more")
     cook = os.path.join(a.gemm, "research/generalized-gemm/benchmarks/cook_wdk")
@@ -129,7 +138,7 @@ def main():
                  os.path.join(cook, "run.py"), os.path.join(cook, "convert.py")]
                 + [w for w in score_words + validator_words
                    if os.path.isfile(w) and w.endswith((".py", ".sh"))] + a.scoring_file
-                + ([os.path.join(HERE, "limited.py")] if any(os.path.basename(w) == "validate_uautomizer.py" for w in validator_words) else [])
+                + ([os.path.join(HERE, "limited.py")] if a.task_memory or any(os.path.basename(w) == "validate_uautomizer.py" for w in validator_words) else [])
                 + ([os.path.join(HERE, "rank_meta.py")] if os.path.join(HERE, "score.py") in map(os.path.abspath, score_words) else []),
         hashed=a.hash_file, described=[shlex.split(c) for c in a.describe_cmd])
     with open(os.path.join(a.out, "scored.tsv"), "x") as f:  # a line for each task as it is done
@@ -218,16 +227,18 @@ def main():
             for f in os.listdir(part):
                 if f.endswith(".mlir"):
                     os.replace(os.path.join(part, f), os.path.join(mlir, f))
-        with open(os.path.join(out, "conversion.tsv"), "w") as f:
+        with open(os.path.join(out, "conversion.tsv"), "x") as f:
             f.write("task\tstatus\tnotes\n")
             for base in tasks:
                 f.write(f"{base}\t{notes.get(base, ('?', ''))[0]}\t{notes.get(base, ('', ''))[1]}\n")
         done = subprocess.run([sys.executable, os.path.join(cook, "run.py"), "--driver", a.driver,
                                "--mlir", mlir, "--out", out, "--wall", str(a.wall), "--cpu", str(a.cpu),
                                "--jobs", str(a.jobs)]
+                              + (["--limiter", os.path.join(HERE, "limited.py"), "--memory", a.task_memory,
+                                  "--cores", str(a.task_cores)] if a.task_memory else [])
                               + (["--"] + a.driver_flag if a.driver_flag else []),
                               capture_output=True, text=True)
-        open(os.path.join(out, "summary.txt"), "w").write(done.stdout + done.stderr)
+        open(os.path.join(out, "summary.txt"), "x").write(done.stdout + done.stderr)
         got = {}
         lines = open(os.path.join(out, "results.tsv")).read().splitlines()
         head = lines[0].split("\t")
@@ -266,7 +277,7 @@ def main():
                         vdir = os.path.join(wdir, base + ".validation"); os.makedirs(vdir)
                         vcmd = validator_words + [target, source, prp, model, wkind, vdir]
                         v = subprocess.run(vcmd, capture_output=True, text=True, errors="replace")
-                        with open(os.path.join(wdir, base + ".validation.txt"), "w") as f:
+                        with open(os.path.join(wdir, base + ".validation.txt"), "x") as f:
                             f.write("$ " + " ".join(vcmd) + "\n" + v.stdout + v.stderr + f"[exit {v.returncode}]\n")
                         last = [l for l in v.stdout.strip().splitlines() if l.strip()]
                         w["validation"] = (last[-1].strip() if last else "no output") + f" (exit {v.returncode})"
@@ -279,7 +290,7 @@ def main():
                     if a.witnesslint:
                         lint = subprocess.run(a.witnesslint.split() + ["--strictChecking", "--witness", target, source],
                                               capture_output=True, text=True)
-                        with open(os.path.join(wdir, base + ".witnesslint.txt"), "w") as f:
+                        with open(os.path.join(wdir, base + ".witnesslint.txt"), "x") as f:
                             f.write(lint.stdout + lint.stderr)
                         text = lint.stdout + lint.stderr
                         code = __import__("re").search(r"witnesslint finished with exit code (\d+)", text)
@@ -362,16 +373,16 @@ def main():
             lines.append("  WitnessLint: " + a.witnesslint + " --strictChecking")
     lines.append(f"\nwall time of the whole run: {time.time() - started:.0f} s (wall limit {a.wall:g} s a task, {a.jobs} jobs)")
     lines.append(f"tasks left out: {len(left_out)} (left-out.tsv)")
-    open(os.path.join(a.out, "left-out.tsv"), "w").write("".join(l + "\n" for l in left_out))
+    open(os.path.join(a.out, "left-out.tsv"), "x").write("".join(l + "\n" for l in left_out))
     text = "\n".join(lines) + "\n"
-    open(os.path.join(a.out, "score.txt"), "w").write(text)
+    open(os.path.join(a.out, "score.txt"), "x").write(text)
     print(text)
     scoring = {"not_run": "no --score-cmd"}
     if score_words:
         sdir = os.path.join(a.out, "score"); os.makedirs(sdir)
         cmd = [x.replace("{scored}", os.path.join(a.out, "scored.tsv")).replace("{out}", sdir) for x in score_words]
         done = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
-        open(os.path.join(sdir, "score-cmd.log"), "w").write("$ " + " ".join(cmd) + "\n" + done.stdout + done.stderr)
+        open(os.path.join(sdir, "score-cmd.log"), "x").write("$ " + " ".join(cmd) + "\n" + done.stdout + done.stderr)
         named = [os.path.abspath(x) for x in score_words + a.scoring_file]
         named += [os.path.join(HERE, "rank_meta.py")]
         scoring = {"command": cmd, "exit": done.returncode, "log": "score/score-cmd.log",
