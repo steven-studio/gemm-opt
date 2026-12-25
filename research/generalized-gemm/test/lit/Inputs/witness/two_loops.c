@@ -1,5 +1,5 @@
-/* Written by hand for term_witness.mlir: the second loop does not terminate. With two
-   loops no cycle waypoint is written. */
+/* Written by hand for term_witness.mlir: the second loop does not terminate. The first
+   counts up to 3 and is left out, and the cycle waypoint is in the second. */
 int main(void) {
   int i = 0;
   while (i < 3) {
