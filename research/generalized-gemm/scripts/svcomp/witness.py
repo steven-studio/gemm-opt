@@ -19,12 +19,19 @@ C program. The analysis runs on MLIR and has neither C locations nor C names, so
     is valid by the format, which does not ask a witness to be useful; a validator learns
     nothing from it. The rank and the invariants are not translated to C.
   * REFUTED_NONTERMINATING: a violation witness (`violation_sequence`) of one cycle
-    segment, a `branching` waypoint with the constraint `true` at the `while` of the
-    program, ONLY where the program has exactly one `while`, and no `for`, `do` or `goto`
-    (comments and literals apart): then every infinite run passes that condition as true
-    infinitely often, the importer having refused recursion. No stem is written: the
-    entry values of the replay are parameters of the MLIR function, not C locations.
-    Any other program gets no witness, and the reason is printed.
+    segment with one waypoint, ONLY where the text of the program leaves exactly one loop
+    that can repeat without end: of the loops in the functions `main` reaches (no
+    recursion, no `goto` to a label before it), those that are seen to count up to a
+    bound nothing writes are left out, and one is left. Every infinite run then goes
+    round that loop infinitely often, and the waypoint is its condition as true
+    (`branching` at its `while` or `for`); for a constant condition, which a validator
+    does not take as a branch, the `if` its body begins with where one branch of it only
+    leaves the loop (`branching`, the branch that stays), else the first statement of the
+    body (`assumption`, `1`). See cycle_waypoint. The choice is made by the text alone:
+    the report says that a run does not end and not where it repeats (the analysis has
+    no C locations), so the witness is a claim for a validator to decide, as before. No
+    stem is written: the entry values of the replay are parameters of the MLIR function,
+    not C locations. Any other program gets no witness, and the reason is printed.
   * Any other verdict: no witness.
 
 What the analysis has as evidence (cuts, ranks, invariants, obligations; the replayed
@@ -187,21 +194,349 @@ def position(text, offset):
     return line, offset - (text.rfind("\n", 0, offset) + 1) + 1
 
 
-def single_while(text):
-    """(line, column) of the one `while` of a program with no other way to repeat, or
-    (None, why)."""
+CONSTANT_TRUE = re.compile(r"[\s(]*(1|true|[1-9]\d*[uUlL]*)[\s)]*")
+ASSIGNED = r"\b{0}\s*(?:=(?!=)|\+\+|--|(?:[-+*/%&|^]|<<|>>)=)|(?:\+\+|--)\s*{0}\b"
+TYPE = re.compile(r"\b(int|long|short|char|unsigned|signed|_Bool)\b")
+
+
+def closing(code, i):
+    """The offset of what closes the bracket at i, or -1."""
+    pairs = {"(": ")", "{": "}"}
+    depth = 0
+    for j in range(i, len(code)):
+        if code[j] == code[i]:
+            depth += 1
+        elif code[j] == pairs[code[i]]:
+            depth -= 1
+            if depth == 0:
+                return j
+    return -1
+
+
+def skip(code, i):
+    while i < len(code) and code[i].isspace():
+        i += 1
+    return i
+
+
+def functions(code):
+    """name -> (offset of `{`, offset of `}`) of every function defined at the top level, or None
+    where a definition is not read with certainty."""
+    out, i = {}, 0
+    while i < len(code):
+        if code[i] != "{":
+            i += 1
+            continue
+        end = closing(code, i)
+        if end < 0:
+            return None
+        j = i - 1
+        while j >= 0 and code[j].isspace():
+            j -= 1
+        if j >= 0 and code[j] == ")":
+            depth, k = 0, j
+            while k >= 0:
+                depth += (code[k] == ")") - (code[k] == "(")
+                if depth == 0:
+                    break
+                k -= 1
+            name = re.search(r"([A-Za-z_]\w*)\s*$", code[:max(k, 0)])
+            if not name or name.group(1) in out or name.group(1) in (
+                    "__attribute__", "__attribute", "if", "while", "for", "switch", "sizeof"):
+                return None
+            out[name.group(1)] = (i, end)
+        i = end + 1
+    return out
+
+
+def statement_end(code, i):
+    """One past the end of the simple statement or block at i; -1 for anything else."""
+    if code[i:i + 1] == "{":
+        end = closing(code, i)
+        return end + 1 if end >= 0 else -1
+    if re.match(r"(if|while|for|do|switch)\b", code[i:]):
+        return -1
+    end = code.find(";", i)
+    return end + 1 if end >= 0 and "{" not in code[i:end] else -1
+
+
+def label_of(code, function, name):
+    """The offset of the label `name` in the function, or -1 (also where there are two)."""
+    found = [m.start(1) for m in re.finditer(r"[;{}:]\s*(" + re.escape(name) + r")\s*:(?!:)",
+                                             code[function[0]:function[1]])]
+    return function[0] + found[0] if len(found) == 1 else -1
+
+
+def loops_of(code, function):
+    """(loops, why) of one function. A loop: kind, at (offset of its keyword), condition (text; None:
+    none written), body ((`{`, `}`) of a block, or None), single (offset of a body that is no block and
+    not empty, or None). why: not empty where something of the function is not read as a loop with
+    certainty, a `goto` to a label before it included (a repetition this script has no location for)."""
+    start, end = function
+    words = [(m.group(1), start + m.start()) for m in re.finditer(r"\b(while|for|do|goto)\b", code[start:end])]
+    loops, tails = [], set()
+
+    def body_at(i):
+        i = skip(code, i)
+        if code[i:i + 1] == "{":
+            return (i, closing(code, i)), None
+        return None, (None if code[i:i + 1] == ";" else i)
+
+    for word, at in words:
+        if word == "do":
+            body, single = body_at(at + 2)
+            if body is None or body[1] < 0:
+                return None, "a `do` whose body is not a block"
+            tail = skip(code, body[1] + 1)
+            if not re.match(r"while\s*\(", code[tail:]):
+                return None, "a `do` without its `while`"
+            opening = code.index("(", tail)
+            tails.add(tail)
+            loops.append({"kind": "do", "at": at, "condition": code[opening + 1:closing(code, opening)],
+                          "body": body, "single": None})
+    for word, at in words:
+        if word == "goto":
+            name = re.match(r"goto\s+([A-Za-z_]\w*)\s*;", code[at:])
+            label = label_of(code, function, name.group(1)) if name else -1
+            if label < 0:
+                return None, "a `goto` whose label is not found"
+            if label < at:
+                return None, "a `goto` to a label before it: a repetition that is not a loop statement"
+        elif word in ("while", "for") and at not in tails:
+            opening = skip(code, at + len(word))
+            close = closing(code, opening) if code[opening:opening + 1] == "(" else -1
+            if close < 0:
+                return None, f"`{word}` is not followed by a condition"
+            condition = code[opening + 1:close]
+            step = None
+            if word == "for":
+                parts = condition.split(";")
+                if len(parts) != 3:
+                    return None, "a `for` whose three parts are not read"
+                condition, step = (parts[1] if parts[1].strip() else None), parts[2]
+            body, single = body_at(close + 1)
+            if body is not None and body[1] < 0:
+                return None, "a block that does not end"
+            loops.append({"kind": word, "at": at, "condition": condition, "step": step,
+                          "body": body, "single": single})
+    return loops, ""
+
+
+def leading(code, function, body):
+    """What a block that is the body of a loop begins with, every time it is entered: labels, empty
+    statements, blocks opened without a condition and assignments of an expression without a call
+    are passed (the assignments returned as temporaries: name -> expression), and then
+      first: the offset of the first statement of the body that is not a label or empty (None: none);
+      branch: (offset of `if`, "true" or "false", condition) where what follows is an `if` of which
+              exactly one branch does nothing but leave the loop (`break`, `return`, or a `goto` to a
+              label outside the body): the value is the branch that stays. None otherwise."""
+    i, first, temporaries = body[0] + 1, None, {}
+    while True:
+        i = skip(code, i)
+        label = re.match(r"(?!(?:case|default)\b)[A-Za-z_]\w*\s*:(?!:)", code[i:])
+        if label:
+            i += label.end()
+        elif code[i] in "{;":
+            i += 1
+        else:
+            first = i if first is None else first
+            assignment = re.match(r"([A-Za-z_]\w*)\s*=(?!=)\s*([^;{}()=]*?)\s*;", code[i:])
+            if not assignment or assignment.group(1) in ("return", "goto"):
+                break
+            temporaries[assignment.group(1)] = assignment.group(2)
+            i += assignment.end()
+    if code[i] == "}" and first == i:
+        first = None if i == body[1] else first
+    branch = None
+    if re.match(r"if\s*\(", code[i:]):
+        opening = code.index("(", i)
+        close = closing(code, opening)
+        then = skip(code, close + 1)
+        then_end = statement_end(code, then)
+        if then_end >= 0:
+            other = skip(code, then_end)
+            other_end = None
+            if re.match(r"else\b", code[other:]):
+                other = skip(code, other + 4)
+                other_end = statement_end(code, other)
+
+            def leaves(a, b):
+                text = code[a:b].strip()
+                while text.startswith("{") and text.endswith("}"):
+                    text = text[1:-1].strip()
+                if re.fullmatch(r"break\s*;|return\b[^;{}]*;", text):
+                    return True
+                jump = re.fullmatch(r"goto\s+([A-Za-z_]\w*)\s*;", text)
+                if not jump:
+                    return False
+                label = label_of(code, function, jump.group(1))
+                return label >= 0 and not body[0] < label < body[1]
+            if other_end is None or other_end >= 0:
+                out_then = leaves(then, then_end)
+                out_else = other_end is not None and leaves(other, other_end)
+                if out_then != out_else:
+                    branch = (i, "false" if out_then else "true", code[opening + 1:close])
+    return first, branch, temporaries
+
+
+def fixed(code, name):
+    """No statement of the program writes `name` (a declaration with a value apart) and nothing takes its
+    address."""
+    if re.search(r"&\s*" + name + r"\b", code):
+        return False
+    for m in re.finditer(ASSIGNED.format(name), code):
+        before = code[max(code.rfind(";", 0, m.start()), code.rfind("{", 0, m.start()),
+                          code.rfind("}", 0, m.start())) + 1:m.start()]
+        before = "\n".join(line for line in before.split("\n") if not line.lstrip().startswith("#"))
+        if not (re.match(name + r"\s*=(?!=)", code[m.start():]) and TYPE.search(before) and "(" not in before):
+            return False
+    return True
+
+
+def counted(code, function, loop):
+    """True where the loop is seen to end every time it is entered: its condition (that of a `while` or
+    `for`, or of the `if` its body begins with, which leaves the loop otherwise) is `i < B` or `i <= B`;
+    i is an integer local of the function whose address is not taken, written in the loop once and only by
+    `i = i + 1` (or `i++`, `++i`, `i += 1`), in every round: in the third part of the `for`, or in the body
+    under no condition, the body having no `continue` and no `goto` that stays in it; and B is made of
+    integer literals, `+`, `-`, `*` and names that no statement of the program writes and whose address is
+    not taken. Anything else: False, which says nothing about the loop."""
+    body = loop["body"]
+    if loop["kind"] == "do" or body is None:
+        return False
+    inside = code[body[0]:body[1] + 1]
+    condition, temporaries = loop["condition"], {}
+    if condition is None or CONSTANT_TRUE.fullmatch(condition):
+        _, branch, temporaries = leading(code, function, body)
+        if branch is None or branch[1] != "true":
+            return False
+        condition = branch[2]
+    shape = re.fullmatch(r"[\s(]*([A-Za-z_]\w*)\s*<=?\s*([^<>=!&|?:,]+?)[\s)]*", condition)
+    if not shape or condition.count("(") != condition.count(")"):
+        return False
+    i, bound = shape.group(1), shape.group(2)
+    text = code[function[0]:function[1] + 1]
+    declared = [s for s in re.split(r"[;{}]", text)
+                if TYPE.match(s.strip()) and re.search(r"\b" + i + r"\b", s.split("=")[0])]
+    if len(declared) != 1 or re.search(r"[*\[(]|\b(static|extern|volatile)\b", declared[0].split("=")[0]):
+        return False
+    if re.search(r"&\s*" + i + r"\b", text):
+        return False
+    step = r"\s*(?:{0}\s*=\s*{0}\s*\+\s*1|{0}\s*\+\+|\+\+\s*{0}|{0}\s*\+=\s*1)\s*".format(i)
+    writes = [m.start() for m in re.finditer(ASSIGNED.format(i), inside)]
+    if loop["kind"] == "for":
+        if writes or not re.fullmatch(step, loop["step"]):
+            return False
+    else:
+        if len(writes) != 1 or re.search(r"\bcontinue\b", inside):
+            return False
+        at = body[0] + writes[0]
+        begin = max(code.rfind(c, 0, at) for c in ";{}") + 1
+        if not re.fullmatch(step + ";", code[begin:code.index(";", at) + 1]):
+            return False
+        depth, k = 0, at - 1  # every block around the step, up to the body, is opened under no condition
+        while k > body[0]:
+            if code[k] == "}":
+                depth += 1
+            elif code[k] == "{":
+                if depth:
+                    depth -= 1
+                else:
+                    j = k - 1
+                    while code[j].isspace():
+                        j -= 1
+                    if code[j] not in ";{}":
+                        return False
+            k -= 1
+        for jump in re.finditer(r"\bgoto\s+([A-Za-z_]\w*)", inside):
+            label = label_of(code, function, jump.group(1))
+            if label < 0 or body[0] < label < body[1]:
+                return False
+    seen = set()
+
+    def invariant(expression):
+        if re.search(r"[A-Za-z_]\w*\s*\(", expression):  # a call
+            return False
+        for word in re.findall(r"[A-Za-z_]\w*|\d+[uUlL]*|\s+|.", expression):
+            if word.isspace() or word in "+-*()" or re.fullmatch(r"\d+[uUlL]*", word):
+                continue
+            if not re.fullmatch(r"[A-Za-z_]\w*", word) or word == i:
+                return False
+            if word in temporaries:
+                if word in seen or len(re.findall(ASSIGNED.format(word), inside)) != 1 or \
+                        re.search(r"&\s*" + word + r"\b", text):
+                    return False
+                seen.add(word)
+                if not invariant(temporaries[word]):
+                    return False
+            elif not fixed(code, word):
+                return False
+        return True
+    return invariant(bound)
+
+
+def cycle_waypoint(text):
+    """(waypoint, note) for a program of which a run does not end: the type, constraint and (line, column)
+    of one cycle waypoint that such a run passes infinitely often, or (None, why).
+
+    By the text of the program alone. Of the functions `main` reaches by name (no recursion among them), the
+    loops are listed; those `counted` sees to end are left out. Where exactly one is left, a run that does
+    not end goes round it infinitely often (it can repeat nothing else infinitely often), and the waypoint is
+      * its condition as true (`branching` at the `while` or `for`), where it has one that is not a constant;
+      * else, where its body begins with an `if` of which one branch only leaves the loop: the other branch
+        (`branching` at that `if`);
+      * else the first statement of its body (`assumption`, the constraint `1`).
+    A loop with a constant condition and an empty body: `branching` at its `while`, as before."""
     code = blank(text)
-    words = [(m.group(0), m.start()) for m in re.finditer(r"\b(while|for|do|goto)\b", code)]
-    count = {w: sum(1 for x, _ in words if x == w) for w in ("while", "for", "do", "goto")}
-    if count["for"] or count["do"] or count["goto"] or count["while"] != 1:
-        return None, ("the program has " +
-                      ", ".join(f"{count[w]} `{w}`" for w in ("while", "for", "do", "goto")) +
-                      ": a cycle waypoint is written only for exactly one `while` and "
-                      "nothing else that repeats")
-    offset = next(o for w, o in words if w == "while")
-    if not re.match(r"while\s*\(", code[offset:]):
-        return None, "`while` is not followed by a condition"
-    return position(text, offset), ""
+    defined = functions(code)
+    if defined is None or "main" not in defined:
+        return None, "the functions of the program are not read with certainty, or there is no main"
+    calls = {name: {m.group(0) for m in re.finditer(r"[A-Za-z_]\w*", code[span[0]:span[1]])
+                    if m.group(0) in defined} for name, span in defined.items()}
+    reached, path = [], []
+
+    def visit(name):
+        if name in path:
+            return False
+        if name in reached:
+            return True
+        path.append(name)
+        if not all(visit(callee) for callee in sorted(calls[name])):
+            return False
+        path.pop()
+        reached.append(name)
+        return True
+    if not visit("main"):
+        return None, "a function that main reaches is named in itself or in one it calls: recursion"
+    left, total = [], 0
+    for name in reached:
+        loops, why = loops_of(code, defined[name])
+        if loops is None:
+            return None, f"{name}: {why}"
+        total += len(loops)
+        left += [(name, loop) for loop in loops if not counted(code, defined[name], loop)]
+    note = f"{total} loops in the {len(reached)} functions main reaches, {total - len(left)} of them counted"
+    if len(left) != 1:
+        return None, (f"{note}: {len(left)} are left, and a cycle waypoint is written only where exactly one "
+                      "loop can repeat")
+    name, loop = left[0]
+    if loop["kind"] == "do":
+        return None, f"{note}: the one left is a `do`, for which no waypoint is written"
+    constant = loop["condition"] is None or CONSTANT_TRUE.fullmatch(loop["condition"])
+    kind, value, offset = "branching", "true", loop["at"]
+    if constant and loop["body"] is not None:
+        first, branch, _ = leading(code, defined[name], loop["body"])
+        if branch is not None:
+            offset, value = branch[0], branch[1]
+        elif first is not None:
+            kind, value, offset = "assumption", "1", first
+        elif loop["kind"] == "for":
+            return None, f"{note}: the one left is a `for` with no condition and an empty body"
+    elif constant and loop["single"] is not None:
+        kind, value, offset = "assumption", "1", loop["single"]
+    elif constant and loop["kind"] == "for":
+        return None, f"{note}: the one left is a `for` with no condition and no body"
+    return {"type": kind, "value": value, "where": position(text, offset)}, note
 
 
 # ---- Export ---------------------------------------------------------------------------
@@ -296,16 +631,20 @@ def export(a):
         status.update(witness="correctness", invariants=0,
                       note="empty content: the rank and invariants are not translated to C")
     elif verdict == "REFUTED_NONTERMINATING":
-        where, why = single_while(program)
-        if where is None:
-            return dict(status, witness="none", reason=why)
-        waypoint = {"type": "branching", "constraint": {"value": "true"},
+        found, note = cycle_waypoint(program)
+        if found is None:
+            return dict(status, witness="none", reason=note)
+        where = found["where"]
+        constraint = {"value": found["value"]}
+        if found["type"] == "assumption":
+            constraint["format"] = "c_expression"
+        waypoint = {"type": found["type"], "constraint": constraint,
                     "location": {"file_name": name, "line": where[0], "column": where[1]},
                     "action": "cycle"}
         entry = {"entry_type": "violation_sequence", "metadata": metadata,
                  "content": [{"segment": [{"waypoint": waypoint}]}]}
         status.update(witness="violation", cycle_segments=1, stem_segments=0,
-                      location=f"{where[0]}:{where[1]}")
+                      location=f"{where[0]}:{where[1]}", waypoint=found["type"], loops=note)
     else:
         return dict(status, witness="none", reason=f"no witness for the verdict {verdict}")
     lines = dump([entry])

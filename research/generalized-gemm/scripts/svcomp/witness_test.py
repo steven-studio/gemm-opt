@@ -17,7 +17,7 @@ int main(void) {
   int i = 0;
   char *s = "while";
 \twhile (i < 3) {
-    i = i + 1;
+    i = i - 1;
   }
   return 0;
 }
@@ -58,16 +58,81 @@ class Program(unittest.TestCase):
         self.assertEqual(code.count("\n"), LOOP.count("\n"))
         self.assertEqual(code.count("while"), 1)
 
-    def test_single_while(self):
-        self.assertEqual(witness.single_while(LOOP), ((5, 2), ""))
-        for other in ("int main(){ for(;;){} }", "int main(){ do {} while (1); }",
-                      "int main(){ l: goto l; }", "int main(){ while(1){} while(1){} }",
-                      "int main(){ return 0; }"):
-            where, why = witness.single_while(other)
-            self.assertIsNone(where, other)
-            self.assertIn("`while`", why)
-        self.assertEqual(witness.single_while("int main(){\n  while\n (1) {}\n}")[0], (2, 3))
-        self.assertEqual(witness.single_while("int awhile; int main(){ while(1){} }")[0], (1, 25))
+    def test_cycle_waypoint_one_loop(self):
+        def at(text):
+            found, note = witness.cycle_waypoint(text)
+            return found and (found["type"], found["value"], found["where"])
+        self.assertEqual(at(LOOP), ("branching", "true", (5, 2)))
+        self.assertEqual(at("int main(){\n  while\n (x) {}\n}"), ("branching", "true", (2, 3)))
+        self.assertEqual(at("int awhile; int main(){ while(x){} }"), ("branching", "true", (1, 25)))
+        self.assertEqual(at("int main(){ for(;x;){} }"), ("branching", "true", (1, 13)))
+        # A constant condition is no branch for a validator: the `if` that only leaves, else a statement.
+        self.assertEqual(at("int main(){ while(1){ if (x) break; y(); } }"), ("branching", "false", (1, 23)))
+        self.assertEqual(at("int main(){ while(1){ l: ; { if (x) { } else { goto e; } } y(); } e: ; }"),
+                         ("branching", "true", (1, 30)))
+        self.assertEqual(at("int main(){ while(1){ if (x) return 0; else y(); } }"), ("branching", "false", (1, 23)))
+        self.assertEqual(at("int main(){ while(1){ if (x) { y(); } z(); } }"), ("assumption", "1", (1, 23)))
+        self.assertEqual(at("int main(){ while(1){ if (x) break; else break; } }"), ("assumption", "1", (1, 23)))
+        self.assertEqual(at("int main(){ while(1){ if (x) goto in; y(); in: ; } }"), ("assumption", "1", (1, 23)))
+        self.assertEqual(at("int main(){ for(;;){ l: x = 1; } }"), ("assumption", "1", (1, 25)))
+        self.assertEqual(at("int main(){ while(1) x = 1; }"), ("assumption", "1", (1, 22)))
+        self.assertEqual(at("int main(){ while(1){} }"), ("branching", "true", (1, 13)))  # as before
+        # Functions main does not reach do not count; those it reaches do.
+        self.assertEqual(at("void f(){ while(1){} } int main(){ while(x){} }"), ("branching", "true", (1, 36)))
+        self.assertEqual(at("void f(){ while(x){} } int main(){ f(); }"), ("branching", "true", (1, 11)))
+        self.assertEqual(at("int main(){ if (x) goto e; while(y){} e: ; }"), ("branching", "true", (1, 28)))
+
+    def test_cycle_waypoint_none(self):
+        for other, why in (("int main(){ for(;;){} }", "empty body"),
+                           ("int main(){ do {} while (1); }", "`do`"),
+                           ("int main(){ l: goto l; }", "label before"),
+                           ("int main(){ while(1){} while(1){} }", "2 are left"),
+                           ("void f(){ while(x){} } int main(){ f(); while(y){} }", "2 are left"),
+                           ("void f(){ while(x){} } int main(){ void (*p)(void) = f; while(y){} }", "2 are left"),
+                           ("int main(){ return 0; }", "0 are left"),
+                           ("int f(){ return f(); } int main(){ f(); while(1){} }", "recursion"),
+                           ("int f(){ while(1){} }", "no main"),
+                           ("int main(){ do x(); while (1); }", "not a block")):
+            found, note = witness.cycle_waypoint(other)
+            self.assertIsNone(found, other)
+            self.assertIn(why, note, other)
+
+    def test_counted(self):
+        def left(text):
+            found, note = witness.cycle_waypoint(text)
+            return (found and found["where"][1]), note
+        tail = " while(x){} }"
+        for counted in ("int main(){ int i = 0; while (i < 3) { y(); i = i + 1; }",
+                        "int n = 4;\nint main(){ int i; int t; i = 0; while (1) { l: ; { t = n - 1; if (i < t) { } "
+                        "else { goto e; } } { y(); i++; } } e: ;",
+                        "int main(){ int i; for (i = 0; i <= 9; i++) { if (y()) continue; }",
+                        "#pragma p(0,\"a\")\nint n = 4;\nint main(){ unsigned int i = 0; while (i < n) { ++i; }",
+                        "int main(){ int i = 0; int n; while (i < 2 * n + 1) { i += 1; }"):
+            column, note = left(counted + tail)
+            self.assertIsNotNone(column, counted)
+            self.assertIn("1 of them counted", note, counted)
+        for other in ("int main(){ int i = 0; while (i < 3) { if (y()) i = i + 1; }",          # under a condition
+                      "int main(){ int i = 0; while (i < 3) { if (y()) { i = i + 1; } }",
+                      "int main(){ int i = 0; while (i < 3) { if (y()) continue; i = i + 1; }",  # skipped
+                      "int main(){ int i = 0; while (i < 3) { if (y()) goto s; i = i + 1; s: ; }",
+                      "int main(){ int i = 0; while (i < 3) { i = i + 1; i = 0; }",              # written twice
+                      "int main(){ int i = 0; while (i < 3) { i = i + 2 - 2; }",                 # not a step
+                      "int main(){ int i = 0; while (i < 3) { i = i - 1; }",
+                      "int main(){ int i = 0; while (i > 3) { i = i + 1; }",                     # not `<`
+                      "int main(){ int i = 0; while (i < 3 && z) { i = i + 1; }".replace("&& z", "|| z"),
+                      "int main(){ int i = 0; int *p = &i; while (i < 3) { *p = 0; i = i + 1; }",  # address taken
+                      "int i;\nint main(){ while (i < 3) { y(); i = i + 1; }",                     # not a local
+                      "int main(){ static int i; while (i < 3) { y(); i = i + 1; }",
+                      "int main(){ int i = 0; int n = 3; while (i < n) { i = i + 1; n = n + 1; }",  # the bound moves
+                      "int n;\nvoid g(){ n = n + 1; }\nint main(){ int i = 0; while (i < n) { g(); i = i + 1; }",
+                      "int n;\nint main(){ int i = 0; int *p = &n; while (i < n) { i = i + 1; }",
+                      "int main(){ int i = 0; while (i < y()) { i = i + 1; }",                     # a call in the bound
+                      "int main(){ int i = 0; while (i < a[0]) { i = i + 1; }",
+                      "int main(){ int i = 0; int t; while (1) { t = t + 1; if (i < t) { } else { break; } i++; }",
+                      "int main(){ int i = 0; do { i = i + 1; } while (i < 3);"):
+            column, note = left(other + tail)
+            self.assertIsNone(column, other)
+            self.assertIn("0 of them counted: 2 are left", note, other)
 
 
 class Export(unittest.TestCase):
@@ -123,6 +188,16 @@ class Export(unittest.TestCase):
                                         "action": "cycle"})
             self.assertEqual(self.checked(a), ([], "violation"))
             self.assertEqual(json.load(open(a.evidence_out))["nontermination"]["kind"], kind)
+
+    def test_refuted_constant_condition(self):
+        program = os.path.join(self.dir.name, "c.c")
+        with open(program, "w") as f:
+            f.write("int main(){\n  while (1) {\n    x = x + 1;\n  }\n}\n")
+        status, a = self.run_export(REFUTED, program)
+        self.assertEqual((status["witness"], status["location"], status["waypoint"]), ("violation", "3:5", "assumption"))
+        waypoint = witness.load(a.witness_out)[0]["content"][0]["segment"][0]["waypoint"]
+        self.assertEqual(waypoint["constraint"], {"value": "1", "format": "c_expression"})
+        self.assertEqual(witness.check(witness.load(a.witness_out), open(program).read())[0], [])
 
     def test_none(self):
         two = os.path.join(self.dir.name, "two.c")
