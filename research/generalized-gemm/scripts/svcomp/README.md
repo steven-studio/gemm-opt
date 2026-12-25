@@ -16,7 +16,7 @@ its output, and changes no verdict. Nothing calls it unless asked.
 | verdict | witness | content |
 |---|---|---|
 | PROVEN_TERMINATING | correctness (`invariant_set`) | empty |
-| REFUTED_NONTERMINATING, the C program has exactly one `while` and no `for`, `do`, `goto` | violation (`violation_sequence`) | one cycle segment: a `branching` waypoint, constraint `true`, at the `while` |
+| REFUTED_NONTERMINATING, the text of the C program leaves exactly one loop that can repeat without end (below) | violation (`violation_sequence`) | one cycle segment with one waypoint: `branching` at the `while` or `for` (its condition, `true`); for a constant condition, `branching` at the `if` the body begins with (the branch that does not leave the loop), else `assumption` `1` at the first statement of the body |
 | REFUTED_NONTERMINATING, any other program | none | |
 | anything else (UNKNOWN, PROVEN_TERMINATING_IF_DEFINED) | none | |
 
@@ -29,10 +29,29 @@ prefix and period, or the recurrent set) are written beside the witness, as JSON
 - The empty correctness witness is valid by the format, which does not ask a witness to
   help ("Witness Validity" in the guide). A validator gets nothing from it and has to
   prove termination itself.
-- The cycle waypoint says: the condition of that `while` is true infinitely often. With
-  one `while` and no other way to repeat (the importer refuses recursion) every infinite
-  run does that, so the witness holds whenever the verdict does. It names no entry
-  values: there is no stem.
+- The cycle waypoint is chosen by the text of the program alone (`cycle_waypoint` in
+  `witness.py`): the report says that a run does not end, not where it repeats. Of the
+  functions `main` reaches by name (none of them recursive, no `goto` to a label before
+  it), the loops are listed, and those seen to count up to a bound nothing writes
+  (`counted`: `i < B`, `i` a local whose address is not taken and whose only write in the
+  loop is `i = i + 1` in every round, `B` of literals and names no statement writes) are
+  left out. Where exactly one loop is left, every infinite run goes round it infinitely
+  often, so the witness holds whenever the verdict does and the text was read rightly.
+  Until 2026-12-25 the rule was: exactly one `while` in the whole text and no `for`,
+  `do` or `goto`. The witness names no entry values: there is no stem.
+- A `while (1)` is no branch for UAutomizer 0.3.2 ("The witness contains waypoints that
+  could not be matched": 12 of the 80 violation witnesses of the run of 2026-12-24), so
+  for a constant condition the waypoint is the `if` the body begins with, where one
+  branch of it does nothing but leave the loop (`break`, `return`, a `goto` out), as the
+  branch that stays; else the first statement of the body, as an `assumption` of `1`.
+- Measured on 2026-12-25 with UAutomizer 0.3.2 under the validator limits of SV-COMP 2026
+  (outside this repository, `results/witness-loops-regression-2026-12-25` and
+  `results/other-minepump-witness320-2026-12-25`): of the 120 answers false of the run of
+  2026-12-24, 65 witnesses are as before (52 confirmed, 13 UNKNOWN), 15 changed (the 12
+  not matched: 11 confirmed, 1 over the CPU limit; 3 confirmed before and after), 20
+  are new (17 confirmed, 2 UNKNOWN, 1 over the memory limit) and 20 still get none; the
+  waypoint written for each of 320 `product-lines/minepump_*` programs (several loops,
+  `goto` out of each) is the one a hand-made witness was confirmed with, 320 of 320.
 
 ## What was checked (2026-12-19)
 

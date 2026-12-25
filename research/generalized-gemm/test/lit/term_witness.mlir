@@ -1,6 +1,6 @@
 // SV-COMP witnesses from the report, by scripts/svcomp/witness.py: a correctness witness
 // for a proof, a violation witness with one cycle waypoint for a refutation where the C
-// program has one `while` and nothing else that repeats, and none otherwise. The
+// program leaves one loop that can repeat without end, and none otherwise. The
 // functions below are the programs of Inputs/witness/*.c written by hand as MLIR. The
 // report and its verdict are the driver's, made before the exporter runs.
 // RUN: %termreport %s --function=count_up > %t.up.json
@@ -20,12 +20,19 @@
 // A witness is checked against its program: another program has another hash.
 // RUN: not python3 %S/../../scripts/svcomp/witness.py check %t.down.yml --program %S/Inputs/witness/count_up.c | FileCheck %s --check-prefix=OTHER
 //
-// Two loops: refuted as before, and no witness.
+// Two loops, the first of which counts up to 3: the waypoint is in the second. Its condition is a
+// constant, so it is the first statement of its body, as an assumption.
 // RUN: %termreport %s --function=two_loops > %t.two.json
 // RUN: FileCheck %s --check-prefix=REFUTED < %t.two.json
-// RUN: rm -f %t.two.yml
-// RUN: python3 %S/../../scripts/svcomp/witness.py export --report %t.two.json --program %S/Inputs/witness/two_loops.c --data-model LP64 --witness-out %t.two.yml | FileCheck %s --check-prefix=NONE
-// RUN: not ls %t.two.yml
+// RUN: python3 %S/../../scripts/svcomp/witness.py export --report %t.two.json --program %S/Inputs/witness/two_loops.c --program-name two_loops.c --data-model LP64 --witness-out %t.two.yml --uuid 00000000-0000-4000-8000-000000000003 --creation-time 2026-12-25T00:00:00Z --producer-version test | FileCheck %s --check-prefix=TWO-STATUS
+// RUN: FileCheck %s --check-prefix=TWO < %t.two.yml
+// RUN: python3 %S/../../scripts/svcomp/witness.py check %t.two.yml --program %S/Inputs/witness/two_loops.c | FileCheck %s --check-prefix=FALSE-OK
+//
+// Two loops of which neither is seen to end: no witness. (The report is that of two_loops: the
+// exporter reads the verdict from it and the loops from the C program.)
+// RUN: rm -f %t.open.yml
+// RUN: python3 %S/../../scripts/svcomp/witness.py export --report %t.two.json --program %S/Inputs/witness/two_open_loops.c --data-model LP64 --witness-out %t.open.yml | FileCheck %s --check-prefix=NONE
+// RUN: not ls %t.open.yml
 
 // PROVEN: "verdict": "PROVEN_TERMINATING"{{$}}
 // REFUTED: "verdict": "REFUTED_NONTERMINATING"
@@ -66,8 +73,22 @@
 // FALSE-OK: OK: a violation witness, 1 entry
 // OTHER: FAULTY: entry 0: no input file has the hash of the program given
 
+// TWO-STATUS: "verdict": "REFUTED_NONTERMINATING", "witness": "violation"
+// TWO-STATUS-SAME: "location": "9:5", "waypoint": "assumption"
+// TWO-STATUS-SAME: 2 loops in the 1 functions main reaches, 1 of them counted
+// TWO: - waypoint:
+// TWO-NEXT: type: "assumption"
+// TWO-NEXT: constraint:
+// TWO-NEXT: value: "1"
+// TWO-NEXT: format: "c_expression"
+// TWO-NEXT: location:
+// TWO-NEXT: file_name: "two_loops.c"
+// TWO-NEXT: line: 9
+// TWO-NEXT: column: 5
+// TWO-NEXT: action: "cycle"
+
 // NONE: "witness": "none"
-// NONE-SAME: 1 `while`, 1 `for`
+// NONE-SAME: 2 loops in the 1 functions main reaches, 0 of them counted: 2 are left
 
 func.func @count_up(%n: i32) {
   %c0 = arith.constant 0 : i32
