@@ -291,6 +291,7 @@ class Budget(unittest.TestCase):
             self.assertGreaterEqual(float(c["cpu_seconds"]), 2.0); self.assertLess(float(c["cpu_seconds"]), 2.5)  # of the tree
             self.assertLess(time.monotonic() - start, 10)
             self.assertIn("conversion: ended at the limit of CPU time (2 s)", c["note"])
+            self.assertEqual(c["effective"]["flag"], "given")   # what it parsed is kept, though it did not end
             self.assertEqual(subprocess.run(["pgrep", "-f", "while True: pass"], capture_output=True).returncode, 1)  # the child, too
             # the wall limit and the memory limit are the task's, too
             c = self.convert(d, "spins2", cpu=30, wall=2)

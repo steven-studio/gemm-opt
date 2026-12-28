@@ -99,6 +99,9 @@ def main(argv):
     def parse(self, *args, **kwargs):  # what convert.py works with, defaults included
         values = plain_parse(self, *args, **kwargs)
         seen.update(vars(values))
+        if a.effective:  # at once: a conversion that a limit ends has parsed its arguments, too
+            with open(a.effective, "w") as f:
+                json.dump({k: v for k, v in seen.items() if k != "files"}, f, indent=1, sort_keys=True, default=str)
         return values
     argparse.ArgumentParser.parse_args = parse
     sys.argv = ["convert.py"] + rest
@@ -106,9 +109,6 @@ def main(argv):
         convert.main()
     finally:
         argparse.ArgumentParser.parse_args = plain_parse
-        if a.effective:
-            with open(a.effective, "w") as f:
-                json.dump({k: v for k, v in seen.items() if k != "files"}, f, indent=1, sort_keys=True, default=str)
 
 
 if __name__ == "__main__":
