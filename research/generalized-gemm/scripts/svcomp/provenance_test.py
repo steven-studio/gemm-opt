@@ -86,6 +86,22 @@ class Provenance(unittest.TestCase):
                 item = json.load(open(os.path.join(d, "provenance", "CHECK.json")))["items"]["9"]
                 self.assertEqual("validat" not in str(item.get("missing", "")), complete, (said, item))
 
+    def test_a_run_with_a_budget_of_the_task_has_what_each_conversion_used(self):
+        head = "subset\ttask\toutcome\tcpu_seconds\twall_seconds\twall_limit\ttimed_out\tconversion_cpu_seconds\tconversion_wall_seconds\ttask_cpu_seconds\ttask_cpu_limit\n"
+        for budget, line, missing in (
+                (True, "A\tx/t.c\tUNKNOWN\t1.00\t1.10\t50\tno\t3.00\t3.20\t4.00\t900\n", ""),
+                (True, "A\tx/t.c\tNOT_CONVERTED\t\t0.00\t\t\t3.00\t3.20\t3.00\t900\n", ""),          # refused: its time is there
+                (True, "A\tx/t.c\tUNKNOWN\t1.00\t1.10\t50\tno\t\t\t\t\n", "without conversion_cpu_seconds"),
+                (True, "A\tx/t.c\tUNKNOWN\t1.00\t1.10\t50\tno\t500.00\t510.00\t902.00\t900\n", "more CPU time than the limit"),
+                (False, "A\tx/t.c\tUNKNOWN\t1.00\t1.10\t50\tno\t\t\t\t\n", "")):                          # a run without: not asked for
+            with tempfile.TemporaryDirectory() as d:
+                os.makedirs(os.path.join(d, "provenance"))
+                json.dump({"started": "t", "task_limits": {"conversion_in_the_budget": budget}}, open(os.path.join(d, "provenance", "manifest.json"), "w"))
+                open(os.path.join(d, "provenance", "tasks.tsv"), "w").write(head + line)
+                provenance.verify(d)
+                item = json.load(open(os.path.join(d, "provenance", "CHECK.json")))["items"]["8"]
+                self.assertEqual(missing in str(item.get("missing", "")) if missing else "conversion" not in str(item.get("missing", "")) and "more CPU" not in str(item.get("missing", "")), True, (line, item))
+
 
 class Launch(unittest.TestCase):
     """What formal_run.sh and run_termination.py refuse before anything is run or written."""

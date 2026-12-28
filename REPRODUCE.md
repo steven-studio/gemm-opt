@@ -513,6 +513,14 @@ and not by the limit of a group, or where the kernel's log could not be read. Th
 use this (`RLIMIT_CPU` of the driver process, no limit of memory). Before it starts,
 `formal_run.sh` checks that the validator is there and that the limits can be put in place.
 
+With `TASK_BUDGET=1` (needs `TASK_MEMORY`) the 900 s are those of a task's conversion (C to MLIR) and analysis
+together: each program is converted in a control group of its own and its analysis gets what is left
+(`run_termination.py --task-budget`; the README of the scripts says what is recorded). Without it, as in the runs of
+the release candidates, the conversion has no limit and its time is not recorded: on 2026-12-28 a run of the
+directory `product-lines` was stopped after 3 h 49 min of CPU time in the conversion of its first 19 files.
+`SUBSETS=other` runs the 9 directories of ECA, Floats, ProductLines and Sequentialized (1104 tasks of the official
+sub-category Other) instead of the 49; `SV_BENCHMARKS` has to hold them.
+
 ### Validation again, with limits on the whole process tree
 
 ```

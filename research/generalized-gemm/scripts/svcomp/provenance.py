@@ -341,7 +341,8 @@ def finish(out, m, *, tasks, converter_configuration, commands, validation, scor
     m["tasks"] = {"count": len(tasks), "file": "provenance/tasks.tsv"}
     columns = ["subset", "task", "definition", "definition_sha256", "source", "source_sha256", "data_model",
                "expected", "outcome", "answer", "cpu_seconds", "wall_seconds", "cpu_limit", "wall_limit",
-               "timed_out", "peak_rss_kb", "report", "certificate", "obligations", "checker_status", "solver", "witness",
+               "timed_out", "peak_rss_kb", "conversion_cpu_seconds", "conversion_wall_seconds", "conversion_ended_by",
+               "conversion_peak_memory_bytes", "task_cpu_seconds", "task_cpu_limit", "report", "certificate", "obligations", "checker_status", "solver", "witness",
                "witness_file", "witness_own_check", "validation", "validation_ended_by", "validation_cpu_seconds",
                "validation_wall_seconds", "validation_peak_memory_bytes"]
     write(os.path.join(dest, "tasks.tsv"), "\t".join(columns) + "\n" + "".join(
@@ -412,6 +413,15 @@ def verify(out, record=True):
         n = sum(1 for t in ran if t.get(col, "") == "")
         if n:
             p8.append(f"{n} tasks without {col}")
+    if m.get("task_limits", {}).get("conversion_in_the_budget"):  # then every task has what its conversion used
+        for col in ("conversion_cpu_seconds", "conversion_wall_seconds", "task_cpu_seconds", "task_cpu_limit"):
+            n = sum(1 for t in rows if t.get(col, "") == "" and t.get("outcome") != "NOT_LIMITED")
+            if n:
+                p8.append(f"{n} tasks without {col}")
+        n = sum(1 for t in rows if t.get("task_cpu_seconds") and t.get("task_cpu_limit")
+                and float(t["task_cpu_seconds"]) > float(t["task_cpu_limit"]) + 1)
+        if n:
+            p8.append(f"{n} tasks with more CPU time than the limit of a task and a second")
     n = sum(1 for t in ran if t.get("report") and not os.path.isfile(os.path.join(out, t["report"])))
     if n:
         p8.append(f"{n} reports missing")

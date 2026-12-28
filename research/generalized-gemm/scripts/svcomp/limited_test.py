@@ -235,6 +235,138 @@ class Tasks(unittest.TestCase):
             self.assertEqual(p.returncode, 2); self.assertIn("CPUs", p.stderr)
 
 
+# A converter with the interface of benchmarks/cook_wdk/convert.py (run, main, --out, files, conversion.tsv), and
+# nothing of its work: what a file does is in its name.
+FAKE = """import argparse, os, subprocess, sys
+def run(cmd):
+    return cmd
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out"); ap.add_argument("--flag", default="its default"); ap.add_argument("files", nargs="+")
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    with open(os.path.join(a.out, "conversion.tsv"), "w") as log:
+        log.write("file\\tfunction\\tstatus\\tparameters\\tnotes\\n")
+        for path in a.files:
+            base = os.path.splitext(os.path.basename(path))[0]
+            if "spins" in base:      # as a conversion that does not end: a child and itself, both busy
+                subprocess.Popen([sys.executable, "-c", "while True: pass"])
+                while True: pass
+            if "grows" in base:
+                b = bytearray(300 << 20)
+                for i in range(0, len(b), 4096): b[i] = 1
+            if "breaks" in base:
+                raise RuntimeError("an error of the converter")
+            if "refused" in base:
+                log.write(f"{base}\\t\\trefused\\t\\tnot a program of the scope\\n"); continue
+            if "burns" in base:      # two seconds of CPU time, then converted
+                import time
+                while time.process_time() < 2.0: pass
+            with open(os.path.join(a.out, base + ".mlir"), "w") as f:
+                f.write("// " + " ".join(run(["clang", "--target=the-converters-own"])) + "\\n")
+            log.write(f"{base}\\tf\\tconverted\\t0\\ta note\\n")
+"""
+
+
+class Budget(unittest.TestCase):
+    """run_termination.py --task-budget: the conversion of a task under the limits of the task (conversion.py),
+    and its analysis with what the conversion left (run.py --used)."""
+    setUp = Limits.setUp
+
+    def convert(self, d, name, cpu=30, wall=60, memory="1GiB"):
+        spec = importlib.util.spec_from_file_location("conversion", os.path.join(HERE, "conversion.py"))
+        conversion = importlib.util.module_from_spec(spec); spec.loader.exec_module(conversion)
+        fake = os.path.join(d, "fake_convert.py")
+        if not os.path.exists(fake):
+            put(fake, FAKE)
+        source = os.path.join(d, name + ".c"); put(source, "")
+        return conversion.one(source, ["--flag", "given"], os.path.join(d, "work-" + name), target="the-tasks-own",
+                              converter=fake, limiter=LIMITED, cpu=cpu, wall=wall, memory=memory, cpus="0,1")
+
+    def test_a_conversion_is_ended_at_the_cpu_limit_of_the_task(self):
+        with tempfile.TemporaryDirectory() as d:
+            start = time.monotonic()
+            c = self.convert(d, "spins", cpu=2)
+            self.assertEqual((c["status"], c["ended_by"], c["mlir"]), ("timeout", "cpu", ""))
+            self.assertGreaterEqual(float(c["cpu_seconds"]), 2.0); self.assertLess(float(c["cpu_seconds"]), 2.5)  # of the tree
+            self.assertLess(time.monotonic() - start, 10)
+            self.assertIn("conversion: ended at the limit of CPU time (2 s)", c["note"])
+            self.assertEqual(subprocess.run(["pgrep", "-f", "while True: pass"], capture_output=True).returncode, 1)  # the child, too
+            # the wall limit and the memory limit are the task's, too
+            c = self.convert(d, "spins2", cpu=30, wall=2)
+            self.assertEqual((c["status"], c["ended_by"]), ("timeout", "wall"))
+            c = self.convert(d, "grows", memory="100MiB")
+            self.assertEqual((c["status"], c["ended_by"]), ("memory", "memory"))
+
+    def test_a_conversion_that_ends_by_itself(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = self.convert(d, "fine")
+            self.assertEqual((c["status"], c["note"], c["ended_by"]), ("converted", "a note", ""))
+            with open(c["mlir"]) as f:
+                self.assertEqual(f.read(), "// clang --target=the-tasks-own\n")   # the one change made from outside
+            self.assertEqual(c["effective"], {"flag": "given", "out": os.path.join(d, "work-fine", "out")})
+            self.assertGreater(float(c["wall_seconds"]), 0); self.assertGreater(c["peak_memory_bytes"], 0)
+            self.assertTrue(os.path.exists(os.path.join(d, "work-fine", "limits.json")))
+            c = self.convert(d, "refused")
+            self.assertEqual((c["status"], c["note"], c["mlir"]), ("refused", "not a program of the scope", ""))
+            c = self.convert(d, "breaks")   # an error of the converter is not a refusal of the program
+            self.assertEqual(c["status"], "failed")
+            self.assertIn("conversion failed: the converter ended with exit code 1: RuntimeError: an error of the converter", c["note"])
+            row = score.row_of("A", "x/breaks.c", "true", {"outcome": "NOT_CONVERTED", "seconds": "0.00", "reason": c["note"]},
+                               dict.fromkeys(score.WITNESS, ""))
+            self.assertEqual(row["bucket"], "Conversion failed (the converter ended with an error)")
+
+    def test_without_limits_nothing_is_converted(self):
+        with tempfile.TemporaryDirectory() as d:
+            spec = importlib.util.spec_from_file_location("conversion", os.path.join(HERE, "conversion.py"))
+            conversion = importlib.util.module_from_spec(spec); spec.loader.exec_module(conversion)
+            fake = os.path.join(d, "fake.py"); put(fake, "import sys; sys.exit(125)\n")
+            put(os.path.join(d, "a.c"), "")
+            c = conversion.one(os.path.join(d, "a.c"), [], os.path.join(d, "w"), target="t", converter="none", limiter=fake,
+                               cpu=5, wall=5, memory="1GiB", cpus="0")
+            self.assertEqual((c["status"], c["cpu_seconds"], c["ended_by"]), ("not limited", "", "not limited"))
+
+    def test_the_analysis_gets_what_the_conversion_left(self):
+        with tempfile.TemporaryDirectory() as d:
+            mlir, out = os.path.join(d, "mlir"), os.path.join(d, "out")
+            os.makedirs(mlir)
+            for name in ("quick", "long", "nothing_left"):
+                put(os.path.join(mlir, name + ".mlir"), "")
+            driver = os.path.join(d, "driver")
+            put(driver, "#!/bin/sh\ncase $1 in *long*) while :; do :; done;; esac\n"
+                        "echo '[{\"verdict\": \"PROVEN_TERMINATING\", \"reason\": \"r\"}]'\n", 0o755)
+            used = os.path.join(d, "used.tsv")
+            put(used, "name\tstatus\tcpu_seconds\twall_seconds\nquick\tconverted\t1.25\t1.50\nlong\tconverted\t2.50\t3.00\n"
+                      "nothing_left\tconverted\t3.60\t3.70\n")
+            run_py = os.path.join(HERE, "../../benchmarks/cook_wdk/run.py")
+            subprocess.run([sys.executable, run_py, "--driver", driver, "--mlir", mlir, "--out", out, "--jobs", "1", "--cpu", "4",
+                            "--wall", "60", "--limiter", LIMITED, "--memory", "1GiB", "--cores", "1", "--used", used],
+                           check=True, capture_output=True)
+            got = {r["name"]: r for r in score.table(os.path.join(out, "results.tsv"))[1]}
+            self.assertEqual((got["quick"]["outcome"], got["quick"]["cpu_limit"], got["quick"]["wall_limit"]), ("PROVEN_TERMINATING", "2.75", "58.5"))
+            # 4 s for the task, 2.5 s of them used by the conversion: the analysis is ended at 1.5 s, not at 4 s
+            self.assertEqual((got["long"]["outcome"], got["long"]["timed_out"], got["long"]["cpu_limit"]), ("TIMEOUT", "cpu", "1.5"))
+            self.assertGreaterEqual(float(got["long"]["cpu_seconds"]), 1.5); self.assertLess(float(got["long"]["cpu_seconds"]), 2.0)
+            self.assertLessEqual(2.50 + float(got["long"]["cpu_seconds"]), 4.5)   # conversion and analysis: the limit of the task
+            # less than a second left: the analysis is not started, and that is a timeout of the task
+            self.assertEqual((got["nothing_left"]["outcome"], got["nothing_left"]["timed_out"], got["nothing_left"]["cpu_seconds"]),
+                             ("TIMEOUT", "cpu", "0.00"))
+            self.assertIn("not started", got["nothing_left"]["reason"])
+            self.assertFalse(os.path.exists(os.path.join(out, "raw", "nothing_left.json.limits.json")))
+            # a program with no line of what its conversion used is not analysed with a whole budget
+            put(os.path.join(mlir, "unknown.mlir"), "")
+            p = subprocess.run([sys.executable, run_py, "--driver", driver, "--mlir", mlir, "--out", os.path.join(d, "out2"), "--jobs", "1",
+                                "--cpu", "4", "--limiter", LIMITED, "--memory", "1GiB", "--cores", "1", "--used", used], capture_output=True, text=True)
+            self.assertNotEqual(p.returncode, 0); self.assertIn("has no line for unknown", p.stderr)
+
+    def test_a_timeout_of_the_conversion_has_a_bucket_of_its_own(self):
+        w = dict.fromkeys(score.WITNESS, "")
+        r = {"outcome": "TIMEOUT", "seconds": "0.00", "timed_out": "cpu", "reason": "conversion: ended at the limit of CPU time (900 s), after 900.04 s of CPU time"}
+        self.assertEqual(score.row_of("A", "x/t.c", "false", r, w)["bucket"], "Timeout in the conversion (CPU limit)")
+        self.assertEqual(score.row_of("A", "x/t.c", "false", {**r, "timed_out": "wall"}, w)["bucket"], "Timeout in the conversion (wall limit)")
+        self.assertEqual(score.row_of("A", "x/t.c", "false", {**r, "reason": ""}, w)["bucket"], "Timeout (CPU limit)")  # of the analysis
+
+
 if __name__ == "__main__":
     program = unittest.main(exit=False)
     r = program.result

@@ -43,15 +43,28 @@ behaviour) is counted unknown and has a bucket of its own.
      rules of the score are those of that script: nothing here changes them. The scripts of
      this directory: score.py (its `all` gives the three tables and rank_meta.py over each).
 
+--task-budget (with --cpu and --task-memory): the limits of a task are those of its conversion and its
+analysis together. Without it step 1 runs inside this process for a whole subset, with no limit and no
+record of its time (every run before 2026-12-28 was made so). With it each program is converted in a
+process of its own (conversion.py) under limited.py, with --cpu, --wall, --task-memory and --task-cores
+as its limits, --jobs at a time; the analysis of the program then gets what the conversion left of --cpu
+and of --wall (run.py --used). A conversion that a limit ends is an answer unknown: outcome TIMEOUT
+(bucket "Timeout in the conversion (CPU limit)"), OUT_OF_MEMORY or NOT_LIMITED. provenance/tasks.tsv has,
+per task, conversion_cpu_seconds, conversion_wall_seconds, conversion_ended_by,
+conversion_peak_memory_bytes, task_cpu_seconds (conversion and analysis) and task_cpu_limit; cpu_seconds,
+wall_seconds, cpu_limit and wall_limit stay those of the analysis. OUT/NAME/conversion/BASE/ keeps the
+limiter's record, the converter's output and what it parsed; OUT/NAME/conversion-used.tsv is the table.
+
 A run that is interrupted keeps what it did: OUT/scored.tsv has a line for every task done,
 OUT/NAME/results.partial.tsv a line for every program analysed, and `score.py rebuild OUT NEW`
 writes the table again from those records. Such a run has no manifest.json and is not FORMAL;
 it is not continued: a new run goes to a new directory.
 """
-import argparse, json, time, collections, glob, importlib.util, os, re, shlex, subprocess, sys, yaml
+import argparse, concurrent.futures, json, queue, threading, time, collections, glob, importlib.util, os, re, shlex, subprocess, sys, yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import conversion  # noqa: E402
 import limited  # noqa: E402
 import provenance  # noqa: E402
 import score  # noqa: E402
@@ -75,6 +88,10 @@ def main():
                          "the CPU time and the peak memory recorded are the group's. Default: not used (RLIMIT_CPU "
                          "of the driver process, no limit of memory, no CPUs of its own)")
     ap.add_argument("--task-cores", type=int, default=2, help="with --task-memory: CPUs of one analysis")
+    ap.add_argument("--task-budget", action="store_true",
+                    help="--cpu and --wall are the limits of a task's conversion and analysis together: each program "
+                         "is converted in a process of its own under limited.py and its analysis gets the rest "
+                         "(needs --cpu and --task-memory). Default: the conversion is not limited and not timed")
     ap.add_argument("--convert-flag", action="append", default=[],
                     help="passed to convert.py after the options below (repeat for each word)")
     ap.add_argument("--validator", help="see the top of this file")
@@ -114,6 +131,8 @@ def main():
         if not a.build_dir:
             ap.error("--driver or --build-dir is needed")
         a.driver = os.path.join(a.build_dir, "generalized-gemm-termination-report")
+    if a.task_budget and not (a.cpu > 0 and a.task_memory):
+        ap.error("--task-budget: needs --cpu (the budget) and --task-memory (the control group the conversion runs in)")
     provenance.new_directory(a.out)
     if a.task_memory and (a.task_cores < 1 or a.jobs * a.task_cores > len(os.sched_getaffinity(0))):
         ap.error(f"--task-memory: --jobs {a.jobs} with --task-cores {a.task_cores} needs {a.jobs * a.task_cores} CPUs; "
@@ -142,11 +161,22 @@ def main():
         driver_flags=["--index-bit-width=64"] + a.driver_flag,
         scripts=[os.path.abspath(__file__), os.path.join(HERE, "provenance.py"), exporter,
                  os.path.join(cook, "run.py"), os.path.join(cook, "convert.py")]
+                + ([os.path.join(HERE, "conversion.py")] if a.task_budget else [])
                 + [w for w in score_words + validator_words
                    if os.path.isfile(w) and w.endswith((".py", ".sh"))] + a.scoring_file
                 + ([os.path.join(HERE, "limited.py")] if a.task_memory or any(os.path.basename(w) == "validate_uautomizer.py" for w in validator_words) else [])
                 + ([os.path.join(HERE, "rank_meta.py")] if os.path.join(HERE, "score.py") in map(os.path.abspath, score_words) else []),
         hashed=a.hash_file, described=[shlex.split(c) for c in a.describe_cmd])
+    manifest["task_limits"] = {
+        "cpu_seconds": a.cpu or "none", "wall_seconds": a.wall,
+        "memory": a.task_memory or "none (no control group: RLIMIT_CPU of the driver process only)",
+        "cores": a.task_cores if a.task_memory else "none", "conversion_in_the_budget": bool(a.task_budget),
+        "what_the_limits_hold_for": (
+            "the conversion (C to MLIR) and the analysis of a task together: the conversion in a control group of its "
+            "own with these limits, the analysis with what the conversion left of the CPU time and of the wall time"
+            if a.task_budget else
+            "the analysis (the driver) of a task only: the conversion runs in the runner's process, with no limit, and "
+            "its time is not recorded")}
     with open(os.path.join(a.out, "scored.tsv"), "x") as f:  # a line for each task as it is done
         f.write("\t".join(score.COLUMNS) + "\n")
     records, converter_configuration = [], []
@@ -189,26 +219,75 @@ def main():
             for base, (source, expected, model) in tasks.items():
                 f.write(f"{base}\t{os.path.relpath(source, os.path.dirname(os.path.dirname(source)))}\t"
                         f"{'true' if expected else 'false'}\t{model}\t{source}\n")
+        flags = ["--clang-dir", a.clang_dir, "--nondet", "call",
+                 "--signed-overflow", a.signed_overflow, "--calls", a.calls,
+                 *(["--arrays", a.arrays, "--out-of-range", a.out_of_range] if a.arrays != "memory" else []),
+                 *(["--arrays-limit", str(a.arrays_limit)]
+                   if a.arrays != "memory" and a.arrays_limit is not None else []),
+                 *(["--recursion", a.recursion] if a.recursion != "refuse" else []),
+                 *(["--cells", a.cells] if a.cells != "memory" else []),
+                 *(["--allocas", a.allocas] if a.allocas != "memory" else []),
+                 *[x for n in a.pure_input for x in ("--pure-input", n)],
+                 *a.convert_flag,
+                 "--mlir-opt", a.mlir_opt]
+        notes = {}
+        spent = {}  # --task-budget: what the conversion of each task used, and what ended it
+        if a.task_budget:
+            cdir = os.path.join(out, "conversion"); os.makedirs(cdir)
+            usable = sorted(os.sched_getaffinity(0))
+            slots = queue.Queue()  # the CPUs of each job, no CPU in two of them (as run.py)
+            for j in range(a.jobs):
+                slots.put(",".join(str(c) for c in usable[j * a.task_cores:(j + 1) * a.task_cores]))
+            lock = threading.Lock()
+            table = open(os.path.join(out, "conversion-used.partial.tsv"), "x")  # each as it ends
+            head = ["name", "status", "cpu_seconds", "wall_seconds", "ended_by", "peak_memory_bytes", "cpu_limit", "wall_limit"]
+            table.write("\t".join(head) + "\n"); table.flush()
+
+            def convert_one(base):
+                source, _, model = tasks[base]
+                cpus = slots.get()
+                try:
+                    c = conversion.one(source, flags, os.path.join(cdir, base), target=TARGET[model],
+                                       converter=os.path.join(cook, "convert.py"), limiter=os.path.join(HERE, "limited.py"),
+                                       cpu=a.cpu, wall=a.wall, memory=a.task_memory, cpus=cpus)
+                finally:
+                    slots.put(cpus)
+                c.update(name=base, cpu_limit=a.cpu, wall_limit=a.wall)
+                with lock:
+                    table.write("\t".join(str(c[k]) for k in head) + "\n"); table.flush()
+                return base, c
+            with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
+                spent = dict(pool.map(convert_one, list(tasks)))
+            table.close()
+            with open(os.path.join(out, "conversion-used.tsv"), "x") as f:  # what run.py --used reads: every task that ran
+                f.write("\t".join(head) + "\n")
+                for base in tasks:
+                    c = spent[base]
+                    if c["status"] != "not limited":
+                        f.write("\t".join(str(c[k]) for k in head) + "\n")
+            for base, c in spent.items():
+                notes[base] = (c["status"], c["note"])
+                if c["status"] == "converted":
+                    os.replace(c["mlir"], os.path.join(mlir, base + ".mlir"))
+            for model in sorted({m for _, _, m in tasks.values()}):
+                first = next((spent[b] for b, t in tasks.items() if t[2] == model and spent[b]["effective"]), None)
+                converter_configuration.append({
+                    "subset": name, "data_model": model, "clang_target": TARGET[model],
+                    "command": ["conversion.py", "--converter", "convert.py", "--target", TARGET[model], "--"] + flags
+                               + ["--out", "OUT/NAME/conversion/BASE/out",
+                                  f"<one file a process, {sum(1 for t in tasks.values() if t[2] == model)} files: provenance/tasks.tsv>"],
+                    "process": "one process a file, under limited.py: OUT/NAME/conversion/BASE/limits.json",
+                    "effective": first["effective"] if first else "UNKNOWN: no conversion of this data model came to parse its arguments"})
         by_model = collections.defaultdict(list)
         for base, (source, _, model) in tasks.items():
-            by_model[model].append(source)
-        notes = {}
+            if not a.task_budget:
+                by_model[model].append(source)
         for model, sources in by_model.items():
             convert.run = lambda cmd, t=TARGET[model]: plain_run(
                 [("--target=" + t) if c.startswith("--target=") else c for c in cmd])
             part = os.path.join(out, "mlir-" + model)
             argv = sys.argv
-            sys.argv = ["convert.py", "--clang-dir", a.clang_dir, "--out", part, "--nondet", "call",
-                        "--signed-overflow", a.signed_overflow, "--calls", a.calls,
-                        *(["--arrays", a.arrays, "--out-of-range", a.out_of_range] if a.arrays != "memory" else []),
-                        *(["--arrays-limit", str(a.arrays_limit)]
-                          if a.arrays != "memory" and a.arrays_limit is not None else []),
-                        *(["--recursion", a.recursion] if a.recursion != "refuse" else []),
-                        *(["--cells", a.cells] if a.cells != "memory" else []),
-                        *(["--allocas", a.allocas] if a.allocas != "memory" else []),
-                        *[x for n in a.pure_input for x in ("--pure-input", n)],
-                        *a.convert_flag,
-                        "--mlir-opt", a.mlir_opt] + sources
+            sys.argv = ["convert.py"] + flags[:2] + ["--out", part] + flags[2:] + sources  # the order of every run so far
             seen = {}
 
             def parse(self, *args, **kwargs):  # what convert.py works with, defaults included
@@ -242,6 +321,7 @@ def main():
                                "--jobs", str(a.jobs)]
                               + (["--limiter", os.path.join(HERE, "limited.py"), "--memory", a.task_memory,
                                   "--cores", str(a.task_cores)] if a.task_memory else [])
+                              + (["--used", os.path.join(out, "conversion-used.tsv")] if a.task_budget else [])
                               + (["--"] + a.driver_flag if a.driver_flag else []),
                               capture_output=True, text=True)
         open(os.path.join(out, "summary.txt"), "x").write(done.stdout + done.stderr)
@@ -253,6 +333,12 @@ def main():
         for base, (source, expected, model) in tasks.items():
             r = got.get(base) or {"outcome": "NOT_CONVERTED", "seconds": "0.00",
                                   "reason": notes.get(base, ("", ""))[1]}
+            c = spent.get(base)
+            if c and base not in got and c["status"] in ("timeout", "memory", "not limited"):
+                # a limit ended the conversion: not a refusal of the program, and the analysis had nothing to run on
+                r = {"outcome": {"timeout": "TIMEOUT", "memory": "OUT_OF_MEMORY", "not limited": "NOT_LIMITED"}[c["status"]],
+                     "seconds": "0.00", "reason": c["note"], "timed_out": c["ended_by"], "cpu_seconds": "0.00",
+                     "cpu_limit": 0, "wall_limit": 0}
             answer = {"PROVEN_TERMINATING": "true", "REFUTED_NONTERMINATING": "false"}.get(r["outcome"], "unknown")
             want = "true" if expected else "false"
             w = {"witness": "", "own_check": "", "witnesslint": "", "witness_note": "", "validation": ""}
@@ -308,6 +394,12 @@ def main():
                    "cpu_seconds": r.get("cpu_seconds", ""), "wall_seconds": r["seconds"],
                    "cpu_limit": r.get("cpu_limit", ""), "wall_limit": r.get("wall_limit", ""),
                    "timed_out": r.get("timed_out", ""), "peak_rss_kb": r.get("peak_rss_kb", ""),
+                   "conversion_cpu_seconds": c["cpu_seconds"] if c else "", "conversion_wall_seconds": c["wall_seconds"] if c else "",
+                   "conversion_ended_by": ((c["ended_by"] or "itself") if c["cpu_seconds"] != "" else c["ended_by"]) if c else "",
+                   "conversion_peak_memory_bytes": c["peak_memory_bytes"] if c else "",
+                   "task_cpu_seconds": f"{float(c['cpu_seconds']) + float(r.get('cpu_seconds') or 0):.2f}"
+                   if c and c["cpu_seconds"] != "" else "",
+                   "task_cpu_limit": a.cpu if c else "",
                    "witness": w["witness"], "witness_own_check": w["own_check"],
                    "validation": w["validation"],
                    "validation_ended_by": (used.get("terminated_by") or "itself") if used else "",
@@ -378,6 +470,7 @@ def main():
         if a.witnesslint:
             lines.append("  WitnessLint: " + a.witnesslint + " --strictChecking")
     lines.append(f"\nwall time of the whole run: {time.time() - started:.0f} s (wall limit {a.wall:g} s a task, {a.jobs} jobs)")
+    lines.append("limits of a task: " + manifest["task_limits"]["what_the_limits_hold_for"])
     lines.append(f"tasks left out: {len(left_out)} (left-out.tsv)")
     open(os.path.join(a.out, "left-out.tsv"), "x").write("".join(l + "\n" for l in left_out))
     text = "\n".join(lines) + "\n"
@@ -398,7 +491,8 @@ def main():
         validation={"command": validator_words or "NOT_RUN: no --validator",
                     "witnesslint": a.witnesslint or "NOT_RUN: no --witnesslint"},
         scoring={**scoring, "table_rebuilt_from_the_records_is_the_table": rebuilt}, results_files=["scored.tsv", "score.txt", "left-out.tsv", "subsets.txt", "NAME/tasks.tsv", "NAME/results.tsv",
-                                         "NAME/results.partial.tsv", "NAME/raw/", "NAME/done/"])
+                                         "NAME/results.partial.tsv", "NAME/raw/", "NAME/done/"]
+                                        + (["NAME/conversion-used.tsv", "NAME/conversion/"] if a.task_budget else []))
     print("PROVENANCE (" + os.path.join(a.out, "provenance", "CHECK.txt") + ")\n" + check)
 
 

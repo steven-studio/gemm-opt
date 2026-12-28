@@ -207,6 +207,8 @@ section 9 of `REPRODUCE.md`.
 `rank_meta.py` prints the rule of the table it was given instead of one fixed sentence.
 
 Tests: `provenance_test.py`, `witness_test.py`, `limited_test.py` (`ctest -R svcomp`).
+`limited_test.py` (class `Budget`) holds the tests of `--task-budget`: a conversion ended at the CPU, wall and
+memory limit with its whole process tree, the analysis ended at what was left, and no analysis where nothing was.
 `limited_test.py` needs cgroup v2 with the cpu, memory and pids controllers delegated to the
 user; where that is missing its tests are skipped, and fail instead with `GG_REQUIRE_LIMITS=1`.
 
@@ -227,5 +229,18 @@ Limits of what is recorded:
   `NAME/raw/TASK.json.limits.json`), an analysis the kernel ended for its memory has the outcome
   `OUT_OF_MEMORY`, and one whose limits could not be put in place `NOT_LIMITED`; both are
   answers "unknown". The conversion (clang, `mlir-opt`, `convert.py`) is limited in neither case.
+- With `--task-budget` (and `--cpu`, `--task-memory`) the limits are those of a task's conversion and analysis
+  together: each program is converted in a process of its own (`conversion.py`, which loads `convert.py` unchanged)
+  in a control group with the limits of the task, and its analysis gets what the conversion left of the CPU time
+  and of the wall time (`run.py --used`). A conversion a limit ends is an answer "unknown" (outcome `TIMEOUT`,
+  bucket "Timeout in the conversion (CPU limit)"; `OUT_OF_MEMORY`; `NOT_LIMITED`); an error of the converter is
+  "Conversion failed" and no longer ends the run. `provenance/tasks.tsv` then has `conversion_cpu_seconds`,
+  `conversion_wall_seconds`, `conversion_ended_by`, `conversion_peak_memory_bytes`, `task_cpu_seconds` (both
+  steps) and `task_cpu_limit`; `cpu_seconds`, `cpu_limit` and `wall_limit` stay those of the analysis (0 where a
+  limit ended the conversion and no analysis was started). `manifest.json` says which of the two a run was
+  (`task_limits`). Every run before 2026-12-28, the runs of the release candidates among them, was made without:
+  their conversions were not limited and not timed, so a table of such a run and one of a run with
+  `--task-budget` are under two different limits. Not limited in either: the witness export and the validator's
+  own limits, which are not part of the task's.
 - `limited.py` reads the group's CPU time every 0.05 s: a tree may be over its limit by what it
   uses in one such interval before it is killed.

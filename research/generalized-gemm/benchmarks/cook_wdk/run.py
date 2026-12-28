@@ -11,6 +11,12 @@ JSON). seconds is wall time; cpu_seconds is user plus system time of the driver 
 the kernel reports it when the process ends (os.wait4). peak_rss_kb is ru_maxrss of the same
 report: the largest resident set the driver process had, in KiB (getrusage(2)). The driver is one
 process; the conversion to MLIR is done before and is not in this number.
+
+--used FILE (a table with the columns name, cpu_seconds, wall_seconds: what the conversion of each
+program used): --cpu and --wall are then the limits of a program's conversion and analysis together,
+and the analysis gets what the conversion left of each. cpu_limit and wall_limit of a row are those
+the analysis was given. Where less than a second is left of one, the analysis is not started and the
+row is a TIMEOUT by that limit.
 """
 import argparse
 import concurrent.futures
@@ -69,8 +75,18 @@ def limited(cmd, wall, cpu, out_path, err_path, limiter, memory, cpus):
             used.get("terminated_by", ""), (used.get("peak_memory_bytes") or 0) // 1024)
 
 
-def one(driver, path, wall, flags, raw, cpu=0, limits=None):
+def left(limit, used):
+    """What is left of a limit (seconds; 0: there is none) after `used` of it, in hundredths, rounded down."""
+    return int((limit - used) * 100) / 100 if limit else 0
+
+
+def one(driver, path, wall, flags, raw, cpu=0, limits=None, used=None):
     name = os.path.splitext(os.path.basename(path))[0]
+    spent = None
+    if used is not None:  # (CPU seconds, wall seconds) of the conversion: the analysis gets the rest
+        spent = {"cpu": cpu and left(cpu, used[0]), "wall": left(wall, used[1])}
+        if not limits:
+            spent["cpu"] = int(spent["cpu"])  # RLIMIT_CPU is in whole seconds
     cmd = [driver, path, "--index-bit-width=64"] + flags
     row = {"name": name, "outcome": "", "seconds": 0.0, "reason": "", "failure": "",
            "queries": "", "rank_candidates": "", "invariants": "", "origins": "",
@@ -78,6 +94,14 @@ def one(driver, path, wall, flags, raw, cpu=0, limits=None):
            "cpu_seconds": "", "wall_limit": wall, "cpu_limit": cpu or "", "timed_out": "no", "peak_rss_kb": "",
            "started": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     out_path, err_path = os.path.join(raw, name + ".json"), os.path.join(raw, name + ".stderr")
+    if spent is not None:
+        over = [k for k in ("cpu", "wall") if (k == "wall" or cpu) and spent[k] < 1]
+        row["wall_limit"], row["cpu_limit"] = spent["wall"], spent["cpu"] if cpu else ""
+        if over:
+            row.update(outcome="TIMEOUT", timed_out=over[0], cpu_seconds="0.00", exit="",
+                       reason=f"not started: the conversion left {spent[over[0]]:g} s of the {over[0]} limit")
+            return row
+        wall, cpu = spent["wall"], spent["cpu"]
     if limits:  # (limiter, memory, CPUs): see limited()
         code, row["seconds"], used, hit, row["peak_rss_kb"] = limited(cmd, wall, cpu, out_path, err_path, *limits)
     else:
@@ -141,8 +165,17 @@ def main():
     ap.add_argument("--memory", default="15GB", help="with --limiter: the memory a program may use")
     ap.add_argument("--cores", type=int, default=2,
                     help="with --limiter: the CPUs of a program, its own; jobs * cores CPUs are needed")
+    ap.add_argument("--used", default="",
+                    help="a table (name, cpu_seconds, wall_seconds) of what the conversion of each program used: "
+                         "--cpu and --wall are then limits of conversion and analysis together")
     ap.add_argument("flags", nargs="*")
     a = ap.parse_args()
+    used = None
+    if a.used:
+        with open(a.used) as f:
+            lines = [l.split("\t") for l in f.read().splitlines()]
+        col = {c: i for i, c in enumerate(lines[0])}
+        used = {l[col["name"]]: (float(l[col["cpu_seconds"]]), float(l[col["wall_seconds"]])) for l in lines[1:]}
     slots = queue.Queue()  # with --limiter: the CPUs of each job, no CPU in two of them
     if a.limiter:
         usable = sorted(os.sched_getaffinity(0))
@@ -164,14 +197,20 @@ def main():
     lock = threading.Lock()
 
     def job(path):
+        spent = None
+        if used is not None:
+            name = os.path.splitext(os.path.basename(path))[0]
+            if name not in used:
+                raise SystemExit(f"run.py: --used {a.used} has no line for {name}")
+            spent = used[name]
         if a.limiter:
             cpus = slots.get()
             try:
-                row = one(a.driver, path, a.wall, a.flags, raw, a.cpu, (a.limiter, a.memory, cpus))
+                row = one(a.driver, path, a.wall, a.flags, raw, a.cpu, (a.limiter, a.memory, cpus), spent)
             finally:
                 slots.put(cpus)
         else:
-            row = one(a.driver, path, a.wall, a.flags, raw, a.cpu)
+            row = one(a.driver, path, a.wall, a.flags, raw, a.cpu, used=spent)
         row["seconds"] = f"{row['seconds']:.2f}"
         with lock:
             partial.write(text(row)); partial.flush()
