@@ -520,6 +520,10 @@ the release candidates, the conversion has no limit and its time is not recorded
 directory `product-lines` was stopped after 3 h 49 min of CPU time in the conversion of its first 19 files.
 `SUBSETS=other` runs the 9 directories of ECA, Floats, ProductLines and Sequentialized (1104 tasks of the official
 sub-category Other) instead of the 49; `SV_BENCHMARKS` has to hold them.
+`SUBSETS=all` runs both, the 2148 tasks, in one run. Since 2026-12-29 `TASK_BUDGET=1` holds for the writing of the
+witness, too (the README of the scripts): for an answer false of a program with several loops the exporter
+compiles and runs the C program (`cycle.py`; `clang -m32 --rtlib=compiler-rt`, so the 32-bit C library has to be
+installed, `libc6-dev-i386` on Ubuntu, and clang's `libclang_rt.builtins-i386.a`).
 
 ### Validation again, with limits on the whole process tree
 

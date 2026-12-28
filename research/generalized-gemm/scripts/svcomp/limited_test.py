@@ -360,6 +360,36 @@ class Budget(unittest.TestCase):
                                 "--cpu", "4", "--limiter", LIMITED, "--memory", "1GiB", "--cores", "1", "--used", used], capture_output=True, text=True)
             self.assertNotEqual(p.returncode, 0); self.assertIn("has no line for unknown", p.stderr)
 
+    def test_the_table_of_what_conversions_used_keeps_an_empty_column(self):
+        # conversion-used.tsv as run_termination.py writes it: ended_by is empty where the conversion ended by itself.
+        # The tab stays, and run.py reads the columns by their names: nothing moves to another column.
+        with tempfile.TemporaryDirectory() as d:
+            mlir, out = os.path.join(d, "mlir"), os.path.join(d, "out")
+            os.makedirs(mlir); put(os.path.join(mlir, "quick.mlir"), "")
+            driver = os.path.join(d, "driver")
+            put(driver, "#!/bin/sh\necho '[{\"verdict\": \"PROVEN_TERMINATING\", \"reason\": \"r\"}]'\n", 0o755)
+            head = ["name", "status", "cpu_seconds", "wall_seconds", "ended_by", "peak_memory_bytes", "cpu_limit", "wall_limit"]
+            c = {"name": "quick", "status": "converted", "cpu_seconds": "1.25", "wall_seconds": "1.50", "ended_by": "",
+                 "peak_memory_bytes": 4096, "cpu_limit": 4, "wall_limit": 60}
+            line = "\t".join(str(c[k]) for k in head)          # the expression of run_termination.py
+            self.assertEqual(line, "quick\tconverted\t1.25\t1.50\t\t4096\t4\t60")
+            self.assertEqual(len(line.split("\t")), len(head))
+            used = os.path.join(d, "used.tsv"); put(used, "\t".join(head) + "\n" + line + "\n")
+            subprocess.run([sys.executable, os.path.join(HERE, "../../benchmarks/cook_wdk/run.py"), "--driver", driver, "--mlir", mlir,
+                            "--out", out, "--jobs", "1", "--cpu", "4", "--wall", "60", "--limiter", LIMITED, "--memory", "1GiB",
+                            "--cores", "1", "--used", used], check=True, capture_output=True)
+            got = {r["name"]: r for r in score.table(os.path.join(out, "results.tsv"))[1]}
+            self.assertEqual((got["quick"]["cpu_limit"], got["quick"]["wall_limit"]), ("2.75", "58.5"))
+
+    def test_a_timeout_of_the_witness_export_has_a_bucket_of_its_own(self):
+        w = dict.fromkeys(score.WITNESS, "")
+        r = {"outcome": "TIMEOUT", "seconds": "0.10", "timed_out": "cpu",
+             "reason": "witness: ended at the limit of CPU time (3.5 left to it by the conversion and the analysis), after 3.52 s of CPU time; "
+                       "the analysis had said REFUTED_NONTERMINATING"}
+        row = score.row_of("A", "x/t.c", "false", r, w)
+        self.assertEqual((row["bucket"], row["answer"]), ("Timeout in the witness export (CPU limit)", "unknown"))
+        self.assertEqual(score.row_of("A", "x/t.c", "false", {**r, "timed_out": "wall"}, w)["bucket"], "Timeout in the witness export (wall limit)")
+
     def test_a_timeout_of_the_conversion_has_a_bucket_of_its_own(self):
         w = dict.fromkeys(score.WITNESS, "")
         r = {"outcome": "TIMEOUT", "seconds": "0.00", "timed_out": "cpu", "reason": "conversion: ended at the limit of CPU time (900 s), after 900.04 s of CPU time"}

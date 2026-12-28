@@ -587,10 +587,67 @@ std::string toJSON(const SemanticProgram &program, const TerminationResult &resu
                                       {"invariants", std::move(invariants)},
                                       {"levels", std::move(levels)}};
   }
-  if (result.witness)
-    out["witness"] = json::Object{{"entry", entryJSON(result.witness->entry)},
-                                  {"prefix", (int64_t)result.witness->prefix},
-                                  {"period", (int64_t)result.witness->period}};
+  if (result.witness) {
+    json::Object witness{{"entry", entryJSON(result.witness->entry)},
+                         {"prefix", (int64_t)result.witness->prefix},
+                         {"period", (int64_t)result.witness->period}};
+    // For whoever writes the run down outside (scripts/svcomp/witness.py): what each
+    // parameter of the entry is, and the values the pure input calls return in the order
+    // of the run, the prefix and then one period. Printed from the verdict, after the
+    // fact: the run is done again, and where it does not go as the witness says nothing
+    // is printed. A call returns the value of its Input parameter each time its block is
+    // left (StateVar::PendingInput); the calls of a block are in the order of its ops.
+    json::Array kinds;
+    for (const Parameter &p : program.parameters)
+      kinds.push_back(p.kind == Parameter::Input ? "input"
+                      : p.kind == Parameter::Dimension ? "dimension" : "scalar");
+    witness["parameter_kinds"] = std::move(kinds);
+    const NonterminationWitness &w = *result.witness;
+    RunLimits limits;
+    std::string error;
+    auto config = initialConfiguration(program, w.entry, limits, error);
+    // At most this many values are printed; a longer run prints none.
+    const uint64_t most = 1u << 20;
+    if (config && w.prefix + w.period <= most) {
+      std::vector<std::vector<const StateVar *>> calls(program.locationCount + 1);
+      bool known = true;
+      for (const StateVar &s : program.state)
+        if (s.kind == StateVar::PendingInput) {
+          if (s.location < calls.size() && s.input < w.entry.parameters.size())
+            calls[s.location].push_back(&s);
+          else
+            known = false;
+        }
+      for (auto &list : calls)
+        llvm::sort(list, [](const StateVar *a, const StateVar *b) {
+          return a->position < b->position;
+        });
+      json::Array prefix, period;
+      for (uint64_t i = 0; known && i < w.prefix + w.period; ++i) {
+        if (config->location >= calls.size()) {
+          known = false;
+          break;
+        }
+        unsigned from = config->location;
+        if (from == program.exitLocation() ||
+            stepConfiguration(program, w.entry, *config).stopped) {
+          known = false;
+          break;
+        }
+        for (const StateVar *s : calls[from]) {
+          llvm::SmallString<32> digits;
+          w.entry.parameters[s->input].toStringUnsigned(digits, 10);
+          (i < w.prefix ? prefix : period).push_back(digits.str().str());
+          if (prefix.size() + period.size() > most)
+            known = false;
+        }
+      }
+      if (known)
+        witness["inputs"] = json::Object{{"prefix", std::move(prefix)},
+                                         {"period", std::move(period)}};
+    }
+    out["witness"] = std::move(witness);
+  }
 
   if (result.recurrence) {
     const RecurrentSetWitness &w = *result.recurrence;
@@ -608,7 +665,13 @@ std::string toJSON(const SemanticProgram &program, const TerminationResult &resu
       cuts.push_back((int64_t)cut);
     for (const auto &[cut, term] : w.sets)
       sets.push_back(json::Object{{"cut", (int64_t)cut}, {"term", rankedTerm(term)}});
+    // What each parameter is, as for a replayed witness above.
+    json::Array kinds;
+    for (const Parameter &p : program.parameters)
+      kinds.push_back(p.kind == Parameter::Input ? "input"
+                      : p.kind == Parameter::Dimension ? "dimension" : "scalar");
     out["recurrent_set"] = json::Object{{"parameters", std::move(parameters)},
+                                        {"parameter_kinds", std::move(kinds)},
                                         {"fill", std::move(fill)},
                                         {"cuts", std::move(cuts)},
                                         {"entry_path", transitionList(program, w.entryPath)},

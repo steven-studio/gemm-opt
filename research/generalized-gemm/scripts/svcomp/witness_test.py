@@ -87,7 +87,7 @@ class Export(unittest.TestCase):
             property=None, data_model="LP64", witness_out=os.path.join(self.dir.name, "w.yml"),
             evidence_out=os.path.join(self.dir.name, "e.json"), format_version="2.1",
             uuid="00000000-0000-4000-8000-000000000000", creation_time="2026-12-19T00:00:00Z",
-            producer_version="t")
+            producer_version="t", clang_dir=None, work=None, events=1 << 20, seconds=20, conversion_note="")
         for key, value in more.items():
             setattr(a, key, value)
         if os.path.exists(a.witness_out):
@@ -249,6 +249,130 @@ class Check(unittest.TestCase):
             {"invariant": {"type": "loop_invariant", "value": "1",
                            "location": {"file_name": "p.c", "line": 5, "column": 2}}})))
         self.assertTrue(witness.check([], None, None)[0])
+
+
+CLANG = os.environ.get("GG_CLANG_DIR", "/usr/lib/llvm-18/bin")
+TWO_LOOPS = """extern int __VERIFIER_nondet_int(void);
+int main(void) {
+  int i = 0, n = 0, x;
+  while (i < 3) { i = i + 1; }
+  do { i = i - 1; } while (i > 0);
+  x = __VERIFIER_nondet_int();
+again:
+  if (n < 2) { n = n + 1; }
+  if (x > 0) { goto again; }
+  return 0;
+}
+"""
+
+
+def replayed(prefix, period, kinds=("input",), parameters=("5",), memory=()):
+    return {"function": "f", "verdict": "REFUTED_NONTERMINATING", "reason": "exact replay",
+            "witness": {"entry": {"parameters": list(parameters), "memory": list(memory)}, "prefix": 1,
+                        "period": 1, "parameter_kinds": list(kinds),
+                        "inputs": {"prefix": list(prefix), "period": list(period)}}}
+
+
+class Cycle(unittest.TestCase):
+    """cycle.py: the branches of a run of the C program, and the witness witness.py writes from them."""
+
+    def setUp(self):
+        import cycle
+        self.cycle = cycle
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.program = os.path.join(self.dir.name, "p.c")
+        with open(self.program, "w") as f:
+            f.write(TWO_LOOPS)
+
+    def export(self, report, **more):
+        path = os.path.join(self.dir.name, "r.json")
+        with open(path, "w") as f:
+            json.dump([report], f)
+        work = tempfile.mkdtemp(dir=self.dir.name)
+        a = types.SimpleNamespace(
+            report=path, function=None, program=self.program, program_name="p.c", property=None,
+            data_model="LP64", witness_out=os.path.join(work, "w.yml"), evidence_out=None,
+            format_version="2.1", uuid="00000000-0000-4000-8000-000000000000",
+            creation_time="2026-12-19T00:00:00Z", producer_version="t", clang_dir=CLANG,
+            work=os.path.join(work, "replay"), events=1 << 14, seconds=5, conversion_note="")
+        for key, value in more.items():
+            setattr(a, key, value)
+        return witness.export(a), a
+
+    def test_what_is_recorded(self):
+        text, sites = self.cycle.instrument(TWO_LOOPS + "#define X if (y) z\nvoid f(void) { while (1) { for (;;) {} } "
+                                                        "for (int k = 0; k < 2; k++) {} }\n")
+        self.assertEqual([(s["keyword"], TWO_LOOPS[s["offset"]:s["offset"] + 2]) for s in sites[:4]],
+                         [("while", "wh"), ("do", "do"), ("if", "if"), ("if", "if")])
+        self.assertEqual([s["keyword"] for s in sites[4:]], ["for"])       # no literal, no directive, no empty condition
+        self.assertEqual(text.count("\n"), TWO_LOOPS.count("\n") + 2)       # no line added
+        self.assertIn("while (__gg_b(0,(i < 3)!=0))", text)
+        self.assertIn("while (__gg_b(1,(i > 0)!=0));", text)
+        self.assertIn("for (int k = 0;__gg_b(4,( k < 2)!=0); k++)", text)
+        self.assertIn("#define X if (y) z", text)
+
+    def test_the_period_and_the_statement(self):
+        # site 1 is evaluated 1, 1, 0 and then 0 for ever; site 0 is true for ever: the simplest is site 0
+        events = self.cycle.array.array("i", [5, 3, 3, 1] + [2, 1] * 5000)
+        sites = [{"id": 0, "keyword": "if", "offset": 5, "usable": True},
+                 {"id": 1, "keyword": "if", "offset": 0, "usable": True},
+                 {"id": 2, "keyword": "while", "offset": 8, "usable": True}]
+        result = {"end": "EVENTS", "events": events, "calls": 0, "sites": sites, "text": "if\n  if  while"}
+        chosen = self.cycle.choose(result)
+        self.assertEqual((chosen["line"], chosen["column"], chosen["stem"], chosen["cycle"]), (2, 3, [], [1]))
+        self.assertEqual((chosen["run_prefix"], chosen["run_period"]), (3, 2))
+        sites[0]["usable"] = False                                         # then site 1, with its two values before
+        chosen = self.cycle.choose(result)
+        self.assertEqual((chosen["line"], chosen["stem"], chosen["cycle"]), (1, [1, 1], [0]))
+        self.assertIn("no period seen", self.cycle.choose(dict(result, events=events[:9] + self.cycle.array.array(
+            "i", range(100, 300))))["reason"])
+        self.assertIn("the program ended", self.cycle.choose(dict(result, end="ENDED"))["reason"])
+        self.assertIn("still going", self.cycle.choose(dict(result, end="SECONDS"))["reason"])
+
+    @unittest.skipUnless(os.path.exists(os.path.join(CLANG, "clang")), "no clang at " + CLANG)
+    def test_a_program_of_several_loops_and_a_goto(self):
+        status, a = self.export(replayed(["5"], []))
+        self.assertEqual((status["witness"], status["location"], status["statement"]), ("violation", "9:3", "if"))
+        self.assertEqual((status["stem_segments"], status["cycle_segments"]), (0, 1))
+        data = open(a.program, "rb").read()
+        self.assertEqual(witness.check(witness.load(a.witness_out), data.decode(), hashlib.sha256(data).hexdigest()),
+                         ([], "violation"))
+        waypoint = witness.load(a.witness_out)[0]["content"][0]["segment"][0]["waypoint"]
+        self.assertEqual((waypoint["constraint"], waypoint["action"]), ({"value": "true"}, "cycle"))
+        self.assertTrue(os.path.exists(os.path.join(a.work, "events.bin")))   # the run is kept
+        # the run with another input ends: no witness, and why
+        status, a = self.export(replayed(["0"], []))
+        self.assertEqual(status["witness"], "none")
+        self.assertIn("the program ended after 9 recorded conditions and 1 input calls", status["reason"])
+        # more calls than the replay has values
+        status, a = self.export(replayed([], []))
+        self.assertIn("asked for more input values", status["reason"])
+        # memory in the entry: not started
+        status, a = self.export(replayed(["5"], [], memory=[{"shape": [1], "cells": ["0"]}]))
+        self.assertIn("1 memory roots", status["reason"])
+        # no --clang-dir: as before 2026-12-29
+        status, a = self.export(replayed(["5"], []), clang_dir=None)
+        self.assertIn("was not done again", status["reason"])
+
+    @unittest.skipUnless(os.path.exists(os.path.join(CLANG, "clang")), "no clang at " + CLANG)
+    def test_the_scalars_of_the_entry(self):
+        note = "__VERIFIER_nondet_int() outside every cycle: parameter %nd.__VERIFIER_nondet_int1"
+        report = replayed([], [], kinds=("scalar",), parameters=("7",))
+        status, a = self.export(report, conversion_note=note)       # the scalar is the first input
+        self.assertEqual((status["witness"], status["location"]), ("violation", "9:3"))
+        self.assertIn("taken as the first values the input calls return", status["note"])
+        status, a = self.export(report)                             # a local: the call has no value
+        self.assertIn("asked for more input values", status["reason"])
+        report = replayed([], [], kinds=("scalar", "scalar"), parameters=("7", "1"))
+        status, a = self.export(report, conversion_note=note)       # one of each: not known which
+        self.assertIn("which is which is not in the report", status["reason"])
+        set_ = {"function": "f", "verdict": "REFUTED_NONTERMINATING", "reason": "a recurrent set",
+                "recurrent_set": {"parameters": ["3", "3"], "parameter_kinds": ["input", "input"], "fill": []}}
+        status, a = self.export(set_)                               # a recurrent set, every input the same value
+        self.assertEqual((status["witness"], status["location"]), ("violation", "9:3"))
+        set_["recurrent_set"]["parameters"] = ["3", "4"]
+        self.assertIn("return different values", self.export(set_)[0]["reason"])
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ the JSON the driver printed and never changes a verdict.
                       --witness-out WITNESS.yml [--evidence-out EVIDENCE.json]
                       [--format-version 2.1] [--uuid U] [--creation-time T]
                       [--producer-version V]
+                      [--clang-dir DIR --work DIR [--conversion-note TEXT]]
     witness.py check WITNESS.yml [--program FILE.c]
 
 The format is that of https://gitlab.com/sosy-lab/benchmarking/sv-witnesses (read at
@@ -18,13 +19,27 @@ C program. The analysis runs on MLIR and has neither C locations nor C names, so
   * PROVEN_TERMINATING: a correctness witness (`invariant_set`) with an EMPTY content. It
     is valid by the format, which does not ask a witness to be useful; a validator learns
     nothing from it. The rank and the invariants are not translated to C.
-  * REFUTED_NONTERMINATING: a violation witness (`violation_sequence`) of one cycle
-    segment, a `branching` waypoint with the constraint `true` at the `while` of the
-    program, ONLY where the program has exactly one `while`, and no `for`, `do` or `goto`
-    (comments and literals apart): then every infinite run passes that condition as true
-    infinitely often, the importer having refused recursion. No stem is written: the
-    entry values of the replay are parameters of the MLIR function, not C locations.
-    Any other program gets no witness, and the reason is printed.
+  * REFUTED_NONTERMINATING: a violation witness (`violation_sequence`) of `branching`
+    waypoints at ONE statement of the program, in segments of one waypoint each: follow
+    segments (the stem) for its evaluations before the run repeats, then cycle segments
+    for one period of it. A waypoint has to be passed whenever its statement is evaluated
+    while its segment is the current one (Witness-Format.md, "Waypoint Actions"), so the
+    segments are the values of that one condition over the whole run, in order.
+      - The program has exactly one `while` and no `for`, `do` or `goto` (comments and
+        literals apart), and its condition is not an integer literal: one cycle segment,
+        the constraint `true` at that `while`. Every infinite run passes that condition
+        as true each time, the importer having refused recursion. No run is needed.
+      - Any other program, with --clang-dir and --work: the run the analysis replayed is
+        done again on the C program (cycle.py: the program is compiled with its `if`,
+        `while`, `do` and `for` conditions recorded, and run with the input values of the
+        replay), and the statement of its period that needs the fewest segments is
+        written. This is a second run, outside the analysis: what it shows is that the C
+        program, run so, repeated the same conditions for as long as it was watched. The
+        witness is a claim for a validator, as every witness is. Measured 2026-12-29:
+        UAutomizer 0.3.2 cannot match a waypoint at `while (1)` ("waypoints that could not
+        be matched"), and confirms one at an `if` of the cycle.
+      - Where neither gives a statement there is no witness, and the reason is printed:
+        cycle.py lists what it cannot do.
   * Any other verdict: no witness.
 
 What the analysis has as evidence (cuts, ranks, invariants, obligations; the replayed
@@ -204,6 +219,20 @@ def single_while(text):
     return position(text, offset), ""
 
 
+def constant_while(text):
+    """Whether the condition of the first `while` is an integer literal."""
+    code = blank(text)
+    m = re.search(r"\bwhile\s*\(", code)
+    if not m:
+        return False
+    depth, i = 0, m.end() - 1
+    for j in range(i, len(code)):
+        depth += (code[j] == "(") - (code[j] == ")")
+        if depth == 0:
+            return bool(re.fullmatch(r"[\s(]*-?(0[xX][0-9a-fA-F]+|\d+)[uUlL]*[\s)]*", code[i + 1:j]))
+    return False
+
+
 # ---- Export ---------------------------------------------------------------------------
 
 def evidence_of(report):
@@ -296,16 +325,51 @@ def export(a):
         status.update(witness="correctness", invariants=0,
                       note="empty content: the rank and invariants are not translated to C")
     elif verdict == "REFUTED_NONTERMINATING":
+        location = {"file_name": name}
         where, why = single_while(program)
-        if where is None:
-            return dict(status, witness="none", reason=why)
-        waypoint = {"type": "branching", "constraint": {"value": "true"},
-                    "location": {"file_name": name, "line": where[0], "column": where[1]},
-                    "action": "cycle"}
-        entry = {"entry_type": "violation_sequence", "metadata": metadata,
-                 "content": [{"segment": [{"waypoint": waypoint}]}]}
-        status.update(witness="violation", cycle_segments=1, stem_segments=0,
-                      location=f"{where[0]}:{where[1]}")
+        constant = where is not None and constant_while(program)
+        chosen = None
+        if where is None or constant:
+            # No one `while` to name, or one whose condition is a literal (a validator has no
+            # branch to match there): the run of the replay, done again on the C program.
+            if not a.clang_dir or not a.work:
+                again = "the run was not done again on the C program: no --clang-dir and --work"
+            else:
+                import cycle
+                chosen = cycle.from_report(report, a.program, a.data_model, a.clang_dir, a.work,
+                                           a.events, a.seconds, a.conversion_note)
+                again = chosen.get("reason")
+                if again:
+                    chosen = None
+            if chosen is None and where is None:
+                return dict(status, witness="none", reason=why + "; and " + again)
+        more = {}
+        if chosen is None:
+            at = where
+            segments = [("cycle", "true", where)]
+            more.update(method="the one `while` of the program")
+            if constant:
+                more.update(note="its condition is a literal; " + again)
+        else:
+            at = (chosen["line"], chosen["column"])
+            word = lambda v: "true" if v else "false"
+            segments = [("follow", word(v), at) for v in chosen["stem"]] + \
+                       [("cycle", word(v), at) for v in chosen["cycle"]]
+            more.update(method="the run of the replay, done again on the C program",
+                        statement=chosen["keyword"], recorded_conditions=chosen["recorded"],
+                        run_period=chosen["run_period"], periods_seen=chosen["periods_seen"],
+                        input_calls=chosen["input_calls"], run_ended_by=chosen["run_ended_by"])
+            if chosen.get("entry"):
+                more.update(note=chosen["entry"])
+        content = [{"segment": [{"waypoint": {
+            "type": "branching", "constraint": {"value": value},
+            "location": dict(location, line=at[0], column=at[1]), "action": action}}]}
+            for action, value, at in segments]
+        entry = {"entry_type": "violation_sequence", "metadata": metadata, "content": content}
+        status.update(witness="violation",
+                      cycle_segments=sum(1 for s in segments if s[0] == "cycle"),
+                      stem_segments=sum(1 for s in segments if s[0] == "follow"),
+                      location=f"{at[0]}:{at[1]}", **more)
     else:
         return dict(status, witness="none", reason=f"no witness for the verdict {verdict}")
     lines = dump([entry])
@@ -543,6 +607,12 @@ def main():
     e.add_argument("--uuid")
     e.add_argument("--creation-time")
     e.add_argument("--producer-version", default="unknown")
+    e.add_argument("--clang-dir", help="with --work: for an answer false, the run of the replay is "
+                                       "done again on the C program where that is needed (cycle.py)")
+    e.add_argument("--work", help="a directory for the files of that run; they are kept")
+    e.add_argument("--conversion-note", default="", help="the notes of convert.py for the program")
+    e.add_argument("--events", type=int, default=1 << 20)
+    e.add_argument("--seconds", type=int, default=20)
     c = sub.add_parser("check")
     c.add_argument("witness")
     c.add_argument("--program")

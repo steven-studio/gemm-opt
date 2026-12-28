@@ -33,10 +33,13 @@
 # SUBSETS (default main): main is the 49 directories below, the 1044 tasks of the runs of the release candidates.
 #   other: the 9 directories of ECA, Floats, ProductLines and Sequentialized, the 1104 tasks of the official
 #   sub-category Other that main does not hold (SV_BENCHMARKS has to hold these directories).
+#   all: both, 2148 tasks in one run (SV_BENCHMARKS has to hold the 58 directories).
 # TASK_BUDGET=1 (not set: not used; needs TASK_MEMORY): CPU and WALL are the limits of a task's conversion and
 #   analysis together (run_termination.py --task-budget): each program is converted in a control group of its own
 #   and its analysis gets what is left. Not set, as in the runs of the release candidates: the conversion has no
-#   limit and its time is not recorded.
+#   limit and its time is not recorded. With it the witness of an answer is written within the same limits, too
+#   (witness.py under limited.py with what the conversion and the analysis left): a task whose witness export a
+#   limit ends has no answer.
 #
 # Fixed here, as in the run of the release candidate: GG_TERM_BIT_INVARIANTS=1; convert.py with
 # --signed-overflow stop --calls inline --recursion loop --arrays scalars --cells typed --allocas arguments
@@ -61,8 +64,7 @@ PRP=$B/properties/termination.prp; PRP_WANT=${PROPERTY_SHA256:-1e9ed9441e9f77685
 PRP_IS=$(sha256sum "$PRP" 2>/dev/null | cut -d' ' -f1)
 [ "$PRP_IS" = "$PRP_WANT" ] || { echo "formal_run.sh: $PRP has SHA-256 ${PRP_IS:-(no such file)}, not $PRP_WANT"; exit 2; }
 S=$RC/research/generalized-gemm/scripts/svcomp
-case "${SUBSETS:-main}" in
-main) LIST=(
+MAIN=(
   "Arrays.array-examples=$B/array-examples/*.yml"
   "Arrays.array-industry-pattern=$B/array-industry-pattern/*.yml"
   "Arrays.array-memsafety=$B/array-memsafety/*.yml"
@@ -112,8 +114,8 @@ main) LIST=(
   "Recursive.recursified_loop-simple=$B/recursified_loop-simple/*.yml"
   "Recursive.recursive=$B/recursive/*.yml"
   "Recursive.recursive-simple=$B/recursive-simple/*.yml"
-) ;;
-other) LIST=(
+)
+OTHER=(
   "ECA.eca-rers2012=$B/eca-rers2012/*.yml"
   "ECA.psyco=$B/psyco/*.yml"
   "Floats.float-benchs=$B/float-benchs/*.yml"
@@ -123,8 +125,12 @@ other) LIST=(
   "Sequentialized.seq-mthreaded=$B/seq-mthreaded/*.yml"
   "Sequentialized.seq-pthread=$B/seq-pthread/*.yml"
   "Sequentialized.systemc=$B/systemc/*.yml"
-) ;;
-*) echo "formal_run.sh: SUBSETS=${SUBSETS} is neither main nor other"; exit 2 ;;
+)
+case "${SUBSETS:-main}" in
+main) LIST=("${MAIN[@]}") ;;
+other) LIST=("${OTHER[@]}") ;;
+all) LIST=("${MAIN[@]}" "${OTHER[@]}") ;;
+*) echo "formal_run.sh: SUBSETS=${SUBSETS} is none of main, other, all"; exit 2 ;;
 esac
 [ -z "${TASK_BUDGET:-}" ] || [ "$TASK_BUDGET" = 1 ] || { echo "formal_run.sh: TASK_BUDGET is 1 or not set"; exit 2; }
 [ -z "${TASK_BUDGET:-}" ] || [ -n "${TASK_MEMORY:-}" ] || { echo "formal_run.sh: TASK_BUDGET=1 needs TASK_MEMORY (the conversion runs in the control group of the task)"; exit 2; }

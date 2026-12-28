@@ -54,6 +54,13 @@ per task, conversion_cpu_seconds, conversion_wall_seconds, conversion_ended_by,
 conversion_peak_memory_bytes, task_cpu_seconds (conversion and analysis) and task_cpu_limit; cpu_seconds,
 wall_seconds, cpu_limit and wall_limit stay those of the analysis. OUT/NAME/conversion/BASE/ keeps the
 limiter's record, the converter's output and what it parsed; OUT/NAME/conversion-used.tsv is the table.
+With --witness the witness of an answer is written within the same limits: witness.py runs under
+limited.py with what the conversion and the analysis left of --cpu and of --wall (for an answer false it
+may compile and run the C program: cycle.py). Where a limit ends it, or less than a second is left, the
+task has no answer: outcome TIMEOUT (bucket "Timeout in the witness export (CPU limit)"), OUT_OF_MEMORY
+or NOT_LIMITED, with what the analysis had said kept in the reason. tasks.tsv: witness_cpu_seconds,
+witness_wall_seconds, witness_ended_by; task_cpu_seconds is the sum of the three steps. The validator is
+not part of the task: it has the limits of a validator, as before.
 
 A run that is interrupted keeps what it did: OUT/scored.tsv has a line for every task done,
 OUT/NAME/results.partial.tsv a line for every program analysed, and `score.py rebuild OUT NEW`
@@ -108,6 +115,9 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--wall", type=float, default=60)
     ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--only", help="a file of tasks, one a line as DIRECTORY/FILE.c (the column task of scored.tsv): "
+                                   "only these are run, the others of the subsets are listed in left-out.tsv. "
+                                   "For a sample; such a run is not a run of the benchmark")
     ap.add_argument("--witness", action="store_true", help="write and check witnesses")
     ap.add_argument("--witnesslint", help='the official linter, e.g. "venv/bin/python linter/witnesslinter.py"')
     ap.add_argument("--signed-overflow", choices=["wrap", "stop"], default="wrap",
@@ -162,6 +172,7 @@ def main():
         scripts=[os.path.abspath(__file__), os.path.join(HERE, "provenance.py"), exporter,
                  os.path.join(cook, "run.py"), os.path.join(cook, "convert.py")]
                 + ([os.path.join(HERE, "conversion.py")] if a.task_budget else [])
+                + ([os.path.join(HERE, "cycle.py")] if a.witness else [])
                 + [w for w in score_words + validator_words
                    if os.path.isfile(w) and w.endswith((".py", ".sh"))] + a.scoring_file
                 + ([os.path.join(HERE, "limited.py")] if a.task_memory or any(os.path.basename(w) == "validate_uautomizer.py" for w in validator_words) else [])
@@ -171,7 +182,13 @@ def main():
         "cpu_seconds": a.cpu or "none", "wall_seconds": a.wall,
         "memory": a.task_memory or "none (no control group: RLIMIT_CPU of the driver process only)",
         "cores": a.task_cores if a.task_memory else "none", "conversion_in_the_budget": bool(a.task_budget),
+        "witness_in_the_budget": bool(a.task_budget and a.witness),
         "what_the_limits_hold_for": (
+            "the conversion (C to MLIR), the analysis and the writing of the witness of a task together: the "
+            "conversion in a control group of its own with these limits, the analysis with what the conversion left of "
+            "the CPU time and of the wall time, the witness export with what both left; the memory limit is that of "
+            "each step. The validation of a witness is not part of the task"
+            if a.task_budget and a.witness else
             "the conversion (C to MLIR) and the analysis of a task together: the conversion in a control group of its "
             "own with these limits, the analysis with what the conversion left of the CPU time and of the wall time"
             if a.task_budget else
@@ -186,6 +203,10 @@ def main():
     rows = []
     started = time.time()
     left_out = []
+    only = None
+    if a.only:
+        with open(a.only) as f:
+            only = {line.strip() for line in f if line.strip()}
     for item in a.subsets:
         name, pattern = item.split("=", 1)
         out = os.path.join(a.out, name); mlir = os.path.join(out, "mlir")
@@ -204,6 +225,9 @@ def main():
                 left_out.append(f"{name}\t{yml}\tno expected verdict for termination, or more than one input file")
                 continue
             source = os.path.join(os.path.dirname(yml), y["input_files"])
+            if only is not None and os.path.relpath(source, os.path.dirname(os.path.dirname(source))) not in only:
+                left_out.append(f"{name}\t{yml}\tnot in --only {a.only}")
+                continue
             base = os.path.splitext(os.path.basename(source))[0]
             assert base not in tasks, base
             tasks[base] = (source, want[0]["expected_verdict"], y["options"]["data_model"])
@@ -342,25 +366,77 @@ def main():
             answer = {"PROVEN_TERMINATING": "true", "REFUTED_NONTERMINATING": "false"}.get(r["outcome"], "unknown")
             want = "true" if expected else "false"
             w = {"witness": "", "own_check": "", "witnesslint": "", "witness_note": "", "validation": ""}
+            wtime = {"witness_cpu_seconds": "", "witness_wall_seconds": "", "witness_ended_by": ""}
             used = {}  # what the validator's process tree used, where its wrapper recorded it (limits.json)
             if a.witness and answer != "unknown":
                 wdir = os.path.join(out, "witnesses"); os.makedirs(wdir, exist_ok=True)
                 target = os.path.join(wdir, base + ".yml")
                 if os.path.exists(target):
                     os.remove(target)
-                made = subprocess.run(
-                    [sys.executable, exporter, "export", "--report", os.path.join(out, "raw", base + ".json"),
-                     "--program", source, "--program-name", os.path.basename(source), "--property", prp,
-                     "--data-model", model, "--witness-out", target,
-                     "--evidence-out", os.path.join(wdir, base + ".evidence.json"),
-                     "--producer-version", version], capture_output=True, text=True)
-                try:
-                    status = __import__("json").loads(made.stdout)
-                except ValueError:
-                    status = {"witness": "none", "reason": "exporter failed: " + made.stderr.strip()[-200:]}
+                export = [sys.executable, exporter, "export", "--report", os.path.join(out, "raw", base + ".json"),
+                          "--program", source, "--program-name", os.path.basename(source), "--property", prp,
+                          "--data-model", model, "--witness-out", target,
+                          "--evidence-out", os.path.join(wdir, base + ".evidence.json"),
+                          "--producer-version", version,
+                          # for an answer false: the run of the replay again on the C program (cycle.py)
+                          "--clang-dir", a.clang_dir, "--work", os.path.join(wdir, base + ".replay"),
+                          "--conversion-note", notes.get(base, ("", ""))[1]]
+                if a.task_budget:
+                    # the witness is part of the answer: it is written in what the conversion and the
+                    # analysis left of the limits of the task, in a control group as they were
+                    spent_cpu = float(c["cpu_seconds"] or 0) + float(r.get("cpu_seconds") or 0)
+                    spent_wall = float(c["wall_seconds"] or 0) + float(r["seconds"] or 0)
+                    left = {"cpu": int((a.cpu - spent_cpu) * 100) / 100, "wall": int((a.wall - spent_wall) * 100) / 100}
+                    record = os.path.join(wdir, base + ".export.limits.json")
+                    over = [k for k in ("cpu", "wall") if left[k] < 1]
+                    wused = {}
+                    if over:
+                        ended, why = over[0], f"witness: not started: the conversion and the analysis left {left[over[0]]:g} s of the {over[0]} limit"
+                        text = ""
+                    else:
+                        made = subprocess.run(
+                            [sys.executable, os.path.join(HERE, "limited.py"), "--record", record, "--cpu", str(left["cpu"]),
+                             "--wall", str(left["wall"]), "--memory", a.task_memory, "--cores", str(a.task_cores),
+                             "--stdout", os.path.join(wdir, base + ".export.txt"), "--"] + export,
+                            capture_output=True, text=True, errors="replace")
+                        try:
+                            wused = json.load(open(record))
+                            ended = wused.get("terminated_by") or ""
+                            why = (f"witness: ended at the limit of {'CPU time' if ended == 'cpu' else 'wall time' if ended == 'wall' else 'memory'}"
+                                   f" ({left[ended] if ended in left else a.task_memory} left to it by the conversion and the analysis),"
+                                   f" after {float(wused.get('cpu_seconds') or 0):.2f} s of CPU time") if ended else ""
+                        except (OSError, ValueError):
+                            ended, why = "not limited", ("witness: the limits could not be put in place, nothing was written: "
+                                                         + (made.stderr.strip().splitlines() or ["no record"])[-1][:200])
+                        try:
+                            text = open(os.path.join(wdir, base + ".export.txt")).read()
+                        except OSError:
+                            text = ""
+                    wtime = {"witness_cpu_seconds": f"{float(wused.get('cpu_seconds') or 0):.2f}",
+                             "witness_wall_seconds": f"{float(wused.get('wall_seconds') or 0):.2f}",
+                             "witness_ended_by": ended or "itself"}
+                    if ended:
+                        # no witness in the limits of the task: no answer, as a verifier that a limit ends has none
+                        if os.path.exists(target):
+                            os.remove(target)
+                        r = dict(r, outcome={"cpu": "TIMEOUT", "wall": "TIMEOUT", "memory": "OUT_OF_MEMORY"}.get(ended, "NOT_LIMITED"),
+                                 reason=why + f"; the analysis had said {r['outcome']}", timed_out=ended)
+                        answer = "unknown"
+                        status = {"witness": "", "reason": ""}
+                    else:
+                        try:
+                            status = json.loads(text)
+                        except ValueError:
+                            status = {"witness": "none", "reason": "exporter failed: " + text.strip()[-200:]}
+                else:
+                    made = subprocess.run(export, capture_output=True, text=True)
+                    try:
+                        status = json.loads(made.stdout)
+                    except ValueError:
+                        status = {"witness": "none", "reason": "exporter failed: " + made.stderr.strip()[-200:]}
                 w["witness"] = status.get("witness", "none")
                 w["witness_note"] = status.get("reason") or status.get("note") or status.get("location", "")
-                if w["witness"] != "none":
+                if w["witness"] not in ("none", ""):
                     own = subprocess.run([sys.executable, exporter, "check", target, "--program", source],
                                          capture_output=True, text=True)
                     w["own_check"] = "ok" if own.returncode == 0 else "faulty: " + own.stdout.strip()[:200]
@@ -397,7 +473,8 @@ def main():
                    "conversion_cpu_seconds": c["cpu_seconds"] if c else "", "conversion_wall_seconds": c["wall_seconds"] if c else "",
                    "conversion_ended_by": ((c["ended_by"] or "itself") if c["cpu_seconds"] != "" else c["ended_by"]) if c else "",
                    "conversion_peak_memory_bytes": c["peak_memory_bytes"] if c else "",
-                   "task_cpu_seconds": f"{float(c['cpu_seconds']) + float(r.get('cpu_seconds') or 0):.2f}"
+                   **wtime,
+                   "task_cpu_seconds": f"{float(c['cpu_seconds']) + float(r.get('cpu_seconds') or 0) + float(wtime['witness_cpu_seconds'] or 0):.2f}"
                    if c and c["cpu_seconds"] != "" else "",
                    "task_cpu_limit": a.cpu if c else "",
                    "witness": w["witness"], "witness_own_check": w["own_check"],

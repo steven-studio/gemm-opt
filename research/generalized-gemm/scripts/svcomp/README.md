@@ -34,6 +34,34 @@ prefix and period, or the recurrent set) are written beside the witness, as JSON
   run does that, so the witness holds whenever the verdict does. It names no entry
   values: there is no stem.
 
+## Answers false of programs with several loops or `goto` (2026-12-29)
+
+Before, a violation witness was written only for a program of exactly one `while`: the analysis has no C
+locations, and that was the one case where a location follows from the text alone. `witness.py export
+--clang-dir DIR --work DIR` now does the run the analysis replayed again on the C program (`cycle.py`, its head
+says how and what it cannot do) and writes the values of one condition of that run's period. For that the
+driver's report has, since the same day, `witness.inputs` (the values the input calls return, in the order of
+the run, prefix and period), `witness.parameter_kinds` and `recurrent_set.parameter_kinds`
+(`TerminationAnalysis.cpp`; printed after the verdict, nothing of the analysis or of the checker is changed).
+Items 4 and 5 of the list below are still open as they are written there: no stem of assumptions, no full
+cycle, no location from the analysis itself.
+
+What a witness made so is: a claim that the C program has an infinite run on which that condition takes those
+values. What stands behind it is (a) the verdict of the analysis, on the MLIR, and (b) that the C program,
+compiled by clang at -O0 and run with the inputs of the replay, repeated the same conditions until it was
+stopped (2^20 recorded conditions by default). (b) is not a proof and is not checked by the checker. Where the
+C run ends or does not repeat, no witness is written and the reason says so: that is a disagreement between
+the replay on the MLIR and the C program run this way, and worth looking at.
+
+Measured 2026-12-29, on the 456 answers false of the two runs `rc2-formal-2026-12-24` and
+`rc2-other-1104-budget-formal-2026-12-28` (their MLIR given to the new driver again; outside this repository;
+the exporter alone, no limits): the verdict is the same on all 456; 442 witnesses (376 by the C run, 66 by the
+one `while`); before: 80. No witness, 14: 8 where the C program asks for more input values than the replay has
+(scalars of the entry that are locals read before they are written, not input calls); 3 entries with memory;
+2 where the C run ends; 1 recurrent set with different input values. UAutomizer 0.3.2 on 10 of the 336 of the
+second run (2 psyco, 3 systemc, 5 minepump; seed 20261229): `FALSE(TERM)` on 9, the validator's own memory
+limit (7 GB) on 1 (`transmitter.02.cil.c`).
+
 ## What was checked (2026-12-19)
 
 - `witness_test.py` (ctest `generalized-gemm-svcomp-witness`) and
@@ -240,7 +268,15 @@ Limits of what is recorded:
   limit ended the conversion and no analysis was started). `manifest.json` says which of the two a run was
   (`task_limits`). Every run before 2026-12-28, the runs of the release candidates among them, was made without:
   their conversions were not limited and not timed, so a table of such a run and one of a run with
-  `--task-budget` are under two different limits. Not limited in either: the witness export and the validator's
-  own limits, which are not part of the task's.
+  `--task-budget` are under two different limits. The validator has its own limits, which are not part of the
+  task's.
+- Since 2026-12-29, with `--task-budget` and `--witness`, the witness of an answer is written within the limits
+  of the task as well: `witness.py export` runs under `limited.py` with what the conversion and the analysis left
+  of the CPU time and of the wall time (`NAME/witnesses/TASK.export.limits.json`). Where a limit ends it, or less
+  than a second is left for it, the task has no answer (outcome `TIMEOUT`, bucket "Timeout in the witness export
+  (CPU limit)"; `OUT_OF_MEMORY`; `NOT_LIMITED`), with what the analysis had said kept in the reason.
+  `provenance/tasks.tsv`: `witness_cpu_seconds`, `witness_wall_seconds`, `witness_ended_by`; `task_cpu_seconds` is
+  the sum of the three steps; `manifest.json`: `task_limits.witness_in_the_budget`. The run of 2026-12-28 with
+  `--task-budget` (commit 4c7c2ef) did not limit the witness export. Without `--task-budget` it is not limited.
 - `limited.py` reads the group's CPU time every 0.05 s: a tree may be over its limit by what it
   uses in one such interval before it is killed.
