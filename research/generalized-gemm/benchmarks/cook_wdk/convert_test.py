@@ -6,7 +6,7 @@ what a read and a write by an index become. --recursion=loop: which functions LL
 call elimination is given, and which come back as loops. --cells=typed: which alloca of
 bytes become locals. --allocas=arguments: pointers as offsets, the forwarded store, the
 memory as an argument."""
-import importlib.util, os, re, unittest
+import importlib.util, os, re, subprocess, unittest
 
 spec = importlib.util.spec_from_file_location(
     "convert", os.path.join(os.path.dirname(os.path.abspath(__file__)), "convert.py"))
@@ -692,6 +692,66 @@ class Recursion(unittest.TestCase):
         self.assertIn("%k = alloca i32, align 4", bodies["main"])
         self.assertFalse(re.search(r"^attributes .*optnone", text, re.M))   # only while the passes ran
         self.assertFalse(re.search(r"\btail call\b", text))
+
+    def compiled(self, source):
+        return subprocess.run(["/usr/lib/llvm-18/bin/clang", "-x", "c", "-", "-S", "-emit-llvm", "-O0", "-Xclang", "-disable-O0-optnone",
+                               "-fno-discard-value-names", "-w", "-o", "-"], input=source, capture_output=True, text=True, check=True).stdout
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_what_follows_a_call_is_not_put_before_it(self):
+        # f(1) calls f(1) for ever and never comes to what is after the call. LLVM's tail call
+        # elimination puts that before the call, and there the run would end.
+        for after, looped in (("t = x + 2147483647;", []), ("t = 5 / (x - x);", []), ("", ["f"]), ("t = (unsigned)x + 5u;", ["f"])):
+            text = self.compiled("int f(int x) { int r, t; if (x <= 0) return 0; r = f(x); " + after + " return r; }\n"
+                                 "int main(void) { return f(1); }\n")
+            self.assertEqual(convert.loop_recursion(text, "/usr/lib/llvm-18/bin", "stop")[1], looped, after)
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_llvm_works_out_nothing_where_a_run_can_end(self):
+        text = "define i32 @main(i32 %x) {\n" + "\n".join("  " + l for l in (
+            "%a = add nsw i32 2147483647, 1", "%b = sdiv i32 0, %x", "%c = add i32 2147483647, 1", "%d = sub i32 %x, %a",
+            "%e = add nsw i32 %a, %d", "%f = mul nsw i32 %e, %c", "%g = srem i32 %f, %b", "ret i32 %g")) + "\n}\n"
+        plain = subprocess.run(["/usr/lib/llvm-18/bin/opt", "-S", "-passes=instsimplify", "-o", "-"], input=text, capture_output=True, text=True).stdout
+        self.assertNotIn("add nsw i32 2147483647, 1", plain)
+        kept = convert.opt_keeping_ends(text, "/usr/lib/llvm-18/bin", "-passes=instsimplify").stdout
+        self.assertEqual(convert.functions_of(kept)["main"], [
+            "%a = add nsw i32 2147483647, 1", "%b = sdiv i32 0, %x", "%d = sub i32 %x, %a", "%e = add nsw i32 %a, %d",
+            "%f = mul nsw i32 %e, -2147483648", "%g = srem i32 %f, %b", "ret i32 %g"])
+        self.assertNotIn("cv.ends", kept)
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/clang"), "no clang of LLVM 18")
+    def test_the_names_of_those_operations_are_no_names_of_the_program(self):
+        # a function of the program under such a name would come back from LLVM as that operation (for
+        # Linux, as the runner has it: for Windows clang writes the name with a mark before it)
+        import tempfile
+        plain_run = convert.run
+        self.addCleanup(setattr, convert, "run", plain_run)
+        convert.run = lambda cmd: plain_run([re.sub("^--target=.*", "--target=x86_64-unknown-linux-gnu", c) for c in cmd])
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.c")
+            with open(path, "w") as f:
+                f.write('int h(int, int) __asm__("cv.ends.add.nsw.i32");\nint main(void) { return h(1, 2); }\n')
+            with self.assertRaisesRegex(convert.Refused, "a name that has a meaning of its own"):
+                convert.convert(path, "/usr/lib/llvm-18/bin", "call", overflow="stop", calls="inline", recursion="loop")
+
+    @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
+    def test_a_local_that_is_read_before_it_is_written(self):
+        # as in a function that is inlined (Lifetimes): each call of f has a y of its own
+        main = "\nint main(void) { %s(3); return 0; }\n"
+        for source, function in (
+                ("int f(int x) { int y; if (x > 3) y = 0; while (y) ; if (x <= 0) return 0; return f(x - 1); }", "f"),
+                ("int f(int x) { int y; if (x > 3) y = 0; while (y) ; if (x <= 0) return 0; return f(x - 1) + f(x - 2); }", "f"),
+                ("int g(int); int f(int x) { int y; if (x > 3) y = 0; while (y) ; return g(x - 1); }\n"
+                 "int g(int x) { if (x <= 0) return 0; return f(x - 1) + 1; }", "g"),
+                ("int f(int x) { if (x > 3) { while (f(x - 1) == 7) ; return 5; } }", "f")):        # the result, where one is read
+            with self.assertRaises(convert.Refused) as e:
+                convert.check_recursive_locals(self.compiled(source + main % function))
+            self.assertIn("is read before it is written", str(e.exception))
+        for source, function in (
+                ("int f(int x) { int y; if (x > 3) y = 0; else y = 1; while (y) y--; if (x <= 0) return 0; return f(x - 1); }", "f"),
+                ("int f(int x) { if (x > 3) { f(x - 1); f(x - 2); } }", "f"),                       # the result, which nothing reads
+                ("int h(int x) { int y; if (x > 3) y = 0; return y; }", "h")):                       # not recursive: check_lifetimes'
+            convert.check_recursive_locals(self.compiled(source + main % function))
 
     @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no opt of LLVM 18")
     def test_no_accumulator_where_overflow_ends_the_run(self):

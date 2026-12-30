@@ -569,6 +569,70 @@ def check_scopes(text):
         raise Refused(f"scope: {a}, a local of {function}, {WHY_SCOPE[kind]} ({where.strip()[:80]})")
 
 
+ENDING = re.compile(r"^(\s*%[-\w.$]+ = )(add|sub|mul|shl|udiv|sdiv|urem|srem) ((?:nuw |nsw |exact )*)(i\d+) ([^,\n]+), (\S+)$", re.M)
+HIDDEN = re.compile(r"^(\s*%[-\w.$]+ = )(?:tail |notail )?call i\d+ @cv\.ends\.(\w+)((?:\.(?:nuw|nsw|exact))*)\.(i\d+)"
+                    r"\(i\d+ ([^,\n]+), i\d+ ([^,\n)]+)\)(?: #\d+)?$", re.M)
+OWN_NAMES = re.compile(r"@cv\.ends\.[-\w.$]*")      # what opt_keeping_ends makes that operation of
+
+
+def opt_keeping_ends(text, clang_dir, *passes, overflow="stop"):
+    """LLVM's opt with these passes, on the module with each operation where a run can end
+    (one that is not to overflow, a division) written as a call to a function
+    LLVM knows nothing of, and made that operation again after. For the inliner and tail
+    call elimination: LLVM may give such an operation any value where C leaves the run
+    undefined, and here the run ends there. Its inliner works out what it copies
+    (CloneFunction.cpp: simplifyInstruction): 2147483647 + 1 comes out as -2147483648, and
+    x + (y - x) as y; tail call elimination puts what stands after a call before it
+    (canMoveAboveCall). A call is neither worked out, moved nor dropped. mem2reg needs none
+    of this: it simplifies phis and nothing else."""
+    names_ = {}
+
+    def hide(m):
+        result, op, flags, type_, a, b = m.groups()
+        if op in ("add", "sub", "mul", "shl") and (not flags or overflow != "stop"):
+            return m.group(0)
+        name = "cv.ends." + ".".join([op] + flags.split() + [type_])
+        names_[name] = f"declare {type_} @{name}({type_}, {type_})"
+        return f"{result}call {type_} @{name}({type_} {a}, {type_} {b})"
+
+    hidden = ENDING.sub(hide, text)
+    done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", *passes, "-o", "-"],
+                          input=hidden + "\n" + "\n".join(names_.values()) + "\n", capture_output=True, text=True)
+    if done.returncode == 0:
+        done.stdout = HIDDEN.sub(lambda m: f"{m.group(1)}{m.group(2)} {''.join(f + ' ' for f in m.group(3).split('.') if f)}"
+                                           f"{m.group(4)} {m.group(5)}, {m.group(6)}", done.stdout)
+        done.stdout = re.sub(r"^declare i\d+ @cv\.ends\..*\n", "", done.stdout, flags=re.M)
+        if "@cv.ends." in done.stdout:
+            raise Refused("opt: an operation where a run can end did not come back")
+    return done
+
+
+def check_recursive_locals(text):
+    """--recursion=loop, before anything is made of a function that is called again before
+    it has returned (the functions in a cycle of calls). Each such call has locals of its
+    own, of no value at first (N1570 6.2.4p6: "If the block is entered recursively, a new
+    instance of the object is created each time. The initial value of the object is
+    indeterminate."). What is made of the function goes through LLVM's mem2reg, which
+    writes undef for one that is read before it is written, or takes the value of the path
+    that did write it. So such a read is refused here, as check_lifetimes refuses it in a
+    function that is inlined. A result that some way through the function does not write is
+    one (clang's %retval) only where a caller uses what a call returns (6.9.1p12)."""
+    datalayout = re.search(r"^target datalayout = .*$", text, re.M)
+    graph, bodies = calls_of(text), functions_of(text)
+    for name, lines in bodies.items():
+        if name == "main" or name not in reached(graph, name):
+            continue
+        marked = []
+        for line in lines:
+            m = re.match(r"^(%[-\w.$]+) = alloca ", line)
+            marked += [line] + ([f"call void @llvm.lifetime.start.p0(i64 -1, ptr {m.group(1)})"] if m else [])
+        one = "\n".join([datalayout.group(0)] * bool(datalayout) + ["define i32 @main() {"] + marked + ["}", ""])
+        for a, kind, where in lifetime_findings(one, through_cells=True):
+            if kind == "read first" and not (a == "%retval" and result_unused(bodies, name, itself=True)):
+                raise Refused(f"recursion: {a}, a local of {name}, which is called again before it returns, "
+                              f"{WHY_LIFETIME[kind]} ({where.strip()[:80]})")
+
+
 def inline_calls(text, clang_dir, listed=PURE_INPUTS):
     """--calls=inline: every call to a function the file defines is replaced by its body,
     by LLVM's inliner, where the function is not recursive. A call that ends the run
@@ -577,8 +641,7 @@ def inline_calls(text, clang_dir, listed=PURE_INPUTS):
     own attributes) is refused: clang has written `unreachable` after it and dropped what
     the program does next, and nothing says that the run ends there."""
     text = re.sub(r"^(attributes #\d+ = \{[^}]*?)\bnoinline\b ?", r"\1", text, flags=re.M)
-    done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=cgscc(inline)",
-                           "-inline-threshold=100000000", "-o", "-"], input=text, capture_output=True, text=True)
+    done = opt_keeping_ends(text, clang_dir, "-passes=cgscc(inline)", "-inline-threshold=100000000")
     if done.returncode != 0:
         raise Refused("opt (inline): " + done.stderr[:400])
     text = done.stdout
@@ -645,8 +708,7 @@ def loop_recursion(text, clang_dir, overflow="wrap"):
         def mark(m):
             return m.group(0) if m.group(2) in which else m.group(1) + " noinline optnone" + m.group(3)
         marked = re.sub(r"^(define [^@]*@([-\w.$]+)\(.*\))((?: #\d+)? \{)$", mark, text, flags=re.M)
-        done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=function(mem2reg,tailcallelim)",
-                               "-o", "-"], input=marked, capture_output=True, text=True)
+        done = opt_keeping_ends(marked, clang_dir, "-passes=function(mem2reg,tailcallelim)", overflow=overflow)
         if done.returncode != 0:
             raise Refused("opt (tailcallelim): " + done.stderr[:400])
         out = re.sub(r"^(attributes #\d+ = \{[^}]*?)\boptnone\b ?", r"\1", done.stdout, flags=re.M)
@@ -660,6 +722,42 @@ def loop_recursion(text, clang_dir, overflow="wrap"):
             out = passes(before_ - reordered) if before_ - reordered else text
     after_ = calls_itself(out)
     return out, sorted(before_ - after_), sorted(before_ & after_)
+
+
+CALL_TO = re.compile(r"\bcall [^@]*@([-\w.$]+)\(")
+
+
+def calls_of(text):
+    """name -> the functions the module defines that its body calls by name."""
+    bodies = functions_of(text)
+    return {name: {c for l in lines for c in CALL_TO.findall(l.split(";")[0]) if c in bodies}
+            for name, lines in bodies.items()}
+
+
+def reached(graph, start):
+    """What is reached from start by one edge or more."""
+    seen, stack = set(), list(graph.get(start, ()))
+    while stack:
+        n = stack.pop()
+        if n not in seen:
+            seen.add(n)
+            stack.extend(graph.get(n, ()))
+    return seen
+
+
+def result_unused(bodies, name, itself=False):
+    """No function but @name itself (itself=True: nor @name) uses what a call to @name
+    returns."""
+    call = re.compile(r"^(?:(%[-\w.$]+) = )?(?:tail |notail |musttail )?call [^@]*@" + re.escape(name) + r"\(")
+    for other, lines in bodies.items():
+        if other == name and not itself:
+            continue
+        for ins in lines:
+            m = call.match(ins.split(";")[0].strip())
+            if m and m.group(1) and sum(len(re.findall(re.escape(m.group(1)) + r"(?![-\w.$])", l.split(";")[0]))
+                                       for l in lines) != 1:
+                return False
+    return True
 
 
 def typed_cells(text):
@@ -2027,6 +2125,9 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
         # Neither has C11's leave to assume that a loop ends.
         std = ["-std=gnu99", "-Wno-error=implicit-function-declaration", "-Wno-error=implicit-int"]
         o0 = clang(std)
+    taken = OWN_NAMES.search(o0)
+    if taken:       # __asm__("cv.ends.add.nsw.i32"): a call of it would be made an addition
+        raise Refused(f"{taken.group(0)}: a name that has a meaning of its own here (opt_keeping_ends)")
     outside_main(o0)
     no_volatile(o0)
     # the same file once more, only for where the scope of each local starts and ends
@@ -2036,6 +2137,7 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
         defined = len(functions_of(o0)) - 1
         looped, still = [], []
         if recursion == "loop":
+            check_recursive_locals(o0)
             o0, looped, still = loop_recursion(o0, clang_dir, overflow)
         o0, ended = inline_calls(o0, clang_dir, listed)
     prepared, notes = prepare(o0, nondet, listed)
