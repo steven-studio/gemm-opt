@@ -980,3 +980,49 @@ UAutomizer 0.3.2 confirms 25 of the 34 witnesses for `true`. It ran out of its 7
 `false` it ran out of its 90 s of CPU time. It rejects none. `Parts` is among the 25: in the
 run above UAutomizer had run out of memory on the same witness after 59 s, and here it was
 done after 91 s with 2.4 GB at most, so what it says of a program can change from run to run.
+
+### `inline` and `slice` as the default (2026-12-31)
+
+As with the table: the first line of a converted file names the two wherever they are in force,
+given or not; `--mutual-recursion=refuse` and `--recursion-returns=forward` (or `keep`) convert as
+before; without `--recursion=loop` (this benchmark) nothing changes and nothing is named; and
+`scripts/svcomp/formal_run.sh` gives them itself. The small program it converts before it starts
+has three functions that are refused where one of the three options is off, one each.
+
+What the two new defaults change, on the 2148 tasks with the termination property and with the
+options of `formal_run.sh` (both converters on every task, not a formal run):
+
+- 2116 tasks as before: for 2101 the inliner is given the same module, 9 were refused before
+  that, and 6 are refused with either defaults;
+- 28 are converted that were refused, 23 of them by `inline` and 5 by `slice`;
+- 4 that were converted are other files now, by `slice`: `LogRecursive`,
+  `RecursiveMultiplication-1`, `TerminatorRec02` and `TwoWay` were given to the table, and are
+  loops without one.
+
+Those 32 in a formal run, by `formal_run.sh` itself (f9edd27; 900 s of CPU time and 15 GB a
+task, 2 at a time):
+
+| | proven | refuted | unknown | against the expected answer |
+|---|---|---|---|---|
+| the 28 that were refused | 23 | 1 (`MutualRecursion_1a`) | 4 | 0 |
+| the 4 that are other files | 4 | | | 0 |
+
+One of the 32 had an answer before, `TerminatorRec02`: proven with the table in 206 s of CPU
+time, and now in 1 s. By verdict that is 55 points on these tasks where there were 2. The proofs
+took 1 to 120 s of CPU time, the 32 tasks together 2457 s, the longest 463 s without an answer.
+The 4 unknown (`NestedRecursion_1a-2`, `NestedRecursion_1b`, `NestedRecursion_1d`, `id2_b3_o2`)
+are rank searches out of queries.
+
+UAutomizer 0.3.2 confirms the witness for `false` and 20 of the 27 for `true`. It ran out of its
+7 GB on `MutualRecursion_1b` and says "unknown" of 6 (`LogRecursive`, `id2_b2_o3`, `id2_b3_o5`,
+`id2_b5_o10`, `rec_strlen-alloca-1`, `rec_strlen-alloca-2`). It rejects none.
+
+Against v0.5 the three options for recursion change 76 tasks: 62 have an answer where 1 had, and
+none is against the expected one (this run and the one of the 48 above put together).
+
+The three options together were also compared with the C programs themselves, on 526 random ones
+(not a formal run; the script is not in this repository). Both were compiled and run on pairs of
+inputs, 4208 runs, an overflow or a division by zero ending the run: what is made ends exactly
+where the C program does. 82 of the programs were changed by `slice`. With one of the conditions
+of `slice` or `forward` taken away on purpose, differences are found, for each of the three
+conditions that were tried.
