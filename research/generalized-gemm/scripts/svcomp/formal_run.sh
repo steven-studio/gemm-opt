@@ -50,15 +50,16 @@
 # refuse); the driver with --piecewise-ranks --max-rank-candidates=400. Validator: validate_uautomizer.py,
 # 2 cores, 7 GB, 90 s of CPU time for a violation witness and 300 s for a correctness witness, each for
 # the validator's whole process tree (limited.py).
-# Since 2026-12-31, and not in the runs of the release candidates and of v0.5: --recursion-stack tabled. It is
-# convert.py's default and given all the same, so that no change of a default changes a run.
+# Since 2026-12-31, and not in the runs of the release candidates and of v0.5: --mutual-recursion inline,
+# --recursion-returns slice and --recursion-stack tabled. They are convert.py's defaults and given all the same, so
+# that no change of a default changes a run.
 #
 # The first line of a converted file names the options convert.py worked with. Before anything is built and before
 # OUT_DIR is made, one small program is converted with the options of the run, and that line has to name each of
 # them: with a checkout whose convert.py does not know one, or an argument that takes one back, nothing is started.
 # The line is printed and kept in OUT_DIR.launch/command.txt.
 set -u
-[ $# -ge 2 ] || { sed -n '2,59p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,60p' "$0"; exit 2; }
 SET=$(env | grep -o '^GG_[A-Za-z0-9_]*' | tr '\n' ' ')
 [ -z "$SET" ] || { echo "formal_run.sh: set in the environment, and not by this script: $SET(unset them: the run sets its own)"; exit 2; }
 RC=$(readlink -f "$1"); OUT=$2; shift 2
@@ -146,9 +147,9 @@ esac
 [ -z "${TASK_BUDGET:-}" ] || [ -n "${TASK_MEMORY:-}" ] || { echo "formal_run.sh: TASK_BUDGET=1 needs TASK_MEMORY (the conversion runs in the control group of the task)"; exit 2; }
 CLANG=${CLANG_DIR:-/usr/lib/llvm-18/bin}
 # The options of the conversion, once for the check and for the run, each as the first line of a converted file names
-# it. STACK goes through --convert-flag: run_termination.py has no option of that name.
+# it. Those of RECURSION go through --convert-flag: run_termination.py has no options of these names.
 OPTIONS=("--pure-input=__VERIFIER_nondet_*" --signed-overflow=stop --calls=inline --recursion=loop --arrays=scalars --cells=typed --allocas=arguments)
-STACK=--recursion-stack=tabled
+RECURSION=(--mutual-recursion=inline --recursion-returns=slice --recursion-stack=tabled)
 # The check of that line. GIVEN: what the arguments of this script say of the conversion; it counts after the options here.
 GIVEN=(); BEFORE=
 for A in "$@"; do
@@ -157,13 +158,21 @@ for A in "$@"; do
   BEFORE=$A
 done
 T=$(mktemp -d) || exit 2
-printf '%s\n' 'extern int __VERIFIER_nondet_int(void);' 'int f(int n) { if (n < 2) return n; return f(n - 1) + f(n - 2); }' \
-  'int main(void) { f(__VERIFIER_nondet_int()); return 0; }' > "$T/first.c"      # refused without --recursion-stack
+# Refused where one of RECURSION is off: even and odd without --mutual-recursion, minus (its arguments are too many
+# bits for the table) without --recursion-returns=slice, fib without --recursion-stack.
+cat > "$T/first.c" << 'END'
+extern int __VERIFIER_nondet_int(void); int odd(int n);
+int even(int n) { if (n < 1) return 1; return odd(n - 1); }
+int odd(int n) { if (n < 1) return 0; return even(n - 1); }
+unsigned minus(long long n, long long m) { if (n < 1) return 0; return 3u - minus(n - 1, m); }
+int fib(int n) { if (n < 2) return n; return fib(n - 1) + fib(n - 2); }
+int main(void) { int n = __VERIFIER_nondet_int(); even(n); minus(n, n); fib(n); return 0; }
+END
 python3 "$S/conversion.py" --converter "$S/../../benchmarks/cook_wdk/convert.py" --target x86_64-unknown-linux-gnu -- \
-  --clang-dir "$CLANG" --mlir-opt "$MLIR_OPT" --out "$T/first" "${OPTIONS[@]}" --out-of-range=access "$STACK" "${GIVEN[@]}" "$T/first.c" > "$T/first.txt" 2>&1
+  --clang-dir "$CLANG" --mlir-opt "$MLIR_OPT" --out "$T/first" "${OPTIONS[@]}" --out-of-range=access "${RECURSION[@]}" "${GIVEN[@]}" "$T/first.c" > "$T/first.txt" 2>&1
 FIRST=$(head -n 1 "$T/first/first.mlir" 2> /dev/null)
-[ -n "$FIRST" ] || { echo "formal_run.sh: a small program that calls itself is not converted with the options of the run:"; tail -n 5 "$T/first.txt"; rm -rf "$T"; exit 2; }
-for O in "${OPTIONS[@]}" "$STACK"; do
+[ -n "$FIRST" ] || { echo "formal_run.sh: a small program with functions that call themselves is not converted with the options of the run:"; tail -n 5 "$T/first.txt"; rm -rf "$T"; exit 2; }
+for O in "${OPTIONS[@]}" "${RECURSION[@]}"; do
   case "$FIRST," in *" $O"[\ ,]*) ;; *) echo "formal_run.sh: the first line of a converted file does not name $O: $FIRST"; rm -rf "$T"; exit 2 ;; esac
 done
 echo "formal_run.sh: first line of a converted file: $FIRST"
@@ -190,7 +199,7 @@ python3 "$S/run_termination.py" --build-dir "${BUILD_DIR:-$RC/build-rc}" --clean
   ${TASK_MEMORY:+--task-memory "$TASK_MEMORY" --task-cores "${TASK_CORES:-2}"} ${TASK_BUDGET:+--task-budget} \
   --witness --validator "$V" --describe-cmd "$V describe" --hash-file "$PRP" \
   --score-cmd "python3 $S/score.py all $(readlink -f "$OFFICIAL_RESULTS") {scored} {out}" \
-  "${OPTIONS[@]}" --out-of-range=access --convert-flag="$STACK" \
+  "${OPTIONS[@]}" --out-of-range=access "${RECURSION[@]/#/--convert-flag=}" \
   --driver-flag=--piecewise-ranks --driver-flag=--max-rank-candidates=400 "$@" \
   "${LIST[@]}" \
   > "$L/stdout.log" 2>&1

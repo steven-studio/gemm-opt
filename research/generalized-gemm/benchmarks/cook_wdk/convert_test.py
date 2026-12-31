@@ -1683,7 +1683,8 @@ HANOI = "int h(int n) { if (n <= 1) return 1; return 2 * h(n - 1) + 1; }\n"
 class RecursionReturns(unittest.TestCase):
     """--mutual-recursion=inline and --recursion-returns=forward|slice, on C given to clang:
     what is converted and what is refused as before. No function is known by its name.
-    By themselves: --recursion-stack, which takes what they leave, is off here."""
+    Each by itself: here an option that is not given is off (--recursion-returns: forward),
+    and so is --recursion-stack, which takes what they leave."""
 
     def convert(self, source, overflow="stop", **more):
         import tempfile
@@ -1691,8 +1692,8 @@ class RecursionReturns(unittest.TestCase):
             path = os.path.join(d, "t.c")
             with open(path, "w") as f:
                 f.write(source)
-            return convert.convert(path, "/usr/lib/llvm-18/bin", "call", overflow=overflow, calls="inline",
-                                   recursion="loop", stack="refuse", **more)
+            return convert.convert(path, "/usr/lib/llvm-18/bin", "call", overflow=overflow, calls="inline", recursion="loop",
+                                   **{"mutual": "refuse", "returns": "forward", "stack": "refuse", **more})
 
     def refused(self, source, overflow="stop", **more):
         with self.assertRaises(convert.Refused) as e:
@@ -1855,19 +1856,53 @@ class RecursionReturns(unittest.TestCase):
             path = os.path.join(d, "t.c")
             with open(path, "w") as f:
                 f.write("int main(void) { return 0; }\n")
+            on = "--mutual-recursion=inline --recursion-returns=slice --recursion-stack=tabled"
             for given, ends in (([], "--calls=inline\n"),
-                                (["--recursion-stack", "tabled"], "--calls=inline\n"),         # nothing without --recursion=loop
-                                (["--recursion", "loop"], "--recursion=loop --recursion-returns=forward --recursion-stack=tabled\n"),
+                                (on.split(), "--calls=inline\n"),                               # nothing without --recursion=loop
+                                (["--recursion", "loop"], f"--recursion=loop {on}\n"),
+                                (["--recursion", "loop", *on.split()], f"--recursion=loop {on}\n"),
+                                (["--recursion", "loop", "--mutual-recursion", "refuse"],
+                                 "--recursion=loop --recursion-returns=slice --recursion-stack=tabled\n"),
+                                (["--recursion", "loop", "--recursion-returns", "forward"],
+                                 "--recursion=loop --mutual-recursion=inline --recursion-returns=forward --recursion-stack=tabled\n"),
+                                (["--recursion", "loop", "--recursion-returns", "keep"],
+                                 "--recursion=loop --mutual-recursion=inline --recursion-stack=tabled\n"),
                                 (["--recursion", "loop", "--recursion-stack", "explicit"],
-                                 "--recursion=loop --recursion-returns=forward --recursion-stack=explicit\n"),
-                                (["--recursion", "loop", "--recursion-stack", "refuse"], "--recursion=loop --recursion-returns=forward\n"),
-                                (["--recursion", "loop", "--recursion-stack", "refuse", "--recursion-returns", "keep"], "--recursion=loop\n"),
-                                (["--recursion", "loop", "--mutual-recursion", "inline", "--recursion-returns", "slice"],
-                                 "--recursion=loop --mutual-recursion=inline --recursion-returns=slice --recursion-stack=tabled\n")):
+                                 "--recursion=loop --mutual-recursion=inline --recursion-returns=slice --recursion-stack=explicit\n"),
+                                (["--recursion", "loop", "--mutual-recursion", "refuse", "--recursion-returns", "keep", "--recursion-stack", "refuse"],
+                                 "--recursion=loop\n")):
                 subprocess.run([sys.executable, convert.__file__, "--clang-dir", "/usr/lib/llvm-18/bin", "--out", d, "--calls", "inline",
                                 *given, path], capture_output=True, text=True, check=True)
                 with open(os.path.join(d, "t.mlir")) as f:
                     self.assertTrue(f.readline().endswith(ends), given)
+
+    def test_they_are_the_default(self):
+        import tempfile
+        sources = {"pair": EVEN_ODD, "value": N + FACT + "int main(void) { fact(nondet()); return 0; }\n"}
+        with tempfile.TemporaryDirectory() as d:
+            for name, source in sources.items():
+                with open(os.path.join(d, name + ".c"), "w") as f:
+                    f.write(source)
+            alone = lambda name, **more: convert.convert(os.path.join(d, name + ".c"), LLVM, "call", overflow="stop", calls="inline",
+                                                         recursion="loop", stack="refuse", **more)
+            def line(name, *given):         # the file the command makes, or the call it refuses
+                made = os.path.join(d, name + ".mlir")
+                done = subprocess.run([sys.executable, convert.__file__, "--clang-dir", LLVM, "--out", d, "--signed-overflow=stop", "--calls=inline",
+                                       "--recursion=loop", "--recursion-stack=refuse", *given, os.path.join(d, name + ".c")],
+                                      capture_output=True, text=True, check=True)
+                if not os.path.exists(made):
+                    return done.stderr.strip()
+                with open(made) as f:
+                    text = f.read()
+                os.remove(made)
+                return text
+            for name, options, off, call in (("pair", {"mutual": "inline"}, "--mutual-recursion=refuse", "isOdd"),
+                                             ("value", {"returns": "slice"}, "--recursion-returns=forward", "fact"),
+                                             ("value", {"returns": "slice"}, "--recursion-returns=keep", "fact")):
+                self.assertEqual(alone(name), alone(name, **options))
+                self.assertEqual(line(name), line(name, "--mutual-recursion=inline", "--recursion-returns=slice"))
+                self.assertIn("func.func @wdk_" + name, line(name))
+                self.assertRegex(line(name, off), rf"^refused {name}: call i32 @{call}\(")          # and each can be taken back
 
 LLVM = "/usr/lib/llvm-18/bin"
 RECURSIVE = {   # function -> its C and the arguments it is run with
@@ -1916,7 +1951,8 @@ class RunsWhatIsMade(unittest.TestCase):
             path = os.path.join(d, "t.c")
             with open(path, "w") as f:
                 f.write(source)
-            return convert.convert(path, LLVM, "call", overflow="stop", calls="inline", recursion="loop", **more)
+            return convert.convert(path, LLVM, "call", overflow="stop", calls="inline", recursion="loop",
+                                   **{"mutual": "refuse", "returns": "forward", **more})        # what they take is not taken from the stack
 
     def each_run(self, functions):
         """The C of a program that prints what each function returns for each of its arguments."""

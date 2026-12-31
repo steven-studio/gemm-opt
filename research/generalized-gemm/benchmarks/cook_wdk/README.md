@@ -577,7 +577,7 @@ A function that still calls itself (two calls, as `fibo`; a call inside a call, 
 `McCarthy91`; work after the call that is not such an operation) is as before: its call
 stays and the file is refused, unless the inliner drops the call as never reached for the
 constants `main` passes. (Since 2026-12-31 `--recursion-stack`, below, takes such a function
-first.) Functions that call each other are not looked at (`--mutual-recursion`, below).
+first.) Functions that call each other are for `--mutual-recursion`, below.
 
 With `--signed-overflow=stop` a function is left as it was where the accumulator goes
 through an operation marked `nsw` (`n + sum(n - 1)` on `int`): LLVM adds up in the other
@@ -803,25 +803,27 @@ time at 60 s as before and had no answer at 900 s. No witness was validated.
 ## Functions that call each other, and returned values nothing reads (`--mutual-recursion`, `--recursion-returns`, 2026-12-31)
 
 Not for this benchmark. Both options need `--calls=inline --recursion=loop`; without
-`--recursion=loop` nothing changes.
+`--recursion=loop` nothing changes. Both are on where they are not given, `inline` and
+`slice`; when they came (2ec11d2 to a2cdeb1) the defaults were `refuse` and `forward`.
 
-`--mutual-recursion=inline` (default `refuse`): where two functions call each other, are
+`--mutual-recursion=inline` (the default): where two functions call each other, are
 the whole of their cycle of calls and neither calls itself, one is put in place of its
 calls by LLVM's `always-inline` pass. The other then calls itself, and `--recursion=loop`
 takes it from there. The one that stays is the one called from outside the pair, or the
 one defined first where that does not decide. Left as they were, and refused: three
 functions in a cycle, a pair of which one calls itself too, a pair with `main`, a function
-with a variable number of arguments or whose address is taken.
+with a variable number of arguments or whose address is taken. `refuse`: no pair is looked
+at, and a file with one is refused.
 
 `--recursion-returns` is for a function that tail call elimination left calling itself,
 where after each such call it only works out what it returns. The call is then made the
 last thing the function does, and tail call elimination is tried again:
 
 - `keep`: nothing is done.
-- `forward` (the default): only where the call's result is returned unchanged, and nothing
+- `forward`: only where the call's result is returned unchanged, and nothing
   after the call can end a run (an overflow under `--signed-overflow=stop`, a division).
   `EvenOdd01-2` needs it after the inlining: without it the call stays, and is refused.
-- `slice`: also where the value differs (`y = fact(x - 1); return y * x;`), if no other
+- `slice` (the default): also where the value differs (`y = fact(x - 1); return y * x;`), if no other
   function reads it. The function then returns another value than the program's. Where an
   operation that goes can end a run, it is asked as well that `main` alone calls the
   function, and that `main` ends after the call whatever happens: a run that ended at that
@@ -841,8 +843,8 @@ options `scripts/svcomp/formal_run.sh` had then (there was no `--recursion-stack
 clang. These 162 were converted by the version before (560dc69) and by this one, and the files
 compared (not a formal run):
 
-- with neither option given: the same MLIR after the first line, or the same refusal, for
-  all 162;
+- with neither option given, which was `refuse` and `forward` then: the same MLIR after the
+  first line, or the same refusal, for all 162;
 - with `--mutual-recursion=inline --recursion-returns=slice`: 10 more are converted, and
   the others as before.
 
@@ -939,6 +941,8 @@ it does for `--recursion-returns`; `--recursion-stack=refuse` converts as before
 `scripts/svcomp/formal_run.sh` gives `--recursion-stack=tabled` itself, and starts nothing
 unless the first line of a small converted program names it and its other options.
 
+`--mutual-recursion` was `refuse` and `--recursion-returns` was `forward` in what follows here.
+
 What the new default changes, on the 2148 tasks with the termination property and with the
 options of `formal_run.sh` (both converters on every task, not a formal run):
 
@@ -967,8 +971,8 @@ the 48 tasks together 3059 s, the longest 384 s without an answer. The 13 unknow
 - a proof under a condition: `recHanoi03-1`.
 
 `LogRecursive`, `RecursiveMultiplication-1` and `TwoWay` are proven in the run further up that
-was given `--recursion-returns=slice`, which stays off. With `slice` the table changes nothing in
-these three: the files are the same but for the first line, with `tabled` and with `refuse`.
+was given `--recursion-returns=slice`. With `slice` the table changes nothing in these three:
+the files are the same but for the first line, with `tabled` and with `refuse`.
 
 UAutomizer 0.3.2 confirms 25 of the 34 witnesses for `true`. It ran out of its 7 GB on 5
 (`Ackermann-2`, `Fibonacci01-2`, `Fibonacci03`, `Fibonacci04`, `Fibonacci05`) and says

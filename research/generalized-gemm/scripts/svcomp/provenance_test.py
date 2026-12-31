@@ -155,16 +155,23 @@ class Launch(unittest.TestCase):
 
     @unittest.skipUnless(os.path.exists(os.path.join(CLANG, "clang")), "no clang at " + CLANG)
     def test_the_first_line_of_a_converted_file_names_the_options_of_the_run(self):
-        line = "// first.c: made by convert.py --nondet=call --pure-input=__VERIFIER_nondet_* --signed-overflow=stop --calls=inline --recursion=loop "
+        line = "// first.c: made by convert.py --nondet=call --pure-input=__VERIFIER_nondet_* --signed-overflow=stop --calls=inline --recursion=loop " \
+               "--mutual-recursion=inline --recursion-returns=slice --recursion-stack=tabled --arrays=scalars --cells=typed --allocas=arguments, then mlir-opt --mem2reg\n"
         no_line, not_named = "is not converted with the options of the run", "the first line of a converted file does not name "
-        unknown = lambda text: text.replace('"--recursion-stack"', '"--another-stack"')
+        unknown = lambda name: lambda text: text.replace(f'"--{name}"', f'"--another-{name}"')
+        unnamed = lambda name: lambda text: text.replace(f'made += f" --{name}=', f'made += f" --no-{name}=')
         for arguments, converter, said, then in (
-                ([], None, line + "--recursion-returns=forward --recursion-stack=tabled --arrays=scalars --cells=typed --allocas=arguments, then mlir-opt --mem2reg\n",
-                 "Ultimate.py is not there"),                                                     # the next thing that is looked at
-                (["--limit", "1", "--convert-flag=--mutual-recursion=inline"], None, line + "--mutual-recursion=inline", "Ultimate.py is not there"),
-                ([], unknown, no_line, "unrecognized arguments: --recursion-stack=tabled"),       # a checkout from before the option
-                ([], lambda text: text.replace('made += f" --recursion-stack=', 'made += f" --no-stack='), not_named + "--recursion-stack=tabled", ""),
-                (["--convert-flag=--recursion-stack=refuse"], None, no_line, "refused first: call i32 @f"),
+                ([], None, line, "Ultimate.py is not there"),                                     # the next thing that is looked at
+                (["--limit", "1", "--convert-flag=--recursion-returns=slice"], None, line, "Ultimate.py is not there"),
+                ([], unknown("mutual-recursion"), no_line, "unrecognized arguments: --mutual-recursion=inline"),      # a checkout from before the option
+                ([], unknown("recursion-returns"), no_line, "unrecognized arguments: --recursion-returns=slice"),
+                ([], unknown("recursion-stack"), no_line, "unrecognized arguments: --recursion-stack=tabled"),
+                ([], unnamed("mutual-recursion"), not_named + "--mutual-recursion=inline", ""),
+                ([], unnamed("recursion-returns"), not_named + "--recursion-returns=slice", ""),
+                ([], unnamed("recursion-stack"), not_named + "--recursion-stack=tabled", ""),
+                (["--convert-flag=--mutual-recursion=refuse"], None, no_line, "refused first: call i32 @even("),
+                (["--convert-flag", "--recursion-returns=forward"], None, no_line, "refused first: call i32 @minus("),
+                (["--convert-flag=--recursion-stack=refuse"], None, no_line, "refused first: call i32 @fib("),
                 (["--convert-flag", "--recursion-stack=explicit"], None, not_named + "--recursion-stack=tabled", "--recursion-stack=explicit"),
                 (["--cells", "memory"], None, not_named + "--cells=typed", ""),
                 (["--limit", "1", "--signed-overflow=wrap"], None, not_named + "--signed-overflow=stop", "")):
@@ -184,9 +191,10 @@ class Launch(unittest.TestCase):
                                                           "SVCOMP/run_termination.py": runner})
             argv = json.load(open(os.path.join(d, "out", "argv.json")))
             first = next(l for l in p.stdout.splitlines() if "first line of a converted file: " in l).split("made by convert.py ")[1]
-            self.assertIn("--convert-flag=--recursion-stack=tabled", argv)
+            for option in ("--mutual-recursion=inline", "--recursion-returns=slice", "--recursion-stack=tabled"):
+                self.assertIn("--convert-flag=" + option, argv)
             for option in first.split(",")[0].split():
-                if option not in ("--nondet=call", "--recursion-returns=forward"):                # run_termination.py's own, and a default
+                if option != "--nondet=call":                                                     # run_termination.py's own
                     self.assertTrue(option in argv or "--convert-flag=" + option in argv, option)
             self.assertIn("first line of a converted file, before the start: // first.c: made by convert.py " + first + "\n",
                           open(os.path.join(d, "out.launch", "command.txt")).read())
