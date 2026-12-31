@@ -1879,9 +1879,14 @@ RECURSIVE = {   # function -> its C and the arguments it is run with
 }
 
 
+MORE_THAN_32 = (       # what the stack does not take, and the table does
+    "int f(long long n) { if (n <= 0) return 0; return f(n - 1) + 1; }",
+    "int f(int n, int m) { if (n <= 0) return m; return f(n - 1, m) + 1; }",
+    "int f(int n, short m, char k) { if (n <= 0) return m; return f(n - 1, k, m) + 1; }",
+)
 NOT_BY_ARGUMENTS = (   # what neither machine takes, and what is said of it
-    ("int f(long n) { if (n <= 0) return 0; return f(n - 1) + 1; }", "more than 32 bits"),
-    ("int f(int n, int m) { if (n <= 0) return m; return f(n - 1, m) + 1; }", "more than 32 bits"),
+    ("int f(int n, int m, char k) { if (n <= 0) return m; return f(n - 1, k, m) + 1; }", "arguments of more than"),
+    ("int f(int n, long long m) { if (n <= 0) return m; return f(n - 1, m) + 1; }", "arguments of more than"),
     ("int k; int f(int n) { if (k > 9) return 0; k++; return f(n) + 1; }", "memory that is not a local"),
     ("int nondet(void); int f(int n) { if (nondet()) return 0; return f(n) + 1; }", "a call to nondet"),
     ("int f(int n) { int a[3]; a[n & 1] = n; if (n <= 0) return 0; return f(n - 1) + a[1]; }", "memory that is not a local"),
@@ -1917,10 +1922,14 @@ class RunsWhatIsMade(unittest.TestCase):
                 source += f'  printf("{name} {given} %d\\n", {name}({given}));\n'
         return source + "  return 0;\n}\n"
 
+    def called(self, source):
+        """The module of a function f and a main that calls it with a small number for each argument."""
+        given = ", ".join(str(3 + k) for k in range(source[source.index(" f(") + 3:source.index(")")].count(",") + 1))
+        return self.compiled(source + f"\nint main(void) {{ return f({given}); }}\n")
+
     def refuses(self, made_one_loop):
         for source, reason in NOT_BY_ARGUMENTS:
-            text = self.compiled(source + f"\nint main(void) {{ return f({'3, 4' if 'int m' in source else '3'}); }}\n")
-            made, why = made_one_loop(text, LLVM, "f")
+            made, why = made_one_loop(self.called(source), LLVM, "f")
             self.assertTrue(made is None, source)
             self.assertIn(reason, why)
 
@@ -1964,6 +1973,8 @@ class ExplicitStack(RunsWhatIsMade):
 
     def test_what_is_not_decided_by_the_arguments_is_left(self):
         self.refuses(convert.explicit_stack)
+        for source in MORE_THAN_32:
+            self.assertEqual(convert.explicit_stack(self.called(source), LLVM, "f"), (None, "arguments of more than 32 bits"))
 
     def test_the_frames_are_arguments(self):
         source = N + "int f(int n) { if (n < 2) return n; return f(n - 1) + f(n - 2); }\nint main(void) { f(nondet()); return 0; }\n"
@@ -1978,16 +1989,23 @@ class ExplicitStack(RunsWhatIsMade):
 
 
 # The table is given these rows and, in each cell, a number like those the machine writes: a small
-# one mostly. __asm__ is the name the machine calls it by.
+# one mostly. __asm__ is the name the machine calls it by. A table whose rows have two numbers is
+# asked for how many values the first has, and then for how many the second has; it is given those
+# numbers once, and each call after the first finds what the one before it left there.
 TABLE_OF = """
-static int rows = ROWS, columns = COLUMNS, wide = WIDE; static unsigned seed = 7;
-long long rows_of(void *t) __asm__("rs.rows");
-long long rows_of(void *t) {
+static int rows = ROWS, second = SECOND, columns = COLUMNS, wide = WIDE; static unsigned seed = 7;
+static void fill(void *t, long long cells) {
   long long k; unsigned v;
-  for (k = 0; k < (long long)rows * columns; k++) {
+  for (k = 0; k < cells; k++) {
     seed = seed * 1103515245u + 12345u; v = (seed >> 9) % 40; if ((seed >> 29) == 0) v = seed;
-    if (wide) ((long long *)t)[k] = v; else ((int *)t)[k] = v; }
-  return rows; }
+    if (second && (seed >> 27) == 9) v = (seed >> 9) % 65536;
+    if (wide) ((long long *)t)[k] = v; else ((int *)t)[k] = v; } }
+long long rows_of(void *t) __asm__("rs.rows");
+long long rows_of(void *t) { fill(t, (long long)rows * columns); return rows; }
+long long rows_of_0(void *t) __asm__("rs.rows.0");
+long long rows_of_0(void *t) { static int given; if (!given) fill(t, 256ll * 256 * columns); given = 1; return rows; }
+long long rows_of_1(void *t) __asm__("rs.rows.1");
+long long rows_of_1(void *t) { return second; }
 void no_row(void) __asm__("rs.no.row");
 void exit(int); void no_row(void) { exit(3); }
 """
@@ -2010,8 +2028,10 @@ class TabledStack(RunsWhatIsMade):
                 self.assertEqual(convert.calls_itself(text), set())
                 self.made[source, bits] = text
             text = self.made[source, bits]
-            columns, word = re.search(rf"alloca \[{1 << bits} x \[(\d+) x (i\d+)\]\]", text).groups()
-            given = TABLE_OF.replace("ROWS", str(rows or 1 << bits)).replace("COLUMNS", columns).replace("WIDE", str(int(word == "i64")))
+            two, columns, word = re.search(rf"alloca \[{1 << bits} x (\[{1 << bits} x )?\[(\d+) x (i\d+)\]\]", text).groups()
+            first, second = rows if isinstance(rows, tuple) else (rows or 1 << bits, 1 << bits)
+            given = TABLE_OF.replace("ROWS", str(first)).replace("SECOND", str(second if two else 0)).replace("COLUMNS", columns)
+            given = given.replace("WIDE", str(int(word == "i64")))
             with tempfile.NamedTemporaryFile("w", suffix=".ll") as f:
                 f.write(self.compiled(given))
                 f.flush()
@@ -2044,6 +2064,39 @@ class TabledStack(RunsWhatIsMade):
                 self.assertEqual(last, "ended 3", (name, rows))     # each has a negative argument, or is of two
                 self.assertEqual(lines, want.splitlines()[:len(lines)])
 
+    def in_two_numbers(self):
+        """in_16_bits and one more, for rows of two numbers of 8 bits: more bits of arguments than one number has."""
+        functions = self.in_16_bits()
+        functions["wide"] = (functions["wide"][0], range(-2, 26))   # the function itself makes 10^8 calls for 39
+        functions["parts"] = ("int parts(signed char p, signed char q) { if (p <= 0) return 1; if (q <= 0) return 0;\n"
+                              "  if (q > p) return parts(p, p); return parts(p - q, q) + parts(p, q - 1); }",
+                              [(p, q) for p in range(-1, 9) for q in range(-1, 11)] + [(40, 40), (45, 127)])
+        return functions, {name: self.run_ll(self.compiled(self.each_run({name: one}))).stdout for name, one in functions.items()}
+
+    def test_rows_of_two_numbers(self):
+        functions, want = self.in_two_numbers()
+        self.assertEqual(self.run_made(functions, 8), "".join(want.values()))
+        self.assertTrue(all("alloca [256 x [256 x [" in self.made[self.each_run({name: one}), 8] for name, one in functions.items()))
+
+    def test_rows_of_two_numbers_that_run_out(self):
+        functions, want = self.in_two_numbers()
+        early = 0
+        for name, one in functions.items():         # a beginning of what it prints, and then the end of the run
+            for rows in ((1, 1), (256, 3), (2, 256), (1, 40)):
+                printed = self.run_made({name: one}, 8, rows).splitlines()
+                if printed != want[name].splitlines():
+                    early += 1
+                    self.assertEqual(printed[-1], "ended 3", (name, rows))
+                    self.assertEqual(printed[:-1], want[name].splitlines()[:len(printed) - 1])
+        self.assertGreater(early, 20)
+
+    def test_a_call_inside_of_itself_does_not_return_with_rows_of_two_numbers(self):
+        for code in ("int f(short n) { if (n <= 0) return 0; return f(n - 1) + f(n); }",
+                     "int f(short n) { if (n <= 0) return 0; return f(n - 1) + f(3 - n); }"):
+            self.assertEqual(self.run_made({"f": (code, [0])}, 8), "f 0 0\n")
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.run_made({"f": (code, [2])}, 8, None, 1)
+
     def test_no_call_that_has_returned_is_made_again(self):
         a, b = 0, 1                                                 # made again, it would be 10^18 calls
         for _ in range(90):
@@ -2060,6 +2113,10 @@ class TabledStack(RunsWhatIsMade):
 
     def test_what_is_not_decided_by_the_arguments_is_left(self):
         self.refuses(convert.tabled_stack)
+        for source in MORE_THAN_32:
+            made, why = convert.tabled_stack(self.called(source), LLVM, "f")
+            self.assertIsNone(why)
+            self.assertIn("alloca [4294967296 x [4294967296 x [", made)
 
     def test_the_table_is_an_argument_of_any_number_of_rows(self):
         source = N + "int f(int n) { if (n < 2) return n; return f(n - 1) + f(n - 2); }\nint main(void) { f(nondet()); return 0; }\n"
@@ -2073,6 +2130,16 @@ class TabledStack(RunsWhatIsMade):
         self.assertNotIn("call @", text)
         self.assertTrue(any("tabled stack: f made one loop" in n for n in notes))
         self.assertTrue(any(n.startswith("tables: 1 memory arguments") for n in notes))
+        # two arguments of 32 bits: rows of two numbers, each of which can have as many values as that
+        source = N + ("int g(int p, int q) { if (p < 1 || q < 1) return 1; return g(p - q, q) + g(p, q - 1); }\n"
+                      "int main(void) { int p = nondet(); g(p, nondet()); return 0; }\n")
+        _, text, notes, _ = self.convert(source, stack="tabled")
+        self.assertIn("memref<?x?x7xi64> {llvm.noalias}", text)
+        self.assertEqual(len(re.findall(r"= memref\.dim %\w+, %c_index_0 ", text)), 1)
+        self.assertEqual(len(re.findall(r"= memref\.dim %\w+, %c_index_1 ", text)), 1)
+        self.assertIn("arith.constant 4294967296 : index", text)
+        self.assertNotIn("memref.alloca", text)
+        self.assertNotIn("call @g", text)
         # arguments that are constants: LLVM works out the rows, and row 0, column 0 is the table itself
         source = "int f(int n) { if (n == 9) return f(0) / 2; return f(n + 1) / 2; }\nint main(void) { f(0); return 0; }\n"
         _, text, _, _ = self.convert(source, stack="tabled")
@@ -2084,7 +2151,7 @@ class TabledStack(RunsWhatIsMade):
         plain_run = convert.run
         self.addCleanup(setattr, convert, "run", plain_run)
         convert.run = lambda cmd: plain_run([re.sub("^--target=.*", "--target=x86_64-unknown-linux-gnu", c) for c in cmd])
-        for name in ("rs.no.row", "rs.rows", "cv.ends.add.nsw.i32"):
+        for name in ("rs.no.row", "rs.rows", "rs.rows.1", "cv.ends.add.nsw.i32"):
             source = N + f'extern void halt(void) __asm__("{name}") __attribute__((noreturn));\n' \
                 "int main(void) { if (nondet() > 3) halt(); return 0; }\n"
             for stack in ("refuse", "tabled"):

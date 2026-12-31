@@ -413,6 +413,12 @@ class Cycle(unittest.TestCase):
             self.assertIn("1 memory roots and 1 dimensions", self.export(report, conversion_note=told)[0]["reason"])
         report["witness"]["entry"]["memory"] = table * 2            # and one more than they do
         self.assertIn("2 memory roots", self.export(report, conversion_note=note)[0]["reason"])
+        # a table whose rows have two numbers has two dimensions, and the notes say so
+        two = replayed([], [], kinds=("scalar", "dimension", "dimension"), parameters=("3", "7", "2"),
+                       memory=[{"shape": [7, 2, 6], "cells": ["0"] * 84}])
+        self.assertIn("1 memory roots and 2 dimensions", self.export(two, conversion_note=note)[0]["reason"])
+        status, a = self.export(two, conversion_note=note.replace("arguments are", "arguments with 2 dimensions of rows are"))
+        self.assertEqual((status["witness"], status["location"], status["statement"]), ("violation", "3:3", "if"))
 
 
 # A converter with the interface of benchmarks/cook_wdk/convert.py, and nothing of its work.

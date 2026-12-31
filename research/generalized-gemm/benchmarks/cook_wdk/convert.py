@@ -85,9 +85,9 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     all that is made one loop that keeps its calls itself: of each that has not come back
     where it goes on and the values it needs there, and the value of the one that has.
     Only where what the function does is decided by its arguments, integers of 32 bits
-    together at most (why_not_by_arguments). explicit: a stack of 2^32 frames
-    (explicit_stack). tabled: the stack and the calls that have returned are rows of one
-    table, an argument of any contents and any number of rows; a call that was made
+    together at most, for tabled of 64 (why_not_by_arguments). explicit: a stack of 2^32
+    frames (explicit_stack). tabled: the stack and the calls that have returned are rows of
+    one table, an argument of any contents and any number of rows; a call that was made
     before has the value it had, and a call inside of itself starts itself again
     (tabled_stack: the steps, and why a run is infinite exactly where the function's is).
   * --arrays=scalars (not for this benchmark): an array of 16 integers at most
@@ -1135,19 +1135,21 @@ def loop_returns(text, clang_dir, overflow, mode, back=False):
 # explicit: the memory of the frames has as many elements as a 32-bit index has values, so an
 # index is never out of range, and the machine is full at the last of them.
 # tabled: a table of rows for the frames, the calls that have returned and where each argument is
-# in them; as many rows as 32 bits of arguments have values are enough for every run.
+# in them; as many rows as the arguments have values are enough for every run: 2^32 of them, or
+# for arguments of more bits, up to 64, 2^32 times as many, and a row then has two numbers.
 STACK_BITS = 32
 FRAME = "%rs.frame."          # the names of the arrays the frames are kept in (explicit)
 TABLE = "%rs.table"           # the name of the table (tabled)
-ROWS = "rs.rows"              # a call of this is the number of rows of the table it is given
+ROWS = "rs.rows"              # a call of this is the number of rows of the table it is given (ROWS.0, ROWS.1: of
+                              # a table whose rows have two numbers, how many values each of them has)
 NO_ROW = "rs.no.row"          # a call of this ends the run: the table has no row for it
 PROCESS_ENDERS[NO_ROW] = ()
-OWN_NAMES = re.compile(r"@(?:" + re.escape(ROWS) + "|" + re.escape(NO_ROW) + r"|cv\.ends\.[-\w.$]*)(?![-\w.$])")
+OWN_NAMES = re.compile(r"@(?:" + re.escape(ROWS) + r"(?:\.[01])?|" + re.escape(NO_ROW) + r"|cv\.ends\.[-\w.$]*)(?![-\w.$])")
 
 
-def why_not_by_arguments(text, name, lines):
+def why_not_by_arguments(text, name, lines, most=STACK_BITS):
     """Why what @name does need not be decided by its arguments alone, or None where it is:
-    integers for arguments, of STACK_BITS bits together at most, no memory but its own
+    integers for arguments, of `most` bits together at most, no memory but its own
     promoted locals, and no call but to itself and to functions that end the run. `lines` is
     its body after mem2reg. Two calls with the same arguments then do the same: the same
     calls in the same order, and the same value, the same end of the run, or no end."""
@@ -1156,8 +1158,8 @@ def why_not_by_arguments(text, name, lines):
     parameters = [q.split() for q in inside[1:-1].split(",") if q.strip()]
     if any(not q or not INT.match(q[0]) or not q[-1].startswith("%") for q in parameters):
         return "an argument that is not an integer"
-    if sum(int(q[0][1:]) for q in parameters) > STACK_BITS:
-        return f"arguments of more than {STACK_BITS} bits"
+    if sum(int(q[0][1:]) for q in parameters) > most:
+        return f"arguments of more than {most} bits"
     enders = run_enders(text)
     for line in lines:
         ins = line.split(";")[0].strip()
@@ -1193,7 +1195,7 @@ def own_cell(parameter):
     return "%rs.a." + parameter[1:]
 
 
-def take_apart(text, clang_dir, name):
+def take_apart(text, clang_dir, name, most=STACK_BITS):
     """(Pieces, None) for one function that calls itself, or (None, why not): SSA form, each
     call to itself in a block of its own, then LLVM's reg2mem, which gives every value that
     another block reads a cell (a phi too), so that a block needs nothing but the cells."""
@@ -1204,7 +1206,7 @@ def take_apart(text, clang_dir, name):
     body = functions_of(done.stdout).get(name)
     if body is None or not only_called(text, name):
         return None, "its address is taken"
-    why = why_not_by_arguments(done.stdout, name, body)
+    why = why_not_by_arguments(done.stdout, name, body, most)
     if why:
         return None, why
     lines = done.stdout.split("\n")
@@ -1483,22 +1485,28 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
         the one it was waiting for among those that have returned, comes to the same call, and
         so on down to this one, which starts b again, with nothing written on the way.
       * 6: a call that is made to wait or that returns is one the table does not have, so with
-        a row for every value of the arguments (2^STACK_BITS) there is always one left.
+        a row for every value of the arguments there is always one left.
         With fewer rows the run may end early, and up to there it is the same. So where every
         number of rows is looked at, as the analysis does (the number is that of a memory given
-        to the program): if all runs end for every number of rows they end for 2^STACK_BITS
-        rows, and the function returns; and a run that does not end, for any number of rows, is
+        to the program): if all runs end for every number of rows they end for one for every
+        value, and the function returns; and a run that does not end, for any number of rows, is
         one of the function that does not. Nothing is cut off at a depth.
+
+    Arguments of more than STACK_BITS bits, up to twice as many: a, n, s and what t says of rows
+    are numbers of 64 bits, and the row r of t is t[r >> STACK_BITS][r mod 2^STACK_BITS], a
+    memory with two dimensions of rows. No index has 2^64 values, and two of them have.
 
     `bits` is for the tests alone, which run the result.
     Returns (text, None) or (None, why it does not apply)."""
-    found, why = take_apart(text, clang_dir, name)
+    found, why = take_apart(text, clang_dir, name, 2 * bits)
     if why:
         return None, why
     slots, result = found.slots, found.result
     own = {own_cell(parameter) for _, parameter in found.parameters}
     needed = {number: [slot for slot in cells if slot not in own] for number, cells in found.needed.items()}
-    widest = max([32] + [int(slots[slot][1:]) for cells in needed.values() for slot in cells]
+    parts = 1 if sum(int(type_[1:]) for type_, _ in found.parameters) <= bits else 2     # of the number of a row
+    count = "i32" if parts == 1 else "i64"      # a, n, s and what the table says of rows
+    widest = max([int(count[1:])] + [int(slots[slot][1:]) for cells in needed.values() for slot in cells]
                  + ([int(result[1:])] if result != "void" else []))
     if widest > 64:
         return None, f"a value of {widest} bits"
@@ -1507,7 +1515,7 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
     word = "i32" if widest == 32 else "i64"
     RETURNED, KEY, VALUE_, RUNNING, ARGUMENT, CALL, LOCAL = range(7)
     columns = LOCAL + max(len(cells) for cells in needed.values())
-    row_type = f"[{1 << bits} x [{columns} x {word}]]"
+    row_type = f"[{1 << bits} x " * parts + f"[{columns} x {word}]" + "]" * parts
     made, tag = [], 0
 
     def new():
@@ -1528,24 +1536,33 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
             return token
         return value(f"{'zext' if int(from_[1:]) < int(to[1:]) else 'trunc'} {from_} {token} to {to}")
 
-    def read(row, column, type_="i32"):
-        at = value(f"getelementptr inbounds {row_type}, ptr {TABLE}, i64 0, i64 {row}, i64 {column}")
-        return cast(value(f"load {word}, ptr {at}, align 4"), word, type_)
+    def numbers(row):
+        """The number of a row, or the two parts of it."""
+        if parts == 1 or row == "0":
+            return [row] * parts
+        return [value(f"lshr i64 {row}, {bits}"), value(f"and i64 {row}, {(1 << bits) - 1}")]
 
-    def write(row, column, token, type_="i32"):
+    def place(row, column):
+        inbounds = "inbounds " if parts == 1 else ""        # LLVM's number of bytes for the whole of it is more than 2^64
+        return value(f"getelementptr {inbounds}{row_type}, ptr {TABLE}, i64 0, "
+                     + "".join(f"i64 {k}, " for k in numbers(row)) + f"i64 {column}")
+
+    def read(row, column, type_=count):
+        return cast(value(f"load {word}, ptr {place(row, column)}, align 4"), word, type_)
+
+    def write(row, column, token, type_=count):
         token = cast(token, type_, word)
-        at = value(f"getelementptr inbounds {row_type}, ptr {TABLE}, i64 0, i64 {row}, i64 {column}")
-        line(f"store {word} {token}, ptr {at}, align 4")
+        line(f"store {word} {token}, ptr {place(row, column)}, align 4")
 
-    def cell(which, type_="i32"):
+    def cell(which, type_=count):
         return value(f"load {type_}, ptr %rs.{which}")
 
-    def keep(which, token, type_="i32"):
+    def keep(which, token, type_=count):
         line(f"store {type_} {token}, ptr %rs.{which}")
 
     def has_row(*rows):
         """i1: every one of these rows is one of the table's."""
-        tests = [value(f"icmp ult i64 {row}, %rs.rows") for row in rows]
+        tests = [value(f"icmp ult i64 {k}, {limit}") for row in rows for k, limit in zip(numbers(row), limits)]
         for other in tests[1:]:
             tests[0] = value(f"and i1 {tests[0]}, {other}")
         return tests[0]
@@ -1554,10 +1571,10 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
         """The arguments as one number: side by side, the first in the low bits."""
         total, shift = None, 0
         for (type_, _), token in zip(found.parameters, tokens):
-            wide = cast(token, type_, "i32")
+            wide = cast(token, type_, count)
             if shift:
-                wide = value(f"shl i32 {wide}, {shift}")
-            total = wide if total is None else value(f"or i32 {total}, {wide}")
+                wide = value(f"shl {count} {wide}, {shift}")
+            total = wide if total is None else value(f"or {count} {total}, {wide}")
             shift += int(type_[1:])
         return total if total is not None else "0"
 
@@ -1565,39 +1582,41 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
         """(i1: t[row][column] is the row of `key` among those up to limit, that row, or row 0
         where it is not): the row it names is one of them, and has the key itself."""
         k = read(row, column)
-        near = value(f"icmp {below} i32 {k}, {limit}")
-        wide = cast(k, "i32", "i64")
+        near = value(f"icmp {below} {count} {k}, {limit}")
+        wide = cast(k, count, "i64")
         inside = value(f"and i1 {near}, {has_row(wide)}")
         chosen = value(f"select i1 {inside}, i64 {wide}, i64 0")
-        same = value(f"icmp eq i32 {read(chosen, key_column)}, {key}")
+        same = value(f"icmp eq {count} {read(chosen, key_column)}, {key}")
         return value(f"and i1 {inside}, {same}"), chosen
 
     made.append("rs.start:")
     line(*(f"{slot} = alloca {type_}, align 4" for slot, type_ in slots.items()))
     line(*(f"%rs.{which} = alloca {type_}, align 4" for which, type_ in
-           [("pc", "i8"), ("s", "i32"), ("a", "i32"), ("n", "i32")] + ([("value", result)] if result != "void" else [])))
-    line(f"{TABLE} = alloca {row_type}, align 4", f"%rs.rows = call i64 @{ROWS}(ptr {TABLE})")
+           [("pc", "i8"), ("s", count), ("a", count), ("n", count)] + ([("value", result)] if result != "void" else [])))
+    asked = [ROWS] if parts == 1 else [f"{ROWS}.{d}" for d in range(parts)]     # and the names of the answers
+    limits = ["%" + which for which in asked]
+    line(f"{TABLE} = alloca {row_type}, align 4", *(f"%{which} = call i64 @{which}(ptr {TABLE})" for which in asked))
     a = pack([parameter for _, parameter in found.parameters])
-    row = cast(a, "i32", "i64")
+    row = cast(a, count, "i64")
     line(f"br i1 {has_row(row)}, label %rs.first, label %rs.none")
     made.append("rs.first:")
     write(row, RUNNING, "0")
     write("0", ARGUMENT, a)
-    for which, token, type_ in (("pc", "0", "i8"), ("s", "0", "i32"), ("a", a, "i32"), ("n", "0", "i32")):
+    for which, token, type_ in (("pc", "0", "i8"), ("s", "0", count), ("a", a, count), ("n", "0", count)):
         keep(which, token, type_)
     line("br label %rs.head")
     # the one place every call comes by, to start or to go on
     made.append("rs.head:")
     a, shift = cell("a"), 0
     for type_, parameter in found.parameters:
-        token = value(f"lshr i32 {a}, {shift}") if shift else a
-        line(f"store {type_} {cast(token, 'i32', type_)}, ptr {own_cell(parameter)}")
+        token = value(f"lshr {count} {a}, {shift}") if shift else a
+        line(f"store {type_} {cast(token, count, type_)}, ptr {own_cell(parameter)}")
         shift += int(type_[1:])
     pc = cell("pc", "i8")
     line(f"br i1 {value(f'icmp eq i8 {pc}, 0')}, label %{found.order[0]}, label %rs.resume")
     made.append("rs.resume:")
-    mine = cast(cell("s"), "i32", "i64")
-    last = cast(value(f"sub i32 {cell('n')}, 1"), "i32", "i64")
+    mine = cast(cell("s"), count, "i64")
+    last = cast(value(f"sub {count} {cell('n')}, 1"), count, "i64")
     line(f"br i1 {has_row(mine, last)}, label %rs.again, label %rs.none")
     made.append("rs.again:")
     if result != "void":
@@ -1610,7 +1629,7 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
             continue
         _, given_name, given = found.calls[number]
         b = pack([token for _, token in given])
-        row = cast(b, "i32", "i64")
+        row = cast(b, count, "i64")
         line(f"br i1 {has_row(row)}, label %rs.look.{number}, label %rs.none")
         made.append(f"rs.look.{number}:")
         known, k = among(row, RETURNED, cell("n"), "ult", KEY, b)
@@ -1624,11 +1643,11 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
         keep("a", b)
         line(f"br i1 {inside}, label %rs.head, label %rs.wait.{number}")
         made.append(f"rs.wait.{number}:")
-        more = value(f"add i32 {s}, 1")
-        above, mine = cast(more, "i32", "i64"), cast(s, "i32", "i64")
+        more = value(f"add {count} {s}, 1")
+        above, mine = cast(more, count, "i64"), cast(s, count, "i64")
         line(f"br i1 {has_row(above, mine)}, label %rs.push.{number}, label %rs.none")
         made.append(f"rs.push.{number}:")
-        write(mine, CALL, str(number))
+        write(mine, CALL, str(number), "i32")
         for k, slot in enumerate(needed[number]):
             write(mine, LOCAL + k, value(f"load {slots[slot]}, ptr {slot}"), slots[slot])
         write(row, RUNNING, more)
@@ -1637,7 +1656,7 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
         line("br label %rs.head")
         made.append(f"rs.back.{number}:")
         for k, slot in enumerate(needed[number]):
-            line(f"store {slots[slot]} {read(cast(cell('s'), 'i32', 'i64'), LOCAL + k, slots[slot])}, ptr {slot}")
+            line(f"store {slots[slot]} {read(cast(cell('s'), count, 'i64'), LOCAL + k, slots[slot])}, ptr {slot}")
         line(f"br label %rs.on.{number}")
         made.append(f"rs.on.{number}:")
         if given_name:
@@ -1645,18 +1664,18 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
         line(*found.code[f"rs.back.{number}"])
     made.append("rs.return:")
     s = cell("s")
-    line(f"br i1 {value(f'icmp eq i32 {s}, 0')}, label %rs.done, label %rs.record")
+    line(f"br i1 {value(f'icmp eq {count} {s}, 0')}, label %rs.done, label %rs.record")
     made.append("rs.record:")
-    a, n, less = cell("a"), cell("n"), value(f"sub i32 {s}, 1")
-    row, last, under = cast(a, "i32", "i64"), cast(n, "i32", "i64"), cast(less, "i32", "i64")
-    left = value(f"icmp ne i32 {n}, -1")
+    a, n, less = cell("a"), cell("n"), value(f"sub {count} {s}, 1")
+    row, last, under = cast(a, count, "i64"), cast(n, count, "i64"), cast(less, count, "i64")
+    left = value(f"icmp ne {count} {n}, -1")
     line(f"br i1 {value(f'and i1 {left}, {has_row(row, last, under)}')}, label %rs.pop, label %rs.none")
     made.append("rs.pop:")
     write(row, RETURNED, n)
     write(last, KEY, a)
     if result != "void":
         write(last, VALUE_, cell("value", result), result)
-    keep("n", value(f"add i32 {n}, 1"))
+    keep("n", value(f"add {count} {n}, 1"))
     keep("a", read(under, ARGUMENT))
     keep("pc", read(under, CALL, "i8"), "i8")
     keep("s", less)
@@ -1664,7 +1683,7 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
     made += ["rs.none:", f"  call void @{NO_ROW}()", "  unreachable", "rs.done:"]
     line(*(["ret void"] if result == "void" else [f"%rs.result = load {result}, ptr %rs.value",
                                                  f"ret {result} %rs.result"]))
-    for declared in (f"declare i64 @{ROWS}(ptr)", f"declare void @{NO_ROW}() noreturn"):
+    for declared in (*(f"declare i64 @{which}(ptr)" for which in asked), f"declare void @{NO_ROW}() noreturn"):
         if declared.split("(")[0] not in "\n".join(found.after):
             found.after = found.after + [declared]
     return put_together(found, made, clang_dir), None
@@ -2320,7 +2339,7 @@ def prepare(text, nondet, listed=PURE_INPUTS):
             if m and m.group(3) in declared:
                 result, ret, callee = m.group(1), m.group(2), m.group(3)
                 ret = " ".join(w for w in ret.replace("(...)", "").split() if w not in FLAGS)
-                if callee == ROWS:      # tabled_stack's own: the extent of its table (Emitter)
+                if re.fullmatch(re.escape(ROWS) + r"(?:\.[01])?", callee):     # tabled_stack's own: the extent of its table (Emitter)
                     new.append(ins)
                     continue
                 pure, why = pure_input(callee, m.group(4), listed)
@@ -2697,8 +2716,8 @@ class Emitter:
             raise Refused(f"pointer {pointer} is not followed")
         key, extent, index = self.pointers[pointer]
         if key in self.tables:
-            row, column = index or (("i64", "0"), 0)    # LLVM writes the table itself for its first cell
-            return self.roots[key][0], self.tables[key], f"{self.index(out, *row)}, {self.constant('index', column)}"
+            rows, column = index or ([("i64", "0")] * self.tables[key].count("?"), 0)   # LLVM writes the table itself for its first cell
+            return self.roots[key][0], self.tables[key], "".join(self.index(out, *row) + ", " for row in rows) + self.constant('index', column)
         if extent is None:
             extent = 1
         name, extent, element = self.root(key, extent, element)
@@ -2718,8 +2737,8 @@ class Emitter:
         if base in ("undef", "null", "poison"):
             self.pointers[result] = None
             return
-        if re.match(r"^\[\d+ x \[\d+ x i\d+\]\]$", source) and self.pointers.get(base, ("",))[0] in self.tables:
-            self.pointers[result] = (self.pointers[base][0], "?", (indices[1], int(indices[2][1])))
+        if re.match(r"^(?:\[\d+ x ){2,3}i\d+\]{2,3}$", source) and self.pointers.get(base, ("",))[0] in self.tables:
+            self.pointers[result] = (self.pointers[base][0], "?", (indices[1:-1], int(indices[-1][1])))
             return
         array = re.match(r"^\[(\d+) x (i\d+)\]$", source)
         if array and base in self.pointers and len(indices) == 2 and indices[0][1].strip() == "0":
@@ -2867,7 +2886,7 @@ class Emitter:
                 out.append(f"  cf.cond_br %fit{k}, ^allocated_{k}, ^stop_other_extent")
                 out.append(f"^allocated_{k}:")
                 return
-            table = re.match(r"^\[(\d+) x \[(\d+) x (i\d+)\]\](?:,|$)", rest)
+            table = re.match(r"^((?:\[\d+ x ){1,2})\[(\d+) x (i\d+)\]{2,3}(?:,|$)", rest)
             if table and result.startswith(TABLE):
                 # tabled_stack: the table, an argument of any contents and any number of rows
                 # that no other memory overlaps. Its number of rows is read by the program (ROWS).
@@ -2877,8 +2896,9 @@ class Emitter:
                 # (SemanticImport.cpp, importConstant: ConstantOutOfRange).
                 key, element = result[1:], table.group(3)
                 name = "%m_" + re.sub(r"[^\w]", "_", key)
-                self.constant("index", int(table.group(1)))
-                self.tables[key] = f"memref<?x{table.group(2)}x{element}>"
+                rows = re.findall(r"\d+", table.group(1))
+                self.constant("index", int(rows[0]))
+                self.tables[key] = f"memref<{'?x' * len(rows)}{table.group(2)}x{element}>"
                 self.roots[key] = (name, "?", element)
                 self.pointers[result] = (key, "?", None)
                 self.frames.append(f"{name}: {self.tables[key]} {{llvm.noalias}}")
@@ -2945,11 +2965,11 @@ class Emitter:
                 out.append(f"  memref.store {self.constant('i8', 1)}, {marks}[{index}] : {marks_type}")
             return
         if op == "call":
-            m = re.match(rf"^(i\d+) @{re.escape(ROWS)}\(ptr ({TABLE}[-\w.$]*)\)$", rest)
+            m = re.match(rf"^(i\d+) @{re.escape(ROWS)}(?:\.([01]))?\(ptr ({TABLE}[-\w.$]*)\)$", rest)
             if m:
                 self.fresh += 1
-                self.types[result], key = m.group(1), self.pointers[m.group(2)][0]
-                out.append(f"  %rows{self.fresh} = memref.dim {self.roots[key][0]}, {self.constant('index', 0)} : {self.tables[key]}")
+                self.types[result], key = m.group(1), self.pointers[m.group(3)][0]
+                out.append(f"  %rows{self.fresh} = memref.dim {self.roots[key][0]}, {self.constant('index', int(m.group(2) or 0))} : {self.tables[key]}")
                 out.append(f"  {self.v(result)} = arith.index_cast %rows{self.fresh} : index to {m.group(1)}")
                 return
             m = re.match(r"^(i\d+) @(__oracle|__external_[-\w.$]+|__input_[-\w.$]+)\.i\d+\((?:i32 (\S+))?\)$", rest)
@@ -3169,7 +3189,9 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
     text, params = emitter.emit()
     if emitter.tables:
         # read by cycle.py: these say nothing of where the run of the C program starts
-        notes.append(f"tables: {len(emitter.tables)} memory arguments are the tables of a tabled stack, "
+        rows = sum(type_.count("?") for type_ in emitter.tables.values())
+        notes.append(f"tables: {len(emitter.tables)} memory arguments "
+                     + (f"with {rows} dimensions of rows " if rows != len(emitter.tables) else "") + "are the tables of a tabled stack, "
                      f"of any contents and any number of rows, and no memory of the program")
     return name, text, notes, params
 
@@ -3232,7 +3254,8 @@ def main():
                          "call stays, and is refused. explicit: the function is made one loop that keeps its "
                          "calls (where each goes on, and the values needed there) on a stack of its own. "
                          "tabled: and the calls that have returned, with their values, so that none is made "
-                         "twice; a call inside of itself starts itself again")
+                         "twice; a call inside of itself starts itself again. The arguments of the function are "
+                         "integers of 32 bits together at most, for tabled of 64")
     ap.add_argument("--recursion-returns", choices=["keep", "forward", "slice"], default="forward",
                     help="with --recursion=loop, for a function tail call elimination left calling "
                          "itself. keep: nothing more. forward (the default): where after each call to itself it "
