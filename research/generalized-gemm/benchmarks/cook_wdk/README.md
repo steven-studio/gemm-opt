@@ -810,7 +810,8 @@ Not for this benchmark. Both options need `--calls=inline --recursion=loop`; wit
 the whole of their cycle of calls and neither calls itself, one is put in place of its
 calls by LLVM's `always-inline` pass. The other then calls itself, and `--recursion=loop`
 takes it from there. The one that stays is the one called from outside the pair, or the
-one defined first where that does not decide. Left as they were, and refused: three
+one defined first where that does not decide; the other is called by nothing any more and is
+taken out. Left as they were, and refused: three
 functions in a cycle, a pair of which one calls itself too, a pair with `main`, a function
 with a variable number of arguments or whose address is taken. `refuse`: no pair is looked
 at, and a file with one is refused.
@@ -824,13 +825,26 @@ last thing the function does, and tail call elimination is tried again:
   after the call can end a run (an overflow under `--signed-overflow=stop`, a division).
   `EvenOdd01-2` needs it after the inlining: without it the call stays, and is refused.
 - `slice` (the default): also where the value differs (`y = fact(x - 1); return y * x;`), if no other
-  function reads it. The function then returns another value than the program's. Where an
-  operation that goes can end a run, it is asked as well that `main` alone calls the
-  function, and that `main` ends after the call whatever happens: a run that ended at that
-  operation ends without it, too, and none is made endless. A division never goes, unless it
-  is by a number above 0 that is written there: a run may stop at it, read or not, the
-  analysis then says no more than `PROVEN_TERMINATING_IF_DEFINED`, and without the division
-  it would say more. (It did go until 8a40ecf.)
+  function reads it, or if only `main` does, to choose how it ends (`if (f(n) == 2) abort();`).
+  The function then returns another value than the program's.
+
+What `slice` asks beside that:
+
+- Where an operation that goes can end a run, `main` alone calls the function, and `main` ends
+  after the call whatever happens: a run that ended at that operation ends without it, too, and
+  none is made endless.
+- Where `main` reads the value, it alone calls the function, and after the call it has nothing
+  but operations on values, branches that do not go round, and calls that end the run. With
+  another value it ends in another way, and ends.
+- A division never goes, unless it is by a number above 0 that is written there: a run may stop
+  at it, read or not, the analysis then says no more than `PROVEN_TERMINATING_IF_DEFINED`, and
+  without the division it would say more. (It did go until 8a40ecf.) Nor may `main` have one
+  after the call where it reads the value.
+
+What the function works out after the call may have branches, also by the call's result
+(`if (r > 3) return 3;`), and they go with it. Where there are any, or where `main` reads the
+value, a shift by a number of bits that is not written there may be nowhere in the file: a
+branch by its value is a condition of the answer, too, and has to stay in sight.
 
 A second call after the first, as in `fibonacci`, a call inside a call, as in `Ackermann`,
 and a loop or a memory access after the call are left as they were. They are for

@@ -81,7 +81,7 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     (not for this benchmark): a function that still calls itself, and after each such call
     only works out what it returns, has the call made its last act (return_calls). forward:
     only where what is returned is the call's result, unchanged. slice: also where the
-    value differs and nothing reads it.
+    value differs, and nothing reads it or main only chooses by it how it ends.
   * --recursion-stack=refuse|explicit|tabled (tabled where not given), with
     --recursion=loop (not for this benchmark): a function that still calls itself after
     all that is made one loop that keeps its calls itself: of each that has not come back
@@ -778,6 +778,18 @@ def may_trap(ins):
     return bool(m) and m.group(2) in ("udiv", "sdiv", "urem", "srem") and not re.search(r", [1-9]\d*$", ins)
 
 
+def may_have_no_value(ins):
+    """A shift, but not one by a number of bits that is written there and less than the width,
+    or what reads undef or poison. A run goes on after it, but a branch by such a value, or by
+    one made of it, is undefined: the analysis then says no more than
+    PROVEN_TERMINATING_IF_DEFINED, or the file is refused (--undef=refuse)."""
+    m = DEFINES.match(ins)
+    if m and m.group(2) in ("shl", "lshr", "ashr"):
+        by = re.match(r"^\S+ = \w+ i(\d+) %[^,]+, (\d+)$", ins)
+        return by is None or int(by.group(2)) >= int(by.group(1))
+    return re.search(r"\b(undef|poison)\b", ins) is not None
+
+
 def calls_of(text):
     """name -> the functions the module defines that its body calls by name."""
     bodies = functions_of(text)
@@ -849,12 +861,13 @@ def mutual_pair(text, tried):
 def merge_mutual(text, clang_dir):
     """--mutual-recursion=inline, before loop_recursion: of two functions that call each
     other (mutual_pair) one is put in place of every call to it, by LLVM's always-inline
-    pass and by nothing else. The other then calls itself and no longer the first, which is
-    left a function that is not recursive. Inlining a call changes no run of the program,
-    so nothing is said here that was not said before: what the kept function is then made
-    of is for loop_recursion to decide, and where that leaves a call to itself the call is
-    refused as it was. A pair this does not apply to, and one LLVM does not inline, is left
-    as it was. Returns (text, [(kept, inlined)])."""
+    pass and by nothing else. The other then calls itself and no longer the first, which
+    nothing calls any more and which is taken out of the module, so that --recursion-returns
+    does not ask what it did with a result of the other. Inlining a call changes no run of
+    the program, so nothing is said here that was not said before: what the kept function is
+    then made of is for loop_recursion to decide, and where that leaves a call to itself the
+    call is refused as it was. A pair this does not apply to, and one LLVM does not inline,
+    is left as it was. Returns (text, [(kept, inlined)])."""
     made, tried = [], set()
     while True:
         pair = mutual_pair(text, tried)
@@ -876,35 +889,10 @@ def merge_mutual(text, clang_dir):
                 and kept in graph[kept]:
             text = out
             made.append((kept, gone))
-
-
-def value_only(blocks):
-    """(the values of a function in SSA form that reach nothing but what it returns, the
-    instructions that use each value). Such a value is made by an operation of VALUE_ONLY,
-    and each instruction that uses it is a `ret` or makes such a value in turn: no branch,
-    no switch, no call (so no argument of the next call to itself), no store, no address."""
-    made, users = set(), {}
-    for _, instructions in blocks:
-        for ins in instructions:
-            m = DEFINES.match(ins)
-            used = VALUE.findall(ins)
-            if m:
-                used = used[1:]
-                if m.group(2) in VALUE_ONLY:
-                    made.add(m.group(1))
-            for n in set(used):
-                users.setdefault(n, []).append(ins)
-    changed = True
-    while changed:
-        changed = False
-        for n in sorted(made):
-            for u in users.get(n, []):
-                m = DEFINES.match(u)
-                if not (u.startswith("ret ") or (m and m.group(1) in made)):
-                    made.discard(n)
-                    changed = True
-                    break
-    return made, users
+            if len(re.findall(r"@" + re.escape(gone) + r"(?![-\w.$])", text)) == 1:      # its definition alone
+                lines = text.split("\n")
+                start, end = function_lines(lines, gone)
+                text = "\n".join(lines[:start] + lines[end + 1:])
 
 
 def returns_the_call(blocks, succ, label, call):
@@ -943,20 +931,22 @@ def calls_before_return(lines, name):
     %c in block B:
 
       * the blocks reached from B are in no cycle and B is not one of them;
-      * every instruction after the call, in B and in those blocks, makes a value that
-        reaches nothing but the returned value (value_only) and is no division a run may
-        stop at (may_trap), or is a br, a switch or a ret;
-      * %c itself is used by such instructions and by ret only.
+      * every instruction after the call, in B and in those blocks, makes a value of values
+        (VALUE_ONLY) and is no division a run may stop at (may_trap), or is a br, a switch or
+        a ret: no call, no store, no load.
+
+    So whatever %c is, what follows is a finite walk to a ret, or to an operation that ends
+    the run, and all that is seen of it outside is what the function returns.
 
     exact: every way to a ret returns %c unchanged (returns_the_call) and none of the
     instructions after the call can end a run. dropped: how many instructions after the
-    call make a value; ending: how many of them can end a run (ends_a_run)."""
+    call make a value; ending: how many of them can end a run (ends_a_run). chooses: there is
+    a branch with a condition, or a switch, after the call."""
     blocks = [(l, merge_switch(i)) for l, i in blocks_of(lines)]
     if any(not i for _, i in blocks):
         return None
     succ = {l: successors(i) for l, i in blocks}
     cyclic = in_cycle(blocks)
-    only, users = value_only(blocks)
     itself = re.compile(r"^(?:(%[-\w.$]+) = )?(?:tail |notail |musttail )?call [^@]*@" + re.escape(name) + r"\(")
     found = []
     for label, instructions in blocks:
@@ -970,20 +960,17 @@ def calls_before_return(lines, name):
             after = reached(succ, label)
             if label in after or after & cyclic or any(b not in succ for b in after):
                 return None
-            dropped = ending = 0
+            dropped, ending, chooses = 0, 0, False
             for later in instructions[i + 1:] + [x for l, b in blocks if l in after for x in b]:
                 d = DEFINES.match(later)
-                if d and d.group(1) in only and not may_trap(later):
+                if d and d.group(2) in VALUE_ONLY and not may_trap(later):
                     dropped += 1
                     ending += ends_a_run(later)
                 elif not re.match(r"^(br|switch|ret) ", later):
                     return None
-            for user in users.get(call, []):
-                d = DEFINES.match(user)
-                if not (user.startswith("ret ") or (d and d.group(1) in only)):
-                    return None
+                chooses = chooses or later.startswith(("br i1 ", "switch "))
             exact = ending == 0 and returns_the_call(blocks, succ, label, call)
-            found.append((call, label, exact, dropped, ending))
+            found.append((call, label, exact, dropped, ending, chooses))
     return found or None
 
 
@@ -1002,34 +989,63 @@ def result_unused(bodies, name, itself=False):
     return True
 
 
-def ends_after(bodies, name):
-    """In the module after mem2reg: @name is called by itself and by main only, nothing
-    calls main, and after each call to it main comes to its end whatever the values are:
-    the blocks reached from the call are in no cycle, the block of the call is not one of
-    them, and nothing after the call calls a function the module defines."""
+def after_in_main(bodies, name):
+    """In the module after mem2reg: [the instructions that can come after it in main] for each
+    call to @name in main; None unless @name is called by itself and by main only, nothing
+    calls main, and main does not go round after such a call: the blocks reached from it are
+    in no cycle, and the block of the call is not one of them."""
     graph = {f: {c for l in lines for c in CALL_TO.findall(l.split(";")[0]) if c in bodies}
              for f, lines in bodies.items()}
     if "main" not in bodies or any("main" in called for called in graph.values()):
-        return False
+        return None
     if any(name in called for f, called in graph.items() if f not in (name, "main")):
-        return False
+        return None
     blocks = [(l, merge_switch(i)) for l, i in blocks_of(bodies["main"])]
     if any(not i for _, i in blocks):
-        return False
+        return None
     succ = {l: successors(i) for l, i in blocks}
     cyclic = in_cycle(blocks)
     call = re.compile(r"^(?:%[-\w.$]+ = )?(?:tail |notail |musttail )?call [^@]*@" + re.escape(name) + r"\(")
+    found = []
     for label, instructions in blocks:
         for i, ins in enumerate(instructions):
             if not call.match(ins):
                 continue
             after = reached(succ, label)
             if label in after or after & cyclic or any(b not in succ for b in after):
-                return False
-            for later in instructions[i + 1:] + [x for l, b in blocks if l in after for x in b]:
-                if any(c in bodies for c in CALL_TO.findall(later)):
-                    return False
-    return True
+                return None
+            found.append(instructions[i + 1:] + [x for l, b in blocks if l in after for x in b])
+    return found
+
+
+def ends_after(bodies, name, enders):
+    """After each call to @name main comes to its end whatever the values are: it does not go
+    round (after_in_main), and it calls no function the module defines but one of `enders`,
+    which end the run (run_enders)."""
+    after = after_in_main(bodies, name)
+    return after is not None and not any(c in bodies and c not in enders
+                                         for later in after for ins in later for c in CALL_TO.findall(ins))
+
+
+def only_the_end(bodies, name, enders):
+    """After each call to @name main does nothing but come to its end, and what the call
+    returned decides at most which end that is: main does not go round (after_in_main), and
+    each instruction makes a value of values, is a br, a switch or a ret, calls one of
+    `enders`, or is the unreachable that stands after such a call. With another result main
+    may take another way, so none of them is one that may only be met with some results: a
+    division a run may stop at (may_trap), an unreachable of the program's own."""
+    def allowed(ins, last):
+        d, c = DEFINES.match(ins), CALL_TO.search(ins)
+        if c:
+            return c.group(1) in enders
+        if d:
+            return d.group(2) in VALUE_ONLY and not may_trap(ins)
+        if ins == "unreachable":
+            c = CALL_TO.search(last)
+            return c is not None and c.group(1) in enders
+        return re.match(r"^(br|switch|ret)\b", ins) is not None
+    after = after_in_main(bodies, name)
+    return after is not None and all(allowed(ins, last) for later in after for last, ins in zip([""] + later, later))
 
 
 def return_the_call(text, name, calls):
@@ -1072,14 +1088,17 @@ def return_calls(text, clang_dir, name, mode):
     (calls_before_return), each such call is made the last thing it does: `ret` of the
     call's result is put after it. LLVM's tail call elimination then has a call it takes.
     The function returns what its innermost call returned, and not what it worked out
-    after: that is the same value, or a value nothing reads.
+    after: that is the same value, or a value nothing reads, or one that main only looks at
+    to choose how it ends.
 
       forward  only where every call is exact: what is returned is the result of the call,
                passed on by phis, and nothing after the call can end a run. The function
                returns the value it returned before; nothing is asked of who calls it.
       slice    also where the value worked out after the call differs (n * fact(n - 1)).
                Then asked: no other function uses what a call to it returns (result_unused)
-               and its address is taken nowhere, so the value is read by nothing. And where
+               and its address is taken nowhere, so the value is read by nothing. Or main
+               alone calls it, and what it returns decides nothing but which of its ends
+               main comes to (only_the_end): with another value main ends, too. And where
                an operation dropped after a call can end a run (an overflow under
                --signed-overflow=stop), the program has, after the innermost
                call returned, runs that end there and are no longer seen. Then asked as
@@ -1091,7 +1110,13 @@ def return_calls(text, clang_dir, name, mode):
                run of what is made here is, the calls going down without end, on the same
                instructions, none of which was dropped.
 
-    Returns (text, (name, how, calls, dropped, ending)) or None where it does not apply."""
+    A run may also stop because C leaves it undefined, and then the analysis is to say so. A
+    division stays (may_trap). And where a branch goes with what follows the call, or main
+    may take another way after it, no value in the module may be one that C does not define
+    (may_have_no_value): the branch by it that the analysis has to see might be among those.
+
+    Returns (text, (name, how, calls, dropped, ending, whether main reads the result of a
+    slice)) or None where it does not apply."""
     if not only_called(text, name):
         return None
     done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
@@ -1106,15 +1131,19 @@ def return_calls(text, clang_dir, name, mode):
         return None
     exact = all(c[2] for c in calls)
     ending = sum(c[4] for c in calls)
+    read = not exact and not result_unused(bodies, name)
+    if (read or any(c[5] for c in calls)) and any(may_have_no_value(ins) for lines in bodies.values() for ins in lines):
+        return None
     if not exact:
-        if mode != "slice" or not result_unused(bodies, name):
+        enders = run_enders(done.stdout)
+        if mode != "slice" or read and not only_the_end(bodies, name, enders):
             return None
-        if ending and not ends_after(bodies, name):
+        if ending and not ends_after(bodies, name, enders):
             return None
     out = return_the_call(text, name, [c[0] for c in calls])
     if out is None:
         return None
-    return out, (name, "forward" if exact else "slice", len(calls), sum(c[3] for c in calls), ending)
+    return out, (name, "forward" if exact else "slice", len(calls), sum(c[3] for c in calls), ending, read)
 
 
 def loop_returns(text, clang_dir, overflow, mode, back=False):
@@ -3164,12 +3193,13 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
     if calls == "inline" and recursion == "loop" and merged:
         notes.append("mutual recursion: " + ", ".join(f"{gone} put in place of its calls, in {kept}"
                                                       for kept, gone in merged))
-    for function, how, sites, dropped, ending in (returned if calls == "inline" and recursion == "loop" else []):
+    for function, how, sites, dropped, ending, read in (returned if calls == "inline" and recursion == "loop" else []):
         notes.append(f"recursion returns ({how}): {function} returns the result of its {sites} call(s) to itself"
-                     + (f"; {dropped} operation(s) after them, whose value nothing reads, dropped"
-                        if how == "slice" else "")
+                     + (f"; {dropped} operation(s) after them dropped" if how == "slice" else "")
                      + (f", {ending} of them where a run can end (main ends after the call whatever happens)"
-                        if ending else ""))
+                        if ending else "")
+                     + ("" if how != "slice" else "; main reads the result only to choose how it ends" if read
+                        else "; nothing reads the result"))
     for function, why in (stacked if calls == "inline" and recursion == "loop" else []):
         notes.append(f"{stack} stack: {function} " + (f"left as it is, {why}" if why else
                      "made one loop, the calls that have not come back and those that have in a table"
@@ -3290,8 +3320,8 @@ def main():
                     help="with --recursion=loop, for a function tail call elimination left calling "
                          "itself. keep: nothing more. forward: where after each call to itself it "
                          "only passes the call's result on to its return, the call is made its last "
-                         "act. slice (the default): also where what it works out after the call is read "
-                         "by nothing but its own return and no caller reads what it returns "
+                         "act. slice (the default): also where it returns another value, and no caller "
+                         "reads what it returns, or main does so only to choose how it ends "
                          "(return_calls says what else is asked)")
     ap.add_argument("--arrays", choices=["memory", "scalars"], default="memory",
                     help="memory: an array is a memref. scalars: an array of --arrays-limit integers "

@@ -1779,14 +1779,115 @@ class RecursionReturns(unittest.TestCase):
         self.assertIn("call i32 @rec", self.refused(
             N + "int rec(int a) { if (a == 0) return 0; int r = rec(a - 1); int c = r; while (c > 0) c--; return 1 + r; }\n"
                 "int main(void) { int i = nondet(); if (i <= 0) return 0; rec(i); return 0; }\n", returns="slice"))
-        # by a branch of the function itself
-        self.assertIn("call i32 @t", self.refused(
-            N + "int t(int a) { if (a <= 0) return 0; int r = t(a - 1); if (r > 5) return 1; return r + 1; }\n"
-                "int main(void) { t(nondet()); return 0; }\n", returns="slice"))
         # by the next call to itself
         self.assertIn("call i32 @g", self.refused(
             N + "int g(int x) { if (x <= 0) return 1; return g(g(x - 1) - 1); }\n"
                 "int main(void) { g(nondet()); return 0; }\n", returns="slice"))
+
+    def test_a_branch_that_looks_at_the_value(self):
+        t = N + "int t(int a) { if (a <= 0) return 0; int r = t(a - 1); if (r > 5) return 1; return r + 1; }\n"
+        for main in ("t(nondet()); return 0;", "int i = nondet(); if (i > 3) t(i); return i;"):
+            _, text, notes, _ = self.convert(t + f"int main(void) {{ {main} }}\n", returns="slice")
+            self.assertNotIn("call", text)
+            self.assertNotIn("arith.addi", text)                # r + 1 is gone, and the branch before it
+            self.assertTrue(any("recursion returns (slice): t" in n and "nothing reads the result" in n for n in notes))
+        # r + 1 can overflow: a run that ended there would go on here
+        on = t + "int main(void) { t(nondet()); while (1) ; }\n"
+        self.assertIn("call i32 @t", self.refused(on, returns="slice"))
+        self.assertNotIn("call", self.convert(on, "wrap", returns="slice")[1])
+        # main goes on by the value
+        self.assertIn("call i32 @t", self.refused(t + "int main(void) { if (t(nondet()) > 3) while (1) ; return 0; }\n", returns="slice"))
+        # on the way to the return: a loop, one more call, a call of a function that may not come back, a store, a load
+        for way in ("while (1) ;", "r = u(r);", "r = v(r);", "w();", "k = r;", "r = k;"):
+            for returns in ("forward", "slice"):
+                self.assertIn("call i32 @u", self.refused(
+                    N + "int k; int v(int x) { while (x > 7) ; return x; }\nvoid w(void) { while (1) ; }\n"
+                        f"int u(int a) {{ if (a <= 0) return 0; int r = u(a - 1); if (r > 5) {way} return r; }}\n"
+                        "int main(void) { u(nondet()); return 0; }\n", returns=returns), way)
+
+    def test_a_branch_after_the_call_and_the_same_value(self):
+        # forward: main goes on by the value, which is the one the program works out
+        source = N + ("int d(int n) { int r, t = 0; if (n <= 0) return n; r = d(n - 2); if (r == 0) t = 1; return %s; }\n"
+                      "int main(void) { int x = nondet(); while (d(x) < 0) { x = x + 2; } return 0; }\n")
+        self.assertNotIn("call", self.convert(source % "r", returns="forward")[1])
+        for returns in ("forward", "slice"):
+            self.assertIn("call i32 @d", self.refused(source % "r + t", returns=returns))
+
+    ENDS = ("void abort(void) __attribute__((noreturn));\nvoid exit(int) __attribute__((noreturn));\n"
+            "void stop(void) { abort(); }\nvoid other(void) { }\nint k;\n")
+
+    def test_a_value_by_which_main_only_chooses_its_end(self):
+        source = N + self.ENDS + HANOI + "int main(void) { int r = h(nondet()); %s return 0; }\n"
+        for then in ("if (r == 2) abort();", "if (r == 2) stop();", "if (r > 3) return 1;", "switch (r) { case 1: return 2; case 5: exit(0); }",
+                     "if ((r >> 1) + 7 > 9) return 1;", "return r;"):
+            for overflow in ("stop", "wrap"):
+                _, text, notes, _ = self.convert(source % then, overflow, returns="slice")
+                self.assertNotIn("call", text, then)
+                self.assertNotIn("muli", text)                  # 2 * h(n - 1) + 1
+                self.assertTrue(any("recursion returns (slice): h" in n and "main reads the result only to choose how it ends" in n for n in notes))
+            self.assertIn("call i32 @h", self.refused(source % then, returns="forward"))
+        # it may go on for ever; what has no meaning for some r; memory; a call that is not the end of the run
+        for then in ("if (r > 3) while (1) ;", "while (r & 2) ;", "if (r == 2) stop(); while (1) ;", "if (r != 1) return 0; while (1) ;",
+                     "if (10 / r) return 1;", "if (10 % r) return 1;", "if (1 << r) return 1;", "if (9 >> r) return 1;",
+                     "if (r == 1) __builtin_unreachable();", "switch (r) { case 3: return 1; default: __builtin_unreachable(); }",
+                     "k = r;", "if (k > r) return 1;", "if (r > 3) nondet();", "if (r > 3) other();"):
+            for overflow in ("stop", "wrap"):
+                self.assertIn("call i32 @h", self.refused(source % then, overflow, returns="slice"), then)
+
+    def test_a_condition_of_the_answer_does_not_get_lost(self):
+        # A branch by 1 << r is undefined where r is 40, and the analysis says so: PROVEN_TERMINATING_IF_DEFINED. It must not go
+        # with what follows the call, and main must not come past it by another result.
+        source = (N + self.ENDS + "int c(int n, int m) { int t = 0; %s if (n <= 0) return 40; int r = c(n - 1, m); %s }\n"
+                                  "int main(void) { int n = nondet(), m = nondet(); %s return 0; }\n")
+        for lines in (("", "if ((1 << r) == 8) return 3; return r;", "c(n, m);"),                   # a branch of the function
+                      ("", "if ((r >> m) == 8) return 3; return r;", "c(n, m);"),
+                      ("", "if ((r >> 32) == 8) return 3; return r;", "c(n, m);"),
+                      ("", "if ((1 << 40) == r) return 3; return r;", "c(n, m);"),
+                      ("t = 1 << m;", "if (t > 3) return 1; return r;", "c(n, m);"),
+                      ("", "if (m > 3) return 1; return r;", "c(n, 1 << n);"),
+                      ("", "if (100 / r == 8) return 3; return r;", "c(n, m);"),
+                      ("", "return 1 << r;", "if (c(n, m) == 8) return 1;"),                        # main reads it
+                      ("", "return 100 / r;", "if (c(n, m) == 8) return 1;"),
+                      ("", "return 2 * r + 1;", "if (c(n, m) == 7) { if ((1 << m) == 8) return 1; }"),
+                      ("", "return 2 * r + 1;", "if (c(n, m) == 7) { if (100 / m == 8) return 1; }"),
+                      ("", "if ((1 << r) == 8) t = 1; return r;", "while (c(n, m) > 50) n--;")):    # forward: r is what is returned
+            for overflow in ("stop", "wrap"):
+                for returns in ("forward", "slice"):
+                    self.assertIn("call i32 @c", self.refused(source % lines, overflow, returns=returns), lines)
+        # by a number that is written there every value is defined; and a shift that no branch reads is no condition
+        for lines in (("", "if ((r << 3) == 8 || (r >> 31) == 1) return 3; return r;", "c(n, m);"),
+                      ("", "if (r / 3 == 8 || r % 7 == 2) return 3; return r;", "c(n, m);"),
+                      ("", "return 1 << r;", "c(n, m);"),
+                      ("", "return r + 1;", "if ((c(n, m) >> 2) == 7) return 1;"),
+                      ("", "return r / 5 + 1;", "if (c(n, m) % 7 == 3) return 1;")):
+            for overflow in ("stop", "wrap"):
+                self.assertNotIn("call", self.convert(source % lines, overflow, returns="slice")[1], lines)
+
+    def test_a_value_by_which_something_else_goes_on(self):
+        made = lambda rest: convert.return_calls(Recursion.compiled(self, N + self.ENDS + HANOI + rest), "/usr/lib/llvm-18/bin", "h", "slice")
+        # each of two calls is followed by nothing but the end
+        self.assertIsNotNone(made("int main(void) { int i = nondet(); if (i > 3) { if (h(i) == 2) abort(); } else if (h(-i) == 1) stop(); return 0; }\n"))
+        for rest in ("int main(void) { int i = nondet(); if (h(i) > 3) return 1; h(i); return 0; }\n",              # the second is asked for by the first
+                     "int main(void) { int i = nondet(); while (i > 0) { if (h(i) == 2) abort(); i--; } return 0; }\n",
+                     "void g(int x) { if (h(x) == 2) abort(); }\nint main(void) { g(nondet()); return 0; }\n",     # not main reads it
+                     "int main(void);\nvoid g(void) { main(); while (1) ; }\n"
+                     "int main(void) { int i = nondet(); if (i < 0) g(); if (h(i) == 2) abort(); return 0; }\n",
+                     "int (*p)(int);\nint main(void) { p = h; if (h(nondet()) == 2) abort(); return 0; }\n"):
+            self.assertIsNone(made(rest), rest)
+
+    def test_of_a_pair_the_one_that_nobody_calls_is_gone(self):
+        half = "unsigned %s(unsigned x) { if (x == 0) return 0; unsigned r = %s(x - 1) + 1; if (r > 3) return 3; return r; }\n"
+        pair = N + self.ENDS + "unsigned g(unsigned x);\n" + half % ("f", "g") + half % ("g", "f")
+        for main in ("if (f(nondet()) == 2) abort();", "int i = nondet(); if (i > 3) { if (f(i) == 2) abort(); } else if (g(i) == 1) stop();"):
+            source = pair + f"int main(void) {{ {main} return 0; }}\n"
+            out, made = convert.merge_mutual(Recursion.compiled(self, source), "/usr/lib/llvm-18/bin")
+            self.assertEqual(made, [("f", "g")])
+            self.assertEqual(sorted(convert.functions_of(out)), ["f", "main", "other", "stop"])
+            self.assertNotIn("@g", out)
+        # and what it did with the result of f does not keep f from being a loop
+        source = pair + "int main(void) { if (f(nondet()) == 2) abort(); return 0; }\n"
+        self.assertNotIn("call", self.convert(source, mutual="inline", returns="slice")[1])
+        self.assertIn("call i32 @f", self.refused(source, mutual="inline", returns="forward"))
 
     def test_more_than_working_out_the_return_after_the_call(self):
         # a second call; a loop that does not read the result
