@@ -269,6 +269,15 @@ again:
 """
 
 
+CALLS_ITSELF = """extern int __VERIFIER_nondet_int(void);
+int f(int x) {
+  if (x <= 0) return 0;
+  return f(x == 2 ? x : x - 1) + 1;
+}
+int main(void) { return f(__VERIFIER_nondet_int()); }
+"""
+
+
 def replayed(prefix, period, kinds=("input",), parameters=("5",), memory=()):
     return {"function": "f", "verdict": "REFUTED_NONTERMINATING", "reason": "exact replay",
             "witness": {"entry": {"parameters": list(parameters), "memory": list(memory)}, "prefix": 1,
@@ -387,6 +396,29 @@ class Cycle(unittest.TestCase):
         kept = os.listdir(os.path.join(self.dir.name, "some", "replay"))
         self.assertIn("events.bin", kept)
         self.assertNotIn("some", kept)                               # and nothing beside the place it was given
+
+    @unittest.skipUnless(os.path.exists(os.path.join(CLANG, "clang")), "no clang at " + CLANG)
+    def test_the_table_of_a_stack_is_nothing_of_the_program(self):
+        # convert.py --recursion-stack=tabled: the entry has the table the calls are kept in, and its rows
+        with open(self.program, "w") as f:
+            f.write(CALLS_ITSELF)
+        table = [{"shape": [7, 6], "cells": ["0"] * 42}]
+        note = ("__VERIFIER_nondet_int() outside every cycle: parameter %nd.__VERIFIER_nondet_int1; tabled stack: f made one "
+                "loop; tables: 1 memory arguments are the tables of a tabled stack")
+        report = replayed([], [], kinds=("scalar", "dimension"), parameters=("3", "7"), memory=table)
+        status, a = self.export(report, conversion_note=note)       # f(3), f(2), f(2), ...: until the stack is full
+        self.assertEqual((status["witness"], status["location"], status["statement"]), ("violation", "3:3", "if"))
+        self.assertEqual((status["stem_segments"], status["cycle_segments"]), (0, 1))
+        for told in ("", note.replace("tables: 1 ", "tables: 2 ")):  # a memory the notes do not explain
+            self.assertIn("1 memory roots and 1 dimensions", self.export(report, conversion_note=told)[0]["reason"])
+        report["witness"]["entry"]["memory"] = table * 2            # and one more than they do
+        self.assertIn("2 memory roots", self.export(report, conversion_note=note)[0]["reason"])
+        # a table whose rows have two numbers has two dimensions, and the notes say so
+        two = replayed([], [], kinds=("scalar", "dimension", "dimension"), parameters=("3", "7", "2"),
+                       memory=[{"shape": [7, 2, 6], "cells": ["0"] * 84}])
+        self.assertIn("1 memory roots and 2 dimensions", self.export(two, conversion_note=note)[0]["reason"])
+        status, a = self.export(two, conversion_note=note.replace("arguments are", "arguments with 2 dimensions of rows are"))
+        self.assertEqual((status["witness"], status["location"], status["statement"]), ("violation", "3:3", "if"))
 
 
 # A converter with the interface of benchmarks/cook_wdk/convert.py, and nothing of its work.
