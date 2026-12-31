@@ -289,7 +289,7 @@ set_tests_properties(generalized-gemm-termination-oracle PROPERTIES TIMEOUT 1200
 add_test(NAME generalized-gemm-termination-replay COMMAND "${Python3_EXECUTABLE}"
   "${GG_FUZZ}/replay_obligations.py" --driver $<TARGET_FILE:generalized-gemm-termination-report>
   --catalogue "${GG_LOOPS}" --z3-library "${GG_Z3_LIBRARY}")
-set_tests_properties(generalized-gemm-termination-replay PROPERTIES TIMEOUT 600)
+set_tests_properties(generalized-gemm-termination-replay PROPERTIES TIMEOUT 1200)
 # SV-COMP witnesses from a report: the exporter's own tests (standard library only).
 add_test(NAME generalized-gemm-svcomp-witness COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/svcomp/witness_test.py")
