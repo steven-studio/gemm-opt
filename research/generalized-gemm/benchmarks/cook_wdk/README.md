@@ -577,7 +577,7 @@ A function that still calls itself (two calls, as `fibo`; a call inside a call, 
 `McCarthy91`; work after the call that is not such an operation) is as before: its call
 stays and the file is refused, unless the inliner drops the call as never reached for the
 constants `main` passes. Functions that call each other are not looked at
-(`--mutual-recursion`, the last section).
+(`--mutual-recursion`, below).
 
 With `--signed-overflow=stop` a function is left as it was where the accumulator goes
 through an operation marked `nsw` (`n + sum(n - 1)` on `int`): LLVM adds up in the other
@@ -828,7 +828,8 @@ last thing the function does, and tail call elimination is tried again:
   operation ends without it, too, and none is made endless.
 
 A second call after the first, as in `fibonacci`, a call inside a call, as in `Ackermann`,
-and a loop or a memory access after the call are left as they were, and refused.
+and a loop or a memory access after the call are left as they were, and refused (the first
+two are for `--recursion-stack`, below).
 
 Nothing in the analysis or the checker changes. Trusted here, beside what
 `--recursion=loop` trusts: LLVM's `always-inline` pass, and the conditions `return_calls`
@@ -854,7 +855,76 @@ with the expected answer `true`:
 
 UAutomizer answers "unknown" for the witnesses of `LogRecursive` and the two `rec_strlen`.
 `MutualRecursion_1a` and `MutualRecursion_1b` stay refused: after the inlining the function
-has four calls to itself, one after the other.
+has four calls to itself, one after the other (`--recursion-stack`, below).
 
 Tests: `convert_test.py` (class `RecursionReturns`; skipped where `/usr/lib/llvm-18/bin/opt`
 is missing).
+
+## A function that still calls itself, as a loop that keeps its calls (`--recursion-stack`, 2026-12-31)
+
+Not for this benchmark. The option needs `--calls=inline --recursion=loop`; without
+`--recursion=loop` nothing changes. It is for a function that calls itself after all of the
+above: two calls one after the other, as in `fibonacci`, or a call inside a call, as in
+`Ackermann`.
+
+- `refuse` (the default): the call stays, and the file is refused.
+- `explicit`: the function is made one loop that keeps, of each call that has not come back,
+  where it goes on and the values it needs there, on a stack of 2^32 frames.
+- `tabled`: the same, and the calls that have come back are kept with what they returned, so
+  that none is made twice. A call with the arguments of one that is still running starts that
+  one again: the program does not come back from such a call either. The rows are a memory of
+  any contents and any number of rows. With too few of them the run ends early, and is the
+  same up to there.
+
+The function's arguments alone must decide what it does: integers, of 32 bits together at
+most, for `tabled` of 64 (a row then has two numbers), no memory but its own locals, no call
+but to itself and to functions that end the run. Any other function is left as it was, and
+refused. No value is guessed, no call is left out, and nothing is cut off at a depth: the
+loop can run forever exactly where the function can (`explicit_stack` and `tabled_stack` in
+`convert.py` say why).
+
+Nothing in the analysis or the checker changes. Trusted here, beside what
+`--recursion=loop` trusts: LLVM's `mem2reg` and `reg2mem`, and the rewriting itself.
+
+Measured on SV-COMP 2026 tasks (outside this repository; sv-benchmarks 7efe28dd), with the
+options of `scripts/svcomp/formal_run.sh`, which does not set this one:
+
+- option not given: the 2148 tasks with the termination property converted by the version
+  before (0142c37) and by this one, with 40 s for a conversion (not a formal run): the same
+  for 2049, all 159 with a cycle of calls among them; the other 99 took longer and were not
+  compared, and none of them has such a cycle;
+- of the 159 tasks with a cycle of calls 49 are converted without it and 96 with `tabled`;
+  with `--mutual-recursion=inline` as well, 53 and 119 (not a formal run).
+
+Eight of them in formal runs (900 s CPU and 15 GB a task, 2 at a time), with `tabled`, all
+refused before:
+
+| task | expected | answer | seconds | witness, by UAutomizer 0.3.2 |
+|---|---|---|---|---|
+| `Fibonacci01-2` | true | true | 14.6 | out of memory |
+| `Parts` | true | true | 96.2 | out of memory |
+| `MutualRecursion_1b` | true | true | 51.7 | out of memory |
+| `MutualRecursion_1a` | false | false | 0.1 | confirmed |
+| `Ackermann-2` | true | true | 83.3 | out of memory |
+| `Ackermann01-1` | true | unknown | 255.0 | – |
+| `Ackermann02` | true | unknown | 209.2 | – |
+| `MultCommutative-2` | true | unknown | 179.5 | – |
+
+`MutualRecursion_1a` and `MutualRecursion_1b` need `--mutual-recursion=inline` as well. The
+three `unknown` are rank searches out of queries. UAutomizer came to its limit of 7 GB (that
+of SV-COMP 2026 for a validator) on each of the four witnesses for `true`, after 44 to 62 s:
+none of them is confirmed, and none rejected. They hold no invariants; the rank and the
+invariants are not translated to C.
+
+The ranks found are lexicographic, and of the program's own numbers. For `Fibonacci01-2`:
+the calls that can still return (each returns once), then going on after a call before
+starting one, then `n - 1`. For `Parts` the two loops of `main` come first (`x - p`,
+`x - q`), then the same two, then the arguments `p` and `q`.
+
+`explicit` finds no rank for `Fibonacci01-2`. On a stack alone a run that ends has the same
+depth and the same `n` twice, from `x` = 4 on, and with the top k frames compared as well
+from `x` = k + 4 on (looked at for k up to 8). The task goes up to `x` = 46, where a rank
+that reads the top of the stack would need 43 frames of it.
+
+Tests: `convert_test.py` (classes `ExplicitStack` and `TabledStack`; skipped where
+`/usr/lib/llvm-18/bin/lli` is missing) and `scripts/svcomp/witness_test.py`.
