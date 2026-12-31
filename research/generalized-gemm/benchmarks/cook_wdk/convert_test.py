@@ -6,7 +6,7 @@ what a read and a write by an index become. --recursion=loop: which functions LL
 call elimination is given, and which come back as loops. --cells=typed: which alloca of
 bytes become locals. --allocas=arguments: pointers as offsets, the forwarded store, the
 memory as an argument."""
-import importlib.util, os, re, subprocess, unittest
+import importlib.util, os, re, subprocess, sys, unittest
 
 spec = importlib.util.spec_from_file_location(
     "convert", os.path.join(os.path.dirname(os.path.abspath(__file__)), "convert.py"))
@@ -1667,6 +1667,202 @@ class OffsetPointers(unittest.TestCase):
             emit(WALK.replace("  %r = ptrtoint ptr %p to i32", "  %r = add i32 0, 0")
                      .replace("%p = phi ptr [ %0, %make ], [ %next, %while.body ]", "%i = phi i64 [ 0, %make ], [ %n2, %while.body ]\n  %p = getelementptr i8, ptr %0, i64 %i")
                      .replace("  %next = getelementptr inbounds i8, ptr %p, i32 1", "  %n2 = add i64 %i, 1"), "wrap")
+
+
+N = "int nondet(void);\n"
+EVEN_ODD = N + """int isEven(int n);
+int isOdd(int n) { if (n == 0) return 0; else if (n == 1) return 1; else return isEven(n - 1); }
+int isEven(int n) { if (n == 0) return 1; else if (n == 1) return 0; else return isOdd(n - 1); }
+int main(void) { int n = nondet(); if (n < 0) return 0; if (isOdd(n) > 0) return 1; return 0; }
+"""
+FACT = "int fact(int x) { if (x > 1) { int y = fact(x - 1); return y * x; } return 1; }\n"
+HANOI = "int h(int n) { if (n <= 1) return 1; return 2 * h(n - 1) + 1; }\n"
+
+
+@unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no clang and opt of LLVM 18")
+class RecursionReturns(unittest.TestCase):
+    """--mutual-recursion=inline and --recursion-returns=forward|slice, on C given to clang:
+    what is converted and what is refused as before. No function is known by its name."""
+
+    def convert(self, source, overflow="stop", **more):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.c")
+            with open(path, "w") as f:
+                f.write(source)
+            return convert.convert(path, "/usr/lib/llvm-18/bin", "call", overflow=overflow, calls="inline",
+                                   recursion="loop", **more)
+
+    def refused(self, source, overflow="stop", **more):
+        with self.assertRaises(convert.Refused) as e:
+            self.convert(source, overflow, **more)
+        return str(e.exception)
+
+    def test_nothing_changes_without_the_options(self):
+        for source in (EVEN_ODD, N + FACT + "int main(void) { fact(nondet()); return 0; }\n"):
+            self.assertIn("call i32 @", self.refused(source))
+
+    def test_two_functions_that_call_each_other(self):
+        # one inlining makes isOdd call itself; its call is then passed on by two phis to
+        # the return, which tail call elimination does not take: forward makes it the last act
+        self.assertIn("call i32 @isOdd", self.refused(EVEN_ODD, mutual="inline", returns="keep"))
+        name, text, notes, _ = self.convert(EVEN_ODD, mutual="inline", returns="forward")
+        self.assertNotIn("call", text)
+        self.assertTrue(any("mutual recursion: isEven put in place of its calls, in isOdd" in n for n in notes))
+        self.assertTrue(any("recursion returns (forward)" in n for n in notes))
+        # the value is the one the program computes: main's test of it is still there
+        self.assertIn("arith.cmpi sgt, %retval_0_i", text)
+
+    def test_which_of_the_two_is_kept(self):
+        ll = lambda body: ("define i32 @a(i32 %x) {\nentry:\n  %r = call i32 @b(i32 %x)\n  ret i32 %r\n}\n\n"
+                           "define i32 @b(i32 %x) {\nentry:\n  %r = call i32 @a(i32 %x)\n  ret i32 %r\n}\n\n"
+                           "define i32 @main() {\nentry:\n" + body + "  ret i32 0\n}\n")
+        self.assertEqual(convert.mutual_pair(ll("  %p = call i32 @b(i32 1)\n"), set()), ("b", "a"))
+        self.assertEqual(convert.mutual_pair(ll("  %p = call i32 @a(i32 1)\n"), set()), ("a", "b"))
+        # both called from outside: the one defined first
+        self.assertEqual(convert.mutual_pair(ll("  %p = call i32 @b(i32 1)\n  %q = call i32 @a(i32 1)\n"), set()),
+                         ("a", "b"))
+        # main does not reach them; the address of one is taken
+        self.assertIsNone(convert.mutual_pair(ll(""), set()))
+        self.assertIsNone(convert.mutual_pair(ll("  %p = call i32 @b(i32 1)\n  store ptr @a, ptr null\n"), set()))
+        # one takes a variable number of arguments; main is one of the two
+        self.assertIsNone(convert.mutual_pair(ll("  %p = call i32 @b(i32 1)\n").replace("@a(i32 %x) {", "@a(i32 %x, ...) {"), set()))
+        self.assertIsNone(convert.mutual_pair("define i32 @a() {\nentry:\n  %r = call i32 @main()\n  ret i32 %r\n}\n\n"
+                                              "define i32 @main() {\nentry:\n  %r = call i32 @a()\n  ret i32 %r\n}\n", set()))
+
+    def test_llvm_works_out_nothing_while_it_puts_one_in_the_other(self):
+        # 2147483647 + 1 ends the run, and LLVM's inliner would write -2147483648 for it
+        text = ("define i32 @a(i32 %x) {\nentry:\n  %r = call i32 @b(i32 %x, i32 2147483647)\n  ret i32 %r\n}\n\n"
+                "define i32 @b(i32 %x, i32 %k) {\nentry:\n  %t = add nsw i32 %k, 1\n  %r = call i32 @a(i32 %t)\n  ret i32 %r\n}\n\n"
+                "define i32 @main() {\nentry:\n  %p = call i32 @a(i32 1)\n  ret i32 0\n}\n")
+        out, made = convert.merge_mutual(text, "/usr/lib/llvm-18/bin")
+        self.assertEqual(made, [("a", "b")])
+        self.assertRegex("\n".join(convert.functions_of(out)["a"]), r"add nsw i32 2147483647, 1")
+
+    def test_a_local_of_one_of_the_two_that_is_read_before_it_is_written(self):
+        # each call has a y of its own, which only some calls write
+        source = N + ("int b(int n);\nint a(int n) { int y; if (n > 3) y = 0; while (y) ; if (n <= 0) return 0; return b(n - 1); }\n"
+                      "int b(int n) { if (n <= 0) return 0; return a(n - 1); }\nint main(void) { return a(nondet()); }\n")
+        self.assertIn("a local of a, which is called again before it returns, is read before it is written",
+                      self.refused(source, mutual="inline"))
+        self.assertNotIn("call", self.convert(source.replace("y = 0;", "y = 0; else y = 0;"), mutual="inline")[1])
+
+    def test_cycles_of_calls_that_are_left_alone(self):
+        three = N + ("int c(int n);\nint a(int n) { if (n <= 0) return 0; return c(n - 1); }\n"
+                     "int b(int n) { if (n <= 0) return 0; return a(n - 1); }\n"
+                     "int c(int n) { if (n <= 0) return 0; return b(n - 1); }\n"
+                     "int main(void) { return a(nondet()); }\n")
+        self.assertIn("call i32 @", self.refused(three, mutual="inline", returns="slice"))   # some call of the cycle
+        own = N + ("int b(int n);\nint a(int n) { if (n <= 0) return 0; if (n == 7) return a(n - 2); return b(n - 1); }\n"
+                   "int b(int n) { if (n <= 0) return 0; return a(n - 1); }\n"
+                   "int main(void) { return a(nondet()); }\n")
+        self.assertIn("call i32 @", self.refused(own, mutual="inline", returns="slice"))
+
+    def test_a_value_nothing_reads(self):
+        source = N + FACT + "int main(void) { fact(nondet()); return 0; }\n"
+        self.assertIn("call i32 @fact", self.refused(source, returns="forward"))   # y * x is not y
+        name, text, notes, _ = self.convert(source, returns="slice")
+        self.assertNotIn("call", text)
+        self.assertNotIn("muli", text)                          # what was worked out after the call
+        self.assertIn("^stop_signed_overflow", text)            # x - 1, before the call, still ends a run
+        self.assertTrue(any("recursion returns (slice): fact" in n and "1 of them where a run can end" in n
+                            for n in notes))
+
+    def test_a_value_that_is_read(self):
+        # by main
+        self.assertIn("call i32 @fact", self.refused(
+            N + FACT + "int main(void) { int r = fact(nondet()); if (r > 3) { while (1) { } } return 0; }\n",
+            returns="slice"))
+        # by a loop of the function itself
+        self.assertIn("call i32 @rec", self.refused(
+            N + "int rec(int a) { if (a == 0) return 0; int r = rec(a - 1); int c = r; while (c > 0) c--; return 1 + r; }\n"
+                "int main(void) { int i = nondet(); if (i <= 0) return 0; rec(i); return 0; }\n", returns="slice"))
+        # by a branch of the function itself
+        self.assertIn("call i32 @t", self.refused(
+            N + "int t(int a) { if (a <= 0) return 0; int r = t(a - 1); if (r > 5) return 1; return r + 1; }\n"
+                "int main(void) { t(nondet()); return 0; }\n", returns="slice"))
+        # by the next call to itself
+        self.assertIn("call i32 @g", self.refused(
+            N + "int g(int x) { if (x <= 0) return 1; return g(g(x - 1) - 1); }\n"
+                "int main(void) { g(nondet()); return 0; }\n", returns="slice"))
+
+    def test_more_than_working_out_the_return_after_the_call(self):
+        # a second call; a loop that does not read the result
+        self.assertIn("call i32 @fib", self.refused(
+            N + "int fib(int n) { if (n < 2) return n; return fib(n - 1) + fib(n - 2); }\n"
+                "int main(void) { fib(nondet()); return 0; }\n", returns="slice"))
+        self.assertIn("call i32 @c", self.refused(
+            N + "int c(int n) { if (n <= 0) return 0; int r = c(n - 1); int i = n; while (i > 0) i--; return r + 1; }\n"
+                "int main(void) { c(nondet()); return 0; }\n", returns="slice"))
+
+    def test_an_operation_that_can_end_a_run(self):
+        once = N + HANOI + "int main(void) { h(nondet()); return 0; }\n"
+        in_loop = N + HANOI + "int main(void) { int i = nondet(); while (i > 0) { h(i); i = i - 1; } return 0; }\n"
+        before_loop = N + HANOI + "int main(void) { int i = nondet(); h(i); while (i > 0) { i = i - 1; } return 0; }\n"
+        self.assertNotIn("call", self.convert(once, returns="slice")[1])
+        # 2 * h + 1 can overflow, and the run ends there: not dropped where main goes on after
+        self.assertIn("call i32 @h", self.refused(in_loop, returns="slice"))
+        self.assertIn("call i32 @h", self.refused(before_loop, returns="slice"))
+        # with wrapping arithmetic nothing after the call can end a run
+        for source in (once, in_loop, before_loop):
+            self.assertNotIn("call", self.convert(source, "wrap", returns="slice")[1])
+
+    def test_what_is_read_with_nothing_that_ends_a_run(self):
+        # wrapping arithmetic: only what is read says no
+        source = N + HANOI + "int main(void) { int r = h(nondet()); %s return 0; }\n"
+        self.assertNotIn("call", self.convert(source % "", "wrap", returns="slice")[1])
+        self.assertIn("call i32 @h", self.refused(source % "while (r > 3) ;", "wrap", returns="slice"))
+        self.assertIn("call i32 @h", self.refused(source % "", "wrap", returns="forward"))      # 2 * r + 1 is not r
+
+    def test_a_loop_after_the_call_that_reads_nothing(self):
+        source = N + ("int f(int n) { int r; if (n <= 0) return 0; r = f(n - 1); switch (n) { case 5: %s } return r; }\n"
+                      "int main(void) { f(nondet()); return 0; }\n")
+        self.assertNotIn("call", self.convert(source % "break;")[1])
+        for returns in ("forward", "slice"):
+            self.assertIn("call i32 @f", self.refused(source % "while (1) ;", returns=returns))
+
+    def test_an_operation_that_ends_a_run_and_that_nothing_reads(self):
+        # f(1) comes back from f(0) and ends there; without the operation main would go on for ever
+        source = N + ("int f(int n) { int r, t; if (n <= 0) return %s; r = f(n - 1); %s return r; }\n"
+                      "int main(void) { f(nondet()); while (1) ; }\n")
+        self.assertNotIn("call", self.convert(source % ("0", "t = r;"))[1])
+        for returns in ("forward", "slice"):
+            self.assertIn("call i32 @f", self.refused(source % ("2147483647", "t = r + 1;"), returns=returns))
+            self.assertIn("call i32 @f", self.refused(source % ("0", "t = 5 / r;"), "wrap", returns=returns))
+
+    def test_what_a_run_that_ended_after_the_call_does_not_come_to(self):
+        # as there, and main goes on in a function, is not the caller, or is called; and calls by address
+        made = lambda rest: convert.return_calls(Recursion.compiled(self, N + HANOI + rest), "/usr/lib/llvm-18/bin", "h", "slice")
+        self.assertIsNotNone(made("int main(void) { h(nondet()); return 0; }\n"))
+        for rest in ("void spin(void) { while (1) ; }\nint main(void) { h(nondet()); spin(); return 0; }\n",
+                     "void g(int x) { h(x); while (1) ; }\nint main(void) { g(nondet()); return 0; }\n",
+                     "int main(void);\nvoid g(void) { main(); while (1) ; }\n"
+                     "int main(void) { int i = nondet(); if (i < 0) g(); h(i); return 0; }\n",
+                     "int (*p)(int);\nint main(void) { p = h; h(nondet()); return 0; }\n"):
+            self.assertIsNone(made(rest), rest)
+
+    def test_forward_asks_nothing_of_the_caller(self):
+        source = N + ("int d(int n, int k) { int r; if (n <= 0) r = k; else if (k > 5) r = d(n - 1, k); "
+                      "else r = d(n - 2, k); return r; }\n"
+                      "int main(void) { int x = nondet(); while (d(x, 3) > 3) { x = x - 1; } return 0; }\n")
+        name, text, notes, _ = self.convert(source, returns="forward")
+        self.assertNotIn("call", text)
+
+    def test_the_first_line_of_the_file_names_the_options_that_count(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.c")
+            with open(path, "w") as f:
+                f.write("int main(void) { return 0; }\n")
+            for given, ends in (([], "--calls=inline\n"),
+                                (["--recursion", "loop"], "--recursion=loop --recursion-returns=forward\n"),
+                                (["--recursion", "loop", "--recursion-returns", "keep"], "--recursion=loop\n"),
+                                (["--recursion", "loop", "--mutual-recursion", "inline", "--recursion-returns", "slice"],
+                                 "--recursion=loop --mutual-recursion=inline --recursion-returns=slice\n")):
+                subprocess.run([sys.executable, convert.__file__, "--clang-dir", "/usr/lib/llvm-18/bin", "--out", d, "--calls", "inline",
+                                *given, path], capture_output=True, text=True, check=True)
+                with open(os.path.join(d, "t.mlir")) as f:
+                    self.assertTrue(f.readline().endswith(ends), given)
 
 
 if __name__ == "__main__":
