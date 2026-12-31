@@ -1046,3 +1046,46 @@ inputs, 4208 runs, an overflow or a division by zero ending the run: what is mad
 where the C program does. 82 of the programs were changed by `slice`. With one of the conditions
 of `slice` or `forward` taken away on purpose, differences are found, for each of the three
 conditions that were tried.
+
+### Rows for small numbers, and a wider `slice` (2026-12-31)
+
+Of the 32 tasks above 4 have no answer. They are converted; it is the analysis that stops:
+
+- `NestedRecursion_1a-2` does not terminate, and a run that shows it calls `rec1(-1)`. The row of
+  that call was 4294967295, and the replay looks at tables of up to 65536 cells. The row is 1 now.
+- `id2_b3_o2`: two functions call each other and look at what came back (`if (ret > 3) return 3;`),
+  and `main` stops with an error where the result is 2. `slice` did not take that, and the search
+  for an invariant about the table used up the 2500 queries. Now it is a loop that counts down.
+- `NestedRecursion_1b` and `NestedRecursion_1d` call themselves with what a call returned. That
+  value is only in the table, and the search has no candidate about what a memory holds. They stay
+  without an answer. With the bound `rec1(y) <= max(y, 0)` written into the C programs by hand both
+  are proven, in 5 min 22 s and 5 min 58 s; nothing here finds that bound.
+
+What the rows and the wider `slice` change, on the 2148 tasks with the termination
+property and with the options of `formal_run.sh`: both converters on every task, and the driver on
+each file that is another one (900 s of CPU time and 6 GB a task, and `GG_TERM_BIT_INVARIANTS` not
+set, which `formal_run.sh` sets). These are trials, not a formal run, and one has to come before
+the numbers are used:
+
+| | tasks | had an answer | have one | queries, over those that had one |
+|---|---|---|---|---|
+| a loop now, a table before | 23 | 22 | 23 | 5828, now 320 |
+| a table still, with other rows | 39 | 29 | 30 | 14618, now 14630 |
+
+The other 2086 are as before, 5 with a table of a function of two arguments among them. New are
+`id2_b3_o2`, proven, and `NestedRecursion_1a-2`, refuted. No answer is lost, and none is against
+the expected one. UAutomizer 0.3.2 confirms the witness for `NestedRecursion_1a-2`, and says
+"unknown" of the one for `id2_b3_o2`.
+
+A function of two arguments keeps its rows. With such a row for each of the two, tried on three
+tasks, `Ackermann-2` loses its proof (1152 queries; then none in 2512), `Ackermann02` gets one
+(1360), and `Ackermann01-1` has none either way.
+
+That a division stays (6fdc0b6) changes the file of no task.
+
+Compared with the C programs themselves as above: 1079 random programs, 212 of which `slice` takes
+by what is new, a branch by the value or a `main` that chooses its end by it, and no difference.
+That does not show whether a condition of a proof got lost. For that: 728 random programs with
+shifts and divisions, built with UBSan and run on 24 pairs of inputs. 253 were made a loop, and
+none with an undefined run was answered `PROVEN_TERMINATING`; without the rules on shifts and
+divisions 16 of 64 were. (The scripts are not in this repository.)
