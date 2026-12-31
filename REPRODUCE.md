@@ -499,8 +499,8 @@ another machine; a wrong answer (`wrong true`, `wrong false`) may not appear.
 The same command without `--limit`: 1044 tasks in 49 directories, 4 at a time, 900 s of CPU
 time a task. The run of the release candidate took 5 h 54 min (21228 s of wall time for the
 analyses and validations). It was made before `formal_run.sh` existed, with the same options
-and a validator script outside this repository; a whole run with `formal_run.sh` has not been
-made.
+but `--recursion-stack=tabled`, which the script gives since 2026-12-31, and a validator script
+outside this repository; a whole run with that option has not been made.
 
 With `TASK_MEMORY=15GB` (and `TASK_CORES`, default 2) in the environment each analysis runs in a
 control group of its own, as the validator does: 900 s of CPU time, that memory and those CPUs
@@ -512,7 +512,8 @@ file with its hash in `provenance/manifest.json` (`hashed_files`), and keeps in 
 kernel ended for lack of memory during the run: its exit code is 3 where that was for lack of memory in the machine
 and not by the limit of a group, or where the kernel's log could not be read. The run of the release candidate did not
 use this (`RLIMIT_CPU` of the driver process, no limit of memory). Before it starts,
-`formal_run.sh` checks that the validator is there and that the limits can be put in place.
+`formal_run.sh` checks that the first line of a small converted program names every option of the conversion,
+that the validator is there and that the limits can be put in place.
 
 With `TASK_BUDGET=1` (needs `TASK_MEMORY`) the 900 s are those of a task's conversion (C to MLIR) and analysis
 together: each program is converted in a control group of its own and its analysis gets what is left

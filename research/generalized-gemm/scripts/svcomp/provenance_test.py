@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Tests of provenance.py and of the time measurement of benchmarks/cook_wdk/run.py.
 No driver, no solver and no benchmark is needed: python3 provenance_test.py"""
-import bz2, hashlib, importlib.util, json, os, subprocess, sys, tempfile, unittest
+import bz2, hashlib, importlib.util, json, os, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "../../../.."))
+CLANG = "/usr/lib/llvm-18/bin"
 sys.path.insert(0, HERE)
 import provenance  # noqa: E402
 import score  # noqa: E402
@@ -129,6 +130,66 @@ class Launch(unittest.TestCase):
             self.assertEqual(p.returncode, 2)
             self.assertIn("termination.prp has SHA-256", p.stdout)
             self.assertFalse(os.path.exists(os.path.join(d, "out")) or os.path.exists(os.path.join(d, "out.launch")))
+
+    def formal_run(self, d, *arguments, converter=lambda text: text, stubs={}):
+        """formal_run.sh on a checkout with the converter of this one, its text through converter, and mlir-opt a program that
+        gives back what it reads. stubs: other files of the two checkouts and of the validator, by their paths in d."""
+        svcomp, cook = ("repo/research/generalized-gemm/" + x for x in ("scripts/svcomp", "benchmarks/cook_wdk"))
+        read = lambda path: open(os.path.join(HERE, path)).read()
+        files = {f"{cook}/convert.py": converter(read("../../benchmarks/cook_wdk/convert.py")), f"{cook}/prelude.h": read("../../benchmarks/cook_wdk/prelude.h"),
+                 f"{svcomp}/conversion.py": read("conversion.py"), "bench/c/properties/termination.prp": "the property\n", "mlir-opt": "#!/bin/sh\nexec cat\n",
+                 **{path.replace("SVCOMP", svcomp): text for path, text in stubs.items()}}
+        for path, text in files.items():
+            path = os.path.join(d, path)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "w").write(text)
+            os.chmod(path, 0o755)
+        for r in ("repo", "bench"):
+            subprocess.run("git init -q . && git add . && git -c user.name=t -c user.email=t@t commit -q -m m", shell=True, cwd=os.path.join(d, r), check=True)
+        head = subprocess.run(["git", "-C", os.path.join(d, "bench"), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GG_") and k not in ("CLANG_DIR", "SUBSETS", "TASK_MEMORY", "TASK_BUDGET")}
+        env.update(SV_BENCHMARKS=os.path.join(d, "bench"), BENCHMARK_COMMIT=head, PROPERTY_SHA256=hashlib.sha256(b"the property\n").hexdigest(),
+                   OFFICIAL_RESULTS=d, MLIR_OPT=os.path.join(d, "mlir-opt"), ULTIMATE_DIR=os.path.join(d, "ultimate"), JAVA_BIN=os.path.join(d, "java"))
+        return subprocess.run(["bash", os.path.join(HERE, "formal_run.sh"), os.path.join(d, "repo"), os.path.join(d, "out"), *arguments],
+                              capture_output=True, text=True, env=env)
+
+    @unittest.skipUnless(os.path.exists(os.path.join(CLANG, "clang")), "no clang at " + CLANG)
+    def test_the_first_line_of_a_converted_file_names_the_options_of_the_run(self):
+        line = "// first.c: made by convert.py --nondet=call --pure-input=__VERIFIER_nondet_* --signed-overflow=stop --calls=inline --recursion=loop "
+        no_line, not_named = "is not converted with the options of the run", "the first line of a converted file does not name "
+        unknown = lambda text: text.replace('"--recursion-stack"', '"--another-stack"')
+        for arguments, converter, said, then in (
+                ([], None, line + "--recursion-returns=forward --recursion-stack=tabled --arrays=scalars --cells=typed --allocas=arguments, then mlir-opt --mem2reg\n",
+                 "Ultimate.py is not there"),                                                     # the next thing that is looked at
+                (["--limit", "1", "--convert-flag=--mutual-recursion=inline"], None, line + "--mutual-recursion=inline", "Ultimate.py is not there"),
+                ([], unknown, no_line, "unrecognized arguments: --recursion-stack=tabled"),       # a checkout from before the option
+                ([], lambda text: text.replace('made += f" --recursion-stack=', 'made += f" --no-stack='), not_named + "--recursion-stack=tabled", ""),
+                (["--convert-flag=--recursion-stack=refuse"], None, no_line, "refused first: call i32 @f"),
+                (["--convert-flag", "--recursion-stack=explicit"], None, not_named + "--recursion-stack=tabled", "--recursion-stack=explicit"),
+                (["--cells", "memory"], None, not_named + "--cells=typed", ""),
+                (["--limit", "1", "--signed-overflow=wrap"], None, not_named + "--signed-overflow=stop", "")):
+            with self.subTest(arguments=arguments, said=said), tempfile.TemporaryDirectory() as d:
+                p = self.formal_run(d, *arguments, converter=converter or (lambda text: text))
+                self.assertEqual(p.returncode, 2, p.stderr)
+                self.assertIn(said, p.stdout)
+                self.assertIn(then, p.stdout)
+                self.assertEqual(sorted(os.listdir(d)), ["bench", "mlir-opt", "repo"])            # nothing of the run was made
+
+    @unittest.skipUnless(os.path.exists(os.path.join(CLANG, "clang")), "no clang at " + CLANG)
+    def test_the_options_that_were_looked_at_are_those_of_the_run(self):
+        stub = "#!/bin/sh\nexit 0\n"
+        runner = "import json, os, sys\nout = sys.argv[sys.argv.index('--out') + 1]\nos.mkdir(out)\njson.dump(sys.argv, open(os.path.join(out, 'argv.json'), 'w'))\n"
+        with tempfile.TemporaryDirectory() as d:
+            p = self.formal_run(d, "--limit", "1", stubs={"ultimate/Ultimate.py": stub, "java/java": stub, "SVCOMP/limited.py": "", "SVCOMP/validate_uautomizer.py": "",
+                                                          "SVCOMP/run_termination.py": runner})
+            argv = json.load(open(os.path.join(d, "out", "argv.json")))
+            first = next(l for l in p.stdout.splitlines() if "first line of a converted file: " in l).split("made by convert.py ")[1]
+            self.assertIn("--convert-flag=--recursion-stack=tabled", argv)
+            for option in first.split(",")[0].split():
+                if option not in ("--nondet=call", "--recursion-returns=forward"):                # run_termination.py's own, and a default
+                    self.assertTrue(option in argv or "--convert-flag=" + option in argv, option)
+            self.assertIn("first line of a converted file, before the start: // first.c: made by convert.py " + first + "\n",
+                          open(os.path.join(d, "out.launch", "command.txt")).read())
 
     def test_a_validation_again_with_another_property_file(self):
         with tempfile.TemporaryDirectory() as d:

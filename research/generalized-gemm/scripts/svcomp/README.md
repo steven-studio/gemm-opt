@@ -233,8 +233,13 @@ command line; where the run recorded the hash of its own (`hashed_files` of its 
 `formal_run.sh` does since 2026-12-24) the two are compared and another file is refused, and
 where it did not, `revalidation.json` says UNKNOWN for that.
 
-`formal_run.sh CHECKOUT OUT` is the whole run with the options of the release candidate; see
-section 9 of `REPRODUCE.md`.
+`formal_run.sh CHECKOUT OUT` is the whole run with the options of the release candidate and, since
+2026-12-31, `--recursion-stack=tabled` (the default of `convert.py`, given all the same); see
+section 9 of `REPRODUCE.md`. The first line of a converted file names the options `convert.py`
+worked with. Before it builds anything or makes `OUT`, `formal_run.sh` converts one small program with
+the options of the run and looks at that line: where one of them is missing (a checkout whose
+`convert.py` does not know it, an argument that takes it back) it starts nothing and says which. The
+line is printed and kept in `OUT.launch/command.txt`.
 
 `score.py` names a timeout after the limit that ended the task (`Timeout (CPU limit)`,
 `Timeout (wall limit)`; until 2026-12-23 every one was written "wall limit"), and

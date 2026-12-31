@@ -576,8 +576,8 @@ the function comes back a loop with no call to itself, and the inliner puts it i
 A function that still calls itself (two calls, as `fibo`; a call inside a call, as
 `McCarthy91`; work after the call that is not such an operation) is as before: its call
 stays and the file is refused, unless the inliner drops the call as never reached for the
-constants `main` passes. Functions that call each other are not looked at
-(`--mutual-recursion`, below).
+constants `main` passes. (Since 2026-12-31 `--recursion-stack`, below, takes such a function
+first.) Functions that call each other are not looked at (`--mutual-recursion`, below).
 
 With `--signed-overflow=stop` a function is left as it was where the accumulator goes
 through an operation marked `nsw` (`n + sum(n - 1)` on `int`): LLVM adds up in the other
@@ -828,17 +828,18 @@ last thing the function does, and tail call elimination is tried again:
   operation ends without it, too, and none is made endless.
 
 A second call after the first, as in `fibonacci`, a call inside a call, as in `Ackermann`,
-and a loop or a memory access after the call are left as they were, and refused (the first
-two are for `--recursion-stack`, below).
+and a loop or a memory access after the call are left as they were. They are for
+`--recursion-stack`, below, and refused where that does not take them.
 
 Nothing in the analysis or the checker changes. Trusted here, beside what
 `--recursion=loop` trusts: LLVM's `always-inline` pass, and the conditions `return_calls`
 reads off the LLVM IR.
 
 Measured on SV-COMP 2026 tasks (outside this repository; sv-benchmarks 7efe28dd), with the
-options of `scripts/svcomp/formal_run.sh`. Of the 2148 tasks with the termination property
-159 have a cycle of calls, and 3 are not taken by clang. These 162 were converted by the
-version before (560dc69) and by this one, and the files compared (not a formal run):
+options `scripts/svcomp/formal_run.sh` had then (there was no `--recursion-stack` yet). Of the
+2148 tasks with the termination property 159 have a cycle of calls, and 3 are not taken by
+clang. These 162 were converted by the version before (560dc69) and by this one, and the files
+compared (not a formal run):
 
 - with neither option given: the same MLIR after the first line, or the same refusal, for
   all 162;
@@ -867,14 +868,15 @@ Not for this benchmark. The option needs `--calls=inline --recursion=loop`; with
 above: two calls one after the other, as in `fibonacci`, or a call inside a call, as in
 `Ackermann`.
 
-- `refuse` (the default): the call stays, and the file is refused.
+- `refuse`: the call stays, and the file is refused. This was the default when the option
+  came (1ef6b83 to fd96171).
 - `explicit`: the function is made one loop that keeps, of each call that has not come back,
   where it goes on and the values it needs there, on a stack of 2^32 frames.
-- `tabled`: the same, and the calls that have come back are kept with what they returned, so
-  that none is made twice. A call with the arguments of one that is still running starts that
-  one again: the program does not come back from such a call either. The rows are a memory of
-  any contents and any number of rows. With too few of them the run ends early, and is the
-  same up to there.
+- `tabled` (the default): the same, and the calls that have come back are kept with what they
+  returned, so that none is made twice. A call with the arguments of one that is still running
+  starts that one again: the program does not come back from such a call either. The rows are a
+  memory of any contents and any number of rows. With too few of them the run ends early, and
+  is the same up to there.
 
 The function's arguments alone must decide what it does: integers, of 32 bits together at
 most, for `tabled` of 64 (a row then has two numbers), no memory but its own locals, no call
@@ -887,12 +889,12 @@ Nothing in the analysis or the checker changes. Trusted here, beside what
 `--recursion=loop` trusts: LLVM's `mem2reg` and `reg2mem`, and the rewriting itself.
 
 Measured on SV-COMP 2026 tasks (outside this repository; sv-benchmarks 7efe28dd), with the
-options of `scripts/svcomp/formal_run.sh`, which does not set this one:
+options `scripts/svcomp/formal_run.sh` had then, without this one:
 
-- option not given: the 2148 tasks with the termination property converted by the version
-  before (0142c37) and by this one, with 40 s for a conversion (not a formal run): the same
-  for 2049, all 159 with a cycle of calls among them; the other 99 took longer and were not
-  compared, and none of them has such a cycle;
+- `refuse`, then the default: the 2148 tasks with the termination property converted by the
+  version before (0142c37) and by this one, with 40 s for a conversion (not a formal run): the
+  same for 2049, all 159 with a cycle of calls among them; the other 99 took longer and were
+  not compared, and none of them has such a cycle;
 - of the 159 tasks with a cycle of calls 49 are converted without it and 96 with `tabled`;
   with `--mutual-recursion=inline` as well, 53 and 119 (not a formal run).
 
@@ -928,3 +930,20 @@ that reads the top of the stack would need 43 frames of it.
 
 Tests: `convert_test.py` (classes `ExplicitStack` and `TabledStack`; skipped where
 `/usr/lib/llvm-18/bin/lli` is missing) and `scripts/svcomp/witness_test.py`.
+
+### `tabled` as the default (2026-12-31)
+
+The first line of a converted file names the option wherever it is in force, given or not, as
+it does for `--recursion-returns`; `--recursion-stack=refuse` converts as before. Without
+`--recursion=loop` (this benchmark) nothing changes and nothing is named.
+`scripts/svcomp/formal_run.sh` gives `--recursion-stack=tabled` itself, and starts nothing
+unless the first line of a small converted program names it and its other options.
+
+What the new default changes, on the 2148 tasks with the termination property and with the
+options of `formal_run.sh` (both converters on every task, not a formal run):
+
+- 2100 tasks as before: for 2078 the inliner is given the same module, or the file was refused
+  before that, and 22 are refused with either default;
+- 47 are converted that were refused;
+- 1 that was converted is now another file: in `afterrec-2` the inliner had dropped the
+  recursive call as never reached, and now the function is given to the table before that.

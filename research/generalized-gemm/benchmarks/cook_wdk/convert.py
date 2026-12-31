@@ -70,8 +70,9 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     followed (check_lifetimes, on the llvm.lifetime markers of LLVM's inliner).
   * --recursion=loop, with --calls=inline (not for this benchmark): a function that calls
     itself is first given to LLVM's tail call elimination (loop_recursion). Where that
-    leaves it with no call to itself it is a loop, and is inlined; otherwise its call
-    stays and is refused. Functions that call each other are for --mutual-recursion.
+    leaves it with no call to itself it is a loop, and is inlined; otherwise it is for
+    --recursion-returns and --recursion-stack, and a call that they leave is refused.
+    Functions that call each other are for --mutual-recursion.
   * --mutual-recursion=inline, with --recursion=loop (not for this benchmark): of two
     functions that call each other, the whole of their cycle of calls and neither calling
     itself, one is put in place of its calls (merge_mutual), and the other calls itself.
@@ -80,7 +81,7 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     only works out what it returns, has the call made its last act (return_calls). forward:
     only where what is returned is the call's result, unchanged. slice: also where the
     value differs and nothing reads it.
-  * --recursion-stack=refuse|explicit|tabled (refuse where not given), with
+  * --recursion-stack=refuse|explicit|tabled (tabled where not given), with
     --recursion=loop (not for this benchmark): a function that still calls itself after
     all that is made one loop that keeps its calls itself: of each that has not come back
     where it goes on and the values it needs there, and the value of the one that has.
@@ -3082,7 +3083,7 @@ class Emitter:
 def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap", calls="refuse",
             arrays="memory", out_of_range="access", recursion="refuse", cells="memory",
             allocas="memory", arrays_limit: int = 16, undef="refuse", unwritten="fresh",
-            mutual="refuse", returns="forward", stack="refuse"):
+            mutual="refuse", returns="forward", stack="tabled"):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
     def clang(std, level=("-O0", "-Xclang", "-disable-O0-optnone")):
@@ -3249,11 +3250,11 @@ def main():
                          "of their cycle of calls and neither calls itself, one is put in place of "
                          "its calls (LLVM's always-inline pass), and the other is then a function "
                          "that calls itself")
-    ap.add_argument("--recursion-stack", choices=["refuse", "explicit", "tabled"], default="refuse",
+    ap.add_argument("--recursion-stack", choices=["refuse", "explicit", "tabled"], default="tabled",
                     help="with --recursion=loop, for a function that still calls itself after it. refuse: its "
                          "call stays, and is refused. explicit: the function is made one loop that keeps its "
                          "calls (where each goes on, and the values needed there) on a stack of its own. "
-                         "tabled: and the calls that have returned, with their values, so that none is made "
+                         "tabled (the default): and the calls that have returned, with their values, so that none is made "
                          "twice; a call inside of itself starts itself again. The arguments of the function are "
                          "integers of 32 bits together at most, for tabled of 64")
     ap.add_argument("--recursion-returns", choices=["keep", "forward", "slice"], default="forward",
@@ -3340,7 +3341,7 @@ def main():
                     made += f" --mutual-recursion={a.mutual_recursion}"
                 if a.recursion == "loop" and a.recursion_returns != "keep":     # without it, it says nothing
                     made += f" --recursion-returns={a.recursion_returns}"
-                if a.recursion_stack != "refuse":
+                if a.recursion == "loop" and a.recursion_stack != "refuse":     # nor does this
                     made += f" --recursion-stack={a.recursion_stack}"
                 if a.arrays != "memory":
                     made += f" --arrays={a.arrays}"
