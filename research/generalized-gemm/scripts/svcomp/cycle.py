@@ -32,8 +32,9 @@ a second run, of the C program itself, and nothing here is trusted or changes a 
 
 What it cannot do, and says so in `reason`: a program that does not compile or link this
 way; an entry of the replay with values that are not returns of input calls (function
-arguments, memory): the C run cannot be started there; a run that ends, or that goes on
-without evaluating an instrumented condition; a period that is not seen.
+arguments, memory other than the tables of a tabled stack): the C run cannot be started
+there; a run that ends, or that goes on without evaluating an instrumented condition; a
+period that is not seen.
 
 The program is run on this machine, as the user. Run it under limits (witness.py is, in
 run_termination.py --task-budget), or not at all (run_termination.py --witness-no-run).
@@ -376,6 +377,14 @@ def from_report(report, program, data_model, clang_dir, work, events=1 << 20, se
         prefix, period = [], inputs
     else:
         return {"reason": "the report has no run with its input values"}
+    # The table of a tabled stack (convert.py --recursion-stack=tabled; "tables: N memory
+    # arguments" in its notes) is where the converted program keeps the calls of a function
+    # that calls itself: a memory and its number of rows, and nothing the C program has. Where
+    # the entry has these and no other, the C program starts as it does without them.
+    tables = sum(int(n) for n in re.findall(r"(?:^|; )tables: (\d+) memory arguments", note or ""))
+    if tables and len(memory) == tables == kinds.count("dimension") and len(values) == len(kinds):
+        values = [v for v, k in zip(values, kinds) if k != "dimension"]
+        kinds, memory = [k for k in kinds if k != "dimension"], []
     if memory or "dimension" in kinds or len(values) != len(kinds):
         return {"reason": f"the entry of the run has {len(memory)} memory roots and "
                           f"{kinds.count('dimension')} dimensions: the C program cannot be started there"}

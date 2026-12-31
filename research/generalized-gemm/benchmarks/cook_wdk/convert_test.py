@@ -6,7 +6,7 @@ what a read and a write by an index become. --recursion=loop: which functions LL
 call elimination is given, and which come back as loops. --cells=typed: which alloca of
 bytes become locals. --allocas=arguments: pointers as offsets, the forwarded store, the
 memory as an argument."""
-import importlib.util, os, re, subprocess, sys, unittest
+import importlib.util, os, re, subprocess, sys, tempfile, unittest
 
 spec = importlib.util.spec_from_file_location(
     "convert", os.path.join(os.path.dirname(os.path.abspath(__file__)), "convert.py"))
@@ -1863,6 +1863,233 @@ class RecursionReturns(unittest.TestCase):
                                 *given, path], capture_output=True, text=True, check=True)
                 with open(os.path.join(d, "t.mlir")) as f:
                     self.assertTrue(f.readline().endswith(ends), given)
+
+LLVM = "/usr/lib/llvm-18/bin"
+RECURSIVE = {   # function -> its C and the arguments it is run with
+    "fib": ("int fib(int n) { if (n < 2) return n; return fib(n - 1) + fib(n - 2); }", range(-3, 17)),
+    "mc": ("int mc(int n) { if (n > 100) return n - 10; return mc(mc(n + 11)); }", range(-5, 130, 9)),
+    "loops": ("int loops(int n) { if (n <= 0) return 1; int a = loops(n / 2); int b = 7;\n"
+              "  while (b > 3) { b--; a += b ^ n; } if (a & 1) return a + loops(n - 3); return a - loops(n / 3) * 2; }",
+              range(-3, 40)),
+    "cases": ("int cases(int n) { switch (n % 4) { case 0: return n <= 0 ? 0 : cases(n - 1) + 1; case 1: return cases(n - 1) * 3 - n;\n"
+              "  case 2: { int s = cases(n - 1); s ^= cases(n - 2); return s; }\n"
+              "  default: return n < 0 ? -1 : cases(n - 3) - cases(n - 2) + cases(n - 1); } }", range(-4, 13)),
+    "pair": ("unsigned pair(unsigned short a, unsigned short b) { if (a == 0) return b + 1; if (b == 0) return pair(a - 1, 1);\n"
+             "  return pair(a - 1, pair(a, b - 1)); }", [(a, b) for a in range(3) for b in range(5)]),
+}
+
+
+NOT_BY_ARGUMENTS = (   # what neither machine takes, and what is said of it
+    ("int f(long n) { if (n <= 0) return 0; return f(n - 1) + 1; }", "more than 32 bits"),
+    ("int f(int n, int m) { if (n <= 0) return m; return f(n - 1, m) + 1; }", "more than 32 bits"),
+    ("int k; int f(int n) { if (k > 9) return 0; k++; return f(n) + 1; }", "memory that is not a local"),
+    ("int nondet(void); int f(int n) { if (nondet()) return 0; return f(n) + 1; }", "a call to nondet"),
+    ("int f(int n) { int a[3]; a[n & 1] = n; if (n <= 0) return 0; return f(n - 1) + a[1]; }", "memory that is not a local"),
+    ("int f(int n) { int (*g)(int) = f; if (n <= 0) return 0; return g == f ? f(n - 1) + 1 : 0; }", "its address is taken"),
+    ("int f(int n) { float s; if (n <= 0) return 0; s = n; f(n - 1); return f(n - 2) + (int)s; }", "a value that is not an integer"),
+    ("float f(int n) { if (n <= 0) return 0; return f(n - 1) + 1; }", "returns neither an integer nor nothing"),
+    ("int f(int n) { int y; if (n <= 0) return 0; return f(n - 1) + f(y); }", "a value that is not one"),
+)
+
+
+class RunsWhatIsMade(unittest.TestCase):
+    def run_ll(self, text, seconds=20, *more):
+        return subprocess.run([LLVM + "/lli", *more, "-"], input=text, capture_output=True, text=True, timeout=seconds)
+
+    def compiled(self, source):
+        return subprocess.run([LLVM + "/clang", "-x", "c", "-", "-S", "-emit-llvm", "-O0", "-Xclang", "-disable-O0-optnone",
+                               "-fno-discard-value-names", "-fwrapv", "-w", "-o", "-"],
+                              input=source, capture_output=True, text=True, check=True).stdout
+
+    def convert(self, source, **more):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.c")
+            with open(path, "w") as f:
+                f.write(source)
+            return convert.convert(path, LLVM, "call", overflow="stop", calls="inline", recursion="loop", **more)
+
+    def each_run(self, functions):
+        """The C of a program that prints what each function returns for each of its arguments."""
+        source = "int printf(const char *, ...);\n" + "\n".join(c for c, _ in functions.values()) + "\nint main(void) {\n"
+        for name, (_, arguments) in functions.items():
+            for a in arguments:
+                given = ", ".join(map(str, a if isinstance(a, tuple) else (a,)))
+                source += f'  printf("{name} {given} %d\\n", {name}({given}));\n'
+        return source + "  return 0;\n}\n"
+
+    def refuses(self, made_one_loop):
+        for source, reason in NOT_BY_ARGUMENTS:
+            text = self.compiled(source + f"\nint main(void) {{ return f({'3, 4' if 'int m' in source else '3'}); }}\n")
+            made, why = made_one_loop(text, LLVM, "f")
+            self.assertTrue(made is None, source)
+            self.assertIn(reason, why)
+
+
+@unittest.skipUnless(os.path.exists(LLVM + "/lli"), "no lli of LLVM 18")
+class ExplicitStack(RunsWhatIsMade):
+    """--recursion-stack=explicit: a function that still calls itself, made one loop with a stack."""
+
+    def test_the_result_does_what_the_function_did(self):
+        before = after = self.compiled(self.each_run(RECURSIVE))
+        for name in RECURSIVE:
+            after, why = convert.explicit_stack(after, LLVM, name, 16)
+            self.assertIsNone(why)
+        self.assertEqual(convert.calls_itself(after), set())
+        want, got = self.run_ll(before), self.run_ll(after)
+        self.assertGreater(len(want.stdout.splitlines()), 90)
+        self.assertEqual((want.returncode, want.stdout), (got.returncode, got.stdout))
+
+    def test_a_frame_is_the_call_and_what_is_live_after_it(self):
+        text, _ = convert.explicit_stack(self.compiled("int f(int n) { if (n < 2) return n; return f(n - 1) + f(n - 2); }\n"),
+                                         LLVM, "f")
+        body = "\n".join(convert.functions_of(text)["f"])
+        self.assertEqual(sorted(re.findall(r"(%rs\.frame\.\S+) = alloca \[(\d+) x (i\d+)\]", body)),
+                         [("%rs.frame.call", "4294967296", "i8"), ("%rs.frame.i32.1", "4294967296", "i32")])
+        # one call: there is one place to go on at, and nothing says which
+        text, _ = convert.explicit_stack(self.compiled("int f(int n) { if (n < 2) return n; return n * f(n - 1); }\n"), LLVM, "f")
+        self.assertNotIn("%rs.frame.call", text)
+
+    def test_the_last_frame(self):
+        # 255 frames of 8 bits: 256 calls inside one another come back, as many as an 8-bit
+        # argument has values, and one more does not.
+        source = "int printf(const char *, ...);\nint f(int n) { if (n <= 0) return 0; return f(n - 1) + 1; }\n"
+        for depth, comes_back in ((255, True), (256, False)):
+            text, _ = convert.explicit_stack(self.compiled(source + f'int main(void) {{ printf("%d\\n", f({depth})); return 0; }}\n'),
+                                             LLVM, "f", 8)
+            if comes_back:
+                self.assertEqual(self.run_ll(text).stdout, f"{depth}\n")
+            else:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    self.run_ll(text, 2)
+
+    def test_what_is_not_decided_by_the_arguments_is_left(self):
+        self.refuses(convert.explicit_stack)
+
+    def test_the_frames_are_arguments(self):
+        source = N + "int f(int n) { if (n < 2) return n; return f(n - 1) + f(n - 2); }\nint main(void) { f(nondet()); return 0; }\n"
+        with self.assertRaises(convert.Refused) as e:
+            self.convert(source)
+        self.assertIn("call i32 @f", str(e.exception))
+        _, text, notes, _ = self.convert(source, stack="explicit")
+        self.assertIn("memref<4294967296xi8> {llvm.noalias}", text)
+        self.assertNotIn("memref.alloca() : memref<4294967296", text)   # an alloca is any contents at every read to the checker
+        self.assertNotIn("call @", text)
+        self.assertTrue(any("explicit stack: f made one loop" in n for n in notes))
+
+
+# The table is given these rows and, in each cell, a number like those the machine writes: a small
+# one mostly. __asm__ is the name the machine calls it by.
+TABLE_OF = """
+static int rows = ROWS, columns = COLUMNS, wide = WIDE; static unsigned seed = 7;
+long long rows_of(void *t) __asm__("rs.rows");
+long long rows_of(void *t) {
+  long long k; unsigned v;
+  for (k = 0; k < (long long)rows * columns; k++) {
+    seed = seed * 1103515245u + 12345u; v = (seed >> 9) % 40; if ((seed >> 29) == 0) v = seed;
+    if (wide) ((long long *)t)[k] = v; else ((int *)t)[k] = v; }
+  return rows; }
+void no_row(void) __asm__("rs.no.row");
+void exit(int); void no_row(void) { exit(3); }
+"""
+
+
+@unittest.skipUnless(os.path.exists(LLVM + "/lli"), "no lli of LLVM 18")
+class TabledStack(RunsWhatIsMade):
+    """--recursion-stack=tabled: as explicit, and no call that has returned is made again."""
+
+    made = {}       # (what is made, by its C) -> its module: the same function is run with several tables
+
+    def run_made(self, functions, bits, rows=None, seconds=20):
+        """What the program of each_run prints with the functions as made, one program per function."""
+        printed = ""
+        for name, one in functions.items():
+            source = self.each_run({name: one})
+            if (source, bits) not in self.made:
+                text, why = convert.tabled_stack(self.compiled(source), LLVM, name, bits)
+                self.assertIsNone(why)
+                self.assertEqual(convert.calls_itself(text), set())
+                self.made[source, bits] = text
+            text = self.made[source, bits]
+            columns, word = re.search(rf"alloca \[{1 << bits} x \[(\d+) x (i\d+)\]\]", text).groups()
+            given = TABLE_OF.replace("ROWS", str(rows or 1 << bits)).replace("COLUMNS", columns).replace("WIDE", str(int(word == "i64")))
+            with tempfile.NamedTemporaryFile("w", suffix=".ll") as f:
+                f.write(self.compiled(given))
+                f.flush()
+                done = self.run_ll(text, seconds, "--extra-module=" + f.name)
+            self.assertEqual(done.stderr, "")
+            printed += done.stdout + ("" if done.returncode == 0 else f"ended {done.returncode}\n")
+        return printed
+
+    def in_16_bits(self):
+        """RECURSIVE with arguments of 16 bits in all, so that 2^16 rows are enough; and one of 64-bit values."""
+        made = {name: (code.replace(name + "(int n)", name + "(short n)").replace("unsigned short", "unsigned char"), arguments)
+                for name, (code, arguments) in RECURSIVE.items()}
+        self.assertTrue(all("short" in code or "unsigned char" in code for code, _ in made.values()))
+        made["wide"] = ("long long wide(short n) { if (n <= 0) return 1; return wide(n - 1) * 5 + (wide(n - 2) >> 33); }", range(-2, 40))
+        return made
+
+    def test_the_result_does_what_the_function_did(self):
+        functions = self.in_16_bits()
+        want = self.run_ll(self.compiled(self.each_run(functions))).stdout
+        self.assertGreater(len(want.splitlines()), 130)
+        self.assertEqual(self.run_made(functions, 16), want)
+
+    def test_where_there_is_no_row_the_run_ends(self):
+        # and says nothing wrong up to there: what is printed is a beginning of what should be
+        functions = self.in_16_bits()
+        for name, one in functions.items():
+            want = self.run_ll(self.compiled(self.each_run({name: one}))).stdout
+            for rows in (1, 6, 90):
+                *lines, last = self.run_made({name: one}, 16, rows).splitlines()
+                self.assertEqual(last, "ended 3", (name, rows))     # each has a negative argument, or is of two
+                self.assertEqual(lines, want.splitlines()[:len(lines)])
+
+    def test_no_call_that_has_returned_is_made_again(self):
+        a, b = 0, 1                                                 # made again, it would be 10^18 calls
+        for _ in range(90):
+            a, b = b, a + b
+        value = (a + 2**31) % 2**32 - 2**31
+        self.assertEqual(self.run_made({"fib": (self.in_16_bits()["fib"][0], [90])}, 16), f"fib 90 {value}\n")
+
+    def test_a_call_inside_of_itself_does_not_return(self):
+        for code in ("int f(short n) { if (n <= 0) return 0; return f(n - 1) + f(n); }",
+                     "int f(short n) { if (n <= 0) return 0; return f(n - 1) + f(3 - n); }"):
+            self.assertEqual(self.run_made({"f": (code, [0])}, 16), "f 0 0\n")
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.run_made({"f": (code, [2])}, 16, None, 1)
+
+    def test_what_is_not_decided_by_the_arguments_is_left(self):
+        self.refuses(convert.tabled_stack)
+
+    def test_the_table_is_an_argument_of_any_number_of_rows(self):
+        source = N + "int f(int n) { if (n < 2) return n; return f(n - 1) + f(n - 2); }\nint main(void) { f(nondet()); return 0; }\n"
+        _, text, notes, _ = self.convert(source, stack="tabled")
+        # returned, key, value, running, argument, call, and f(n - 1) while f(n - 2) is waited for with n
+        self.assertIn("memref<?x7xi32> {llvm.noalias}", text)
+        self.assertEqual(text.count("memref.dim"), 1)
+        # as many rows as there are arguments: an index type that cannot hold the number is refused by the analysis
+        self.assertIn("arith.constant 4294967296 : index", text)
+        self.assertNotIn("memref.alloca", text)
+        self.assertNotIn("call @", text)
+        self.assertTrue(any("tabled stack: f made one loop" in n for n in notes))
+        self.assertTrue(any(n.startswith("tables: 1 memory arguments") for n in notes))
+        # arguments that are constants: LLVM works out the rows, and row 0, column 0 is the table itself
+        source = "int f(int n) { if (n == 9) return f(0) / 2; return f(n + 1) / 2; }\nint main(void) { f(0); return 0; }\n"
+        _, text, _, _ = self.convert(source, stack="tabled")
+        self.assertRegex(text, r"memref\.load %m_rs_table\w*\[%c_index_0, %c_index_0\]")
+
+    def test_the_names_of_the_machine_are_no_names_of_the_program(self):
+        # declared under such a name, a function nothing is known of would be the end of the run (for
+        # Linux, as the runner has it: for Windows clang writes the name with a mark before it)
+        plain_run = convert.run
+        self.addCleanup(setattr, convert, "run", plain_run)
+        convert.run = lambda cmd: plain_run([re.sub("^--target=.*", "--target=x86_64-unknown-linux-gnu", c) for c in cmd])
+        for name in ("rs.no.row", "rs.rows", "cv.ends.add.nsw.i32"):
+            source = N + f'extern void halt(void) __asm__("{name}") __attribute__((noreturn));\n' \
+                "int main(void) { if (nondet() > 3) halt(); return 0; }\n"
+            for stack in ("refuse", "tabled"):
+                with self.assertRaisesRegex(convert.Refused, "a name that has a meaning of its own"):
+                    self.convert(source, stack=stack)
 
 
 if __name__ == "__main__":

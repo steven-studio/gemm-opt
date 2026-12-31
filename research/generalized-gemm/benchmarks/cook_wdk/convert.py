@@ -4,6 +4,7 @@
     convert.py --clang-dir DIR --out DIR [--nondet call|oracle] [--pure-input NAME]...
                [--signed-overflow wrap|stop] [--calls refuse|inline [--recursion refuse|loop]]
                [--mutual-recursion refuse|inline] [--recursion-returns keep|forward|slice]
+               [--recursion-stack refuse|explicit|tabled]
                [--arrays memory|scalars [--arrays-limit N] [--out-of-range access|stop]]
                [--cells memory|typed]
                [--allocas memory|arguments] file.c ...
@@ -79,6 +80,16 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     only works out what it returns, has the call made its last act (return_calls). forward:
     only where what is returned is the call's result, unchanged. slice: also where the
     value differs and nothing reads it.
+  * --recursion-stack=refuse|explicit|tabled (refuse where not given), with
+    --recursion=loop (not for this benchmark): a function that still calls itself after
+    all that is made one loop that keeps its calls itself: of each that has not come back
+    where it goes on and the values it needs there, and the value of the one that has.
+    Only where what the function does is decided by its arguments, integers of 32 bits
+    together at most (why_not_by_arguments). explicit: a stack of 2^32 frames
+    (explicit_stack). tabled: the stack and the calls that have returned are rows of one
+    table, an argument of any contents and any number of rows; a call that was made
+    before has the value it had, and a call inside of itself starts itself again
+    (tabled_stack: the steps, and why a run is infinite exactly where the function's is).
   * --arrays=scalars (not for this benchmark): an array of 16 integers at most
     (--arrays-limit N: of N) that main
     only reads and writes by index, a local or a global of the file, is that many locals
@@ -508,6 +519,10 @@ def check_lifetimes(text, clang_dir):
         return
     for module, keep in ((text, lambda a: a not in in_memory), (done.stdout, lambda a: True)):
         for a, kind, where in lifetime_findings(module):
+            if a.startswith((FRAME, TABLE)):
+                # The stack's own. explicit_stack reads its frames only under sp, where one was
+                # written; what tabled_stack reads of its table it believes only where it was.
+                continue
             if keep(a) and (kind in ("after end", "read first") or a in in_memory):
                 raise Refused(f"lifetime: {a}, a local of an inlined function, {WHY_LIFETIME[kind]} ({where.strip()[:80]})")
 
@@ -581,19 +596,18 @@ def check_scopes(text):
 ENDING = re.compile(r"^(\s*%[-\w.$]+ = )(add|sub|mul|shl|udiv|sdiv|urem|srem) ((?:nuw |nsw |exact )*)(i\d+) ([^,\n]+), (\S+)$", re.M)
 HIDDEN = re.compile(r"^(\s*%[-\w.$]+ = )(?:tail |notail )?call i\d+ @cv\.ends\.(\w+)((?:\.(?:nuw|nsw|exact))*)\.(i\d+)"
                     r"\(i\d+ ([^,\n]+), i\d+ ([^,\n)]+)\)(?: #\d+)?$", re.M)
-OWN_NAMES = re.compile(r"@cv\.ends\.[-\w.$]*")      # what opt_keeping_ends makes that operation of
 
 
 def opt_keeping_ends(text, clang_dir, *passes, overflow="stop"):
     """LLVM's opt with these passes, on the module with each operation where a run can end
-    (one that is not to overflow, a division) written as a call to a function
+    (ends_a_run: one that is not to overflow, a division) written as a call to a function
     LLVM knows nothing of, and made that operation again after. For the inliner and tail
     call elimination: LLVM may give such an operation any value where C leaves the run
     undefined, and here the run ends there. Its inliner works out what it copies
     (CloneFunction.cpp: simplifyInstruction): 2147483647 + 1 comes out as -2147483648, and
     x + (y - x) as y; tail call elimination puts what stands after a call before it
-    (canMoveAboveCall). A call is neither worked out, moved nor dropped. mem2reg needs none
-    of this: it simplifies phis and nothing else."""
+    (canMoveAboveCall). A call is neither worked out, moved nor dropped. mem2reg and
+    reg2mem need none of this: they simplify phis and nothing else."""
     names_ = {}
 
     def hide(m):
@@ -692,13 +706,15 @@ def calls_itself(text):
             and any(re.search(r"\bcall [^@]*@" + re.escape(name) + r"\(", l.split(";")[0]) for l in lines)}
 
 
-def loop_recursion(text, clang_dir, overflow="wrap"):
+def loop_recursion(text, clang_dir, overflow="wrap", back=False):
     """--recursion=loop, before the calls are inlined: a function that calls itself is given
     to LLVM's tail call elimination (after mem2reg, which it needs), and to nothing else.
     Where every such call is the last thing the function does, or is followed only by an
     operation LLVM can carry in an accumulator (n * fact(n - 1)), the function comes back
     a loop with no call to itself, and the inliner then puts it in main. A function that
     still calls itself afterwards is as it was for the rest: its call stays, and is refused.
+    With back=True (--recursion-stack, which keeps those calls) it is given back as it was,
+    and not with some of its calls made jumps.
     No other function is touched (each is optnone while the passes run), so a file with no
     such function converts as without the option. Functions that call each other are not
     looked at.
@@ -729,8 +745,10 @@ def loop_recursion(text, clang_dir, overflow="wrap"):
                      and any("%accumulator" in l and "nsw" in l.split() for l in lines)}
         if reordered:
             out = passes(before_ - reordered) if before_ - reordered else text
-    after_ = calls_itself(out)
-    return out, sorted(before_ - after_), sorted(before_ & after_)
+    looped, still = before_ - calls_itself(out), before_ & calls_itself(out)
+    if still and back:
+        out = passes(looped) if looped else text
+    return out, sorted(looped), sorted(still)
 
 
 CALL_TO = re.compile(r"\bcall [^@]*@([-\w.$]+)\(")
@@ -1087,13 +1105,13 @@ def return_calls(text, clang_dir, name, mode):
     return out, (name, "forward" if exact else "slice", len(calls), sum(c[3] for c in calls), ending)
 
 
-def loop_returns(text, clang_dir, overflow, mode):
+def loop_returns(text, clang_dir, overflow, mode, back=False):
     """loop_recursion, and with --recursion-returns=forward or slice once more for each
     function it left calling itself, after return_calls: the change is kept only where the
     function then comes back a loop with no call to itself (every call to itself was its
     last act); otherwise the function is as it was, and its call is refused as before.
     Returns (text, looped, still, what return_calls made)."""
-    out, looped, still = loop_recursion(text, clang_dir, overflow)
+    out, looped, still = loop_recursion(text, clang_dir, overflow, back)
     if mode == "keep" or not still:
         return out, looped, still, []
     current, made = text, []
@@ -1109,8 +1127,547 @@ def loop_returns(text, clang_dir, overflow, mode):
             current = tried[0]
             made.append(tried[1])
     if made:
-        out, looped, still = loop_recursion(current, clang_dir, overflow)
+        out, looped, still = loop_recursion(current, clang_dir, overflow, back)
     return out, looped, still, made
+
+
+# --recursion-stack: the calls of a function that calls itself kept by the converted program.
+# explicit: the memory of the frames has as many elements as a 32-bit index has values, so an
+# index is never out of range, and the machine is full at the last of them.
+# tabled: a table of rows for the frames, the calls that have returned and where each argument is
+# in them; as many rows as 32 bits of arguments have values are enough for every run.
+STACK_BITS = 32
+FRAME = "%rs.frame."          # the names of the arrays the frames are kept in (explicit)
+TABLE = "%rs.table"           # the name of the table (tabled)
+ROWS = "rs.rows"              # a call of this is the number of rows of the table it is given
+NO_ROW = "rs.no.row"          # a call of this ends the run: the table has no row for it
+PROCESS_ENDERS[NO_ROW] = ()
+OWN_NAMES = re.compile(r"@(?:" + re.escape(ROWS) + "|" + re.escape(NO_ROW) + r"|cv\.ends\.[-\w.$]*)(?![-\w.$])")
+
+
+def why_not_by_arguments(text, name, lines):
+    """Why what @name does need not be decided by its arguments alone, or None where it is:
+    integers for arguments, of STACK_BITS bits together at most, no memory but its own
+    promoted locals, and no call but to itself and to functions that end the run. `lines` is
+    its body after mem2reg. Two calls with the same arguments then do the same: the same
+    calls in the same order, and the same value, the same end of the run, or no end."""
+    header = next((l for l in text.split("\n") if re.match(r"define [^@]*@" + re.escape(name) + r"\(", l)), "")
+    inside = header[header.index("("):header.rindex(")") + 1] if "(" in header else ""
+    parameters = [q.split() for q in inside[1:-1].split(",") if q.strip()]
+    if any(not q or not INT.match(q[0]) or not q[-1].startswith("%") for q in parameters):
+        return "an argument that is not an integer"
+    if sum(int(q[0][1:]) for q in parameters) > STACK_BITS:
+        return f"arguments of more than {STACK_BITS} bits"
+    enders = run_enders(text)
+    for line in lines:
+        ins = line.split(";")[0].strip()
+        if re.search(r"\b(?:undef|poison)\b", ins) and not (ins.startswith("ret ") and result_unused(functions_of(text), name, True)):
+            return "a value that is not one: " + ins[:60]
+        if re.search(r"(?:^| = )(?:load|store|alloca|atomicrmw|cmpxchg|fence|invoke|freeze|va_arg)\b", ins) or "@" in \
+                re.sub(r"\bcall [^@]*@[-\w.$]+\(", "", ins):
+            return "memory that is not a local of its own: " + ins[:60]
+        m = CALL_TO.search(ins)
+        if m and m.group(1) != name and m.group(1) not in enders:
+            return "a call to " + m.group(1)
+        if " call " in " " + ins and not m:
+            return "a call that is not by name"
+    return None
+
+
+class Pieces:
+    """A function that calls itself, taken apart for a machine that keeps its calls itself.
+      before, header, after   the module's lines round the function's body
+      result, parameters      what it returns; [(type, name)]
+      slots                   {slot: type}: a cell for each value that another block reads, and
+                              one for each argument (own_cell)
+      order, code             the labels; {label: instructions}. A block that ends in call i has
+                              what comes before the call, `rs.back.i` what comes after
+      calls                   {i: (label, value or None, [(type, operand)])}
+      needed                  {i: the slots read after call i before they are written}"""
+
+
+QUOTED = re.compile(r'[%@]"(?!reg2mem alloca point")')     # a name LLVM writes in quotes: not only letters, digits, - . _ $
+
+
+def own_cell(parameter):
+    return "%rs.a." + parameter[1:]
+
+
+def take_apart(text, clang_dir, name):
+    """(Pieces, None) for one function that calls itself, or (None, why not): SSA form, each
+    call to itself in a block of its own, then LLVM's reg2mem, which gives every value that
+    another block reads a cell (a phi too), so that a block needs nothing but the cells."""
+    done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=mem2reg", "-o", "-"],
+                          input=text, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Refused("opt (mem2reg, for the stack): " + done.stderr[:400])
+    body = functions_of(done.stdout).get(name)
+    if body is None or not only_called(text, name):
+        return None, "its address is taken"
+    why = why_not_by_arguments(done.stdout, name, body)
+    if why:
+        return None, why
+    lines = done.stdout.split("\n")
+    start, end = function_lines(lines, name)
+    # a result that is not written is one nobody reads (why_not_by_arguments): any value will do
+    lines[start:end] = [re.sub(r"^(\s*ret i\d+) undef$", r"\1 0", l) for l in lines[start:end]]
+    itself = re.compile(r"^\s*(?:(%[-\w.$]+) = )?(?:tail |notail |musttail )?call ([^@]*)@" + re.escape(name) + r"\((.*)\)")
+    out, serial, label, moved = [], 0, "entry", {}
+    for line in lines[start + 1:end]:
+        m = re.match(r"^([-\w.$]+):", line)
+        if m:
+            label = m.group(1)
+        if itself.match(line):
+            serial += 1
+            out += [f"  br label %rs.call.{serial}", f"rs.call.{serial}:", line, f"  br label %rs.after.{serial}",
+                    f"rs.after.{serial}:"]
+            moved[label] = f"rs.after.{serial}"
+        else:
+            out.append(line)
+    # a phi names the block an edge comes from: now the last piece of it
+    out = [re.sub(r", %([-\w.$]+) \]", lambda m: f", %{moved.get(m.group(1), m.group(1))} ]", l)
+           if re.match(r"^\s*%[-\w.$]+ = phi ", l) else l for l in out]
+    split = "\n".join(lines[:start + 1] + out + lines[end:])
+    split = re.sub(r"^(define [^@]*@([-\w.$]+)\(.*\))((?: #\d+)? \{)$",
+                   lambda m: m.group(0) if m.group(2) == name else m.group(1) + " noinline optnone" + m.group(3),
+                   split, flags=re.M)
+    done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=reg2mem", "-o", "-"],
+                          input=split, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Refused("opt (reg2mem, for the stack): " + done.stderr[:400])
+    lines = done.stdout.split("\n")
+    start, end = function_lines(lines, name)
+    header = lines[start]
+    found = Pieces()
+    found.before, found.header, found.after = lines[:start], header, lines[end:]
+    returned = re.match(r"^define (?:[\w()]+ )*?(i\d+|void) @", header)
+    if not returned:
+        return None, "it returns neither an integer nor nothing"
+    found.result = returned.group(1)
+    found.parameters = [(q.split()[0], q.split()[-1]) for q in
+                        header[header.index("(") + 1:header.rindex(")")].split(",") if q.strip()]
+    found.slots, blocks = {}, []
+    for label, instructions in [(l, merge_switch(i)) for l, i in blocks_of(lines[start + 1:end])]:
+        kept = []
+        for ins in instructions:
+            m = re.match(r"^(%[-\w.$]+) = alloca (i\d+), align \d+$", ins)
+            if m:
+                found.slots[m.group(1)] = m.group(2)
+            elif " = alloca " in ins and '%"reg2mem alloca point"' not in ins or QUOTED.search(ins):
+                return None, "a value that is not an integer, or of a name that is not followed: " + ins[:60]
+            elif '%"reg2mem alloca point"' not in ins:
+                kept.append(ins)
+        blocks.append((label, kept))
+    # an argument has a cell too, read at the start of each block that needs it
+    fresh = 0
+    for k, (label, instructions) in enumerate(blocks):
+        for type_, parameter in found.parameters:
+            use = re.compile(re.escape(parameter) + r"(?![-\w.$])")
+            if any(use.search(ins) for ins in instructions):
+                fresh += 1
+                instructions = [f"%rs.p{fresh} = load {type_}, ptr {own_cell(parameter)}"] + \
+                               [use.sub(f"%rs.p{fresh}", ins) for ins in instructions]
+        blocks[k] = (label, instructions)
+    for type_, parameter in found.parameters:
+        found.slots[own_cell(parameter)] = type_
+    # where each call goes on, and the cells read there before they are written
+    LOAD, STORE = re.compile(r" = load i\d+, ptr (%[-\w.$]+)"), re.compile(r"^store i\d+ \S+, ptr (%[-\w.$]+)")
+    found.order, found.code, found.calls = [label for label, _ in blocks], {}, {}
+    for label, instructions in blocks:
+        at = next((i for i, ins in enumerate(instructions) if itself.match(ins)), None)
+        if at is None:
+            found.code[label] = instructions
+            continue
+        m = itself.match(instructions[at])
+        number = int(label.rsplit(".", 1)[1])
+        before = {d.group(1) for ins in instructions[:at] for d in [DEFINES.match(ins)] if d}
+        if any(v in before for ins in instructions[at + 1:] for v in VALUE.findall(ins)):
+            raise Refused(f"the stack: a value of {label} is needed after the call and is in no cell")
+        found.code[label] = instructions[:at]
+        found.code[f"rs.back.{number}"] = instructions[at + 1:]
+        given = [q.split() for q in m.group(3).split(",") if q.strip()]
+        if [q[0] for q in given] != [type_ for type_, _ in found.parameters]:
+            return None, "a call to itself with other arguments than it has: " + instructions[at][:60]
+        found.calls[number] = (label, m.group(1), [(q[0], q[-1]) for q in given])
+    succ = {label: successors(instructions) for label, instructions in found.code.items() if instructions
+            and re.match(r"^(br|switch) ", instructions[-1])}
+    live = {label: set() for label in found.code}
+    changed = True
+    while changed:
+        changed = False
+        for label, instructions in found.code.items():
+            now = set().union(*(live[s] for s in succ.get(label, ())))
+            if label.startswith("rs.call."):
+                now |= live["rs.back." + label.rsplit(".", 1)[1]]
+            for ins in reversed(instructions):
+                stored, loaded = STORE.match(ins), LOAD.search(ins)
+                if stored:
+                    now.discard(stored.group(1))
+                if loaded:
+                    now.add(loaded.group(1))
+            if now != live[label]:
+                live[label], changed = now, True
+    found.needed = {number: sorted(live[f"rs.back.{number}"]) for number in found.calls}
+    return found, None
+
+
+def put_together(found, made, clang_dir):
+    """The module with the lines `made` for the body of the function that was taken apart."""
+    text = "\n".join(found.before + [found.header] + made + found.after)
+    text = re.sub(r"^(define .*) noinline optnone((?: #\d+)? \{)$", r"\1\2", text, flags=re.M)
+    text = re.sub(r"^(attributes #\d+ = \{[^}]*?)\boptnone\b ?", r"\1", text, flags=re.M)
+    done = subprocess.run([os.path.join(clang_dir, "opt"), "-S", "-passes=verify", "-o", "-"],
+                          input=text, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Refused("opt (verify, the stack): " + done.stderr[:400])
+    return done.stdout
+
+
+def body_of(found):
+    """The lines of the blocks as they were (rows 1 and 5 of both machines), but for the calls:
+    (label, lines) with the line `ret` made a store into %rs.value and a branch to rs.return,
+    and for a block that ends in call i (label, lines, i)."""
+    for label in found.order:
+        number = next((i for i, (at, _, _) in found.calls.items() if at == label), None)
+        lines = []
+        for ins in found.code[label]:
+            m = re.match(r"^ret (?:(i\d+) (\S+)|void)$", ins)
+            if m and m.group(1):
+                lines.append(f"  store {m.group(1)} {m.group(2)}, ptr %rs.value")
+            lines.append("  br label %rs.return" if m else "  " + ins)
+        yield label, lines, number
+
+
+def explicit_stack(text, clang_dir, name, bits=STACK_BITS):
+    """--recursion-stack=explicit, for one function that still calls itself: the function made
+    one loop that keeps its calls on a stack of its own, and nothing left out. The state is
+    where the function is (the block), its arguments and the values it still needs, what the
+    last call returned, the number of frames sp, and the frames: of each call that has not
+    come back, where it goes on (the number of the call) and the values needed there.
+
+      1. an instruction that is no call to itself and no `ret`: as it was;
+      2. a call i with arguments a: the frame (i, the values live after it) is written at sp,
+         sp is one more, the arguments are a, and the function starts again;
+      3. `ret v` with sp > 0: sp is one less, the frame there is read, the call i it names
+         has the result v, and the function goes on after call i;
+      4. `ret v` with sp = 0: the function returns v;
+      5. what ends a run (an overflow under --signed-overflow=stop, abort) ends it, whatever
+         sp is: those instructions are left as they are;
+      6. a call where the frames are full: a loop with nothing in it. Asked first
+         (why_not_by_arguments): what the function does is decided by its arguments, and they
+         have no more than 2^STACK_BITS values. Then 2^STACK_BITS + 1 calls are inside one
+         another, two of them have the same arguments, and the program does not come back
+         from them either.
+
+    So a run of the result is infinite exactly where that of the function is, and returns the
+    same value where it is not. `bits` is for the tests alone, which run the result.
+    Returns (text, None) or (None, why it does not apply)."""
+    if bits not in (8, 16, 32):
+        raise ValueError("a stack of 8, 16 or 32 bits")
+    found, why = take_apart(text, clang_dir, name)
+    if why:
+        return None, why
+    slots, result, size, sp = found.slots, found.result, 1 << bits, f"i{bits}"
+    # the frames: an array for each value a frame has, by type, and one for the number of the call
+    arrays, places = {}, {}
+    for number, needed in found.needed.items():
+        count = {}
+        for slot in needed:
+            k = count[slots[slot]] = count.get(slots[slot], 0) + 1
+            places[(number, slot)] = f"{FRAME}{slots[slot]}.{k}"
+            arrays[f"{FRAME}{slots[slot]}.{k}"] = slots[slot]
+    if len(found.calls) > 1:
+        arrays[FRAME + "call"] = "i8" if len(found.calls) < 256 else "i32"
+
+    def element(array, index, tag):
+        return f"  %rs.at.{tag} = getelementptr inbounds [{size} x {arrays[array]}], ptr {array}, i64 0, i64 {index}"
+
+    made = ["rs.start:"]
+    made += [f"  {slot} = alloca {type_}, align 4" for slot, type_ in slots.items()]
+    made += [f"  %rs.sp = alloca {sp}, align 4"] + ([f"  %rs.value = alloca {result}, align 4"] if result != "void" else [])
+    made += [f"  {array} = alloca [{size} x {type_}], align 4" for array, type_ in arrays.items()]
+    made += [f"  store {sp} 0, ptr %rs.sp"]
+    made += [f"  store {type_} {parameter}, ptr {own_cell(parameter)}" for type_, parameter in found.parameters]
+    made += [f"  br label %{found.order[0]}"]
+    tag = 0
+    for label, lines, number in body_of(found):
+        made += [f"{label}:"] + lines
+        if number is None:
+            continue
+        _, value, given = found.calls[number]
+        made += [f"  %rs.sp.{number} = load {sp}, ptr %rs.sp",
+                 f"  %rs.full.{number} = icmp eq {sp} %rs.sp.{number}, -1",
+                 f"  br i1 %rs.full.{number}, label %rs.full, label %rs.push.{number}",
+                 f"rs.push.{number}:",
+                 f"  %rs.ix.{number} = zext {sp} %rs.sp.{number} to i64"]
+        for slot in found.needed[number]:
+            tag += 1
+            made += [f"  %rs.save.{tag} = load {slots[slot]}, ptr {slot}",
+                     element(places[(number, slot)], f"%rs.ix.{number}", tag),
+                     f"  store {slots[slot]} %rs.save.{tag}, ptr %rs.at.{tag}"]
+        if FRAME + "call" in arrays:
+            tag += 1
+            made += [element(FRAME + "call", f"%rs.ix.{number}", tag),
+                     f"  store {arrays[FRAME + 'call']} {number}, ptr %rs.at.{tag}"]
+        made += [f"  %rs.more.{number} = add {sp} %rs.sp.{number}, 1", f"  store {sp} %rs.more.{number}, ptr %rs.sp"]
+        made += [f"  store {type_} {token}, ptr {own_cell(parameter)}"
+                 for (type_, token), (_, parameter) in zip(given, found.parameters)]
+        made += [f"  br label %{found.order[0]}", f"rs.back.{number}:"]
+        for slot in found.needed[number]:
+            tag += 1
+            made += [element(places[(number, slot)], "%rs.under", tag),
+                     f"  %rs.saved.{tag} = load {slots[slot]}, ptr %rs.at.{tag}",
+                     f"  store {slots[slot]} %rs.saved.{tag}, ptr {slot}"]
+        if value:
+            made += [f"  {value} = load {result}, ptr %rs.value"]
+        made += ["  " + ins for ins in found.code[f"rs.back.{number}"]]
+    first, *others = sorted(found.calls)
+    made += ["rs.return:", f"  %rs.sp.r = load {sp}, ptr %rs.sp", f"  %rs.empty = icmp eq {sp} %rs.sp.r, 0",
+             "  br i1 %rs.empty, label %rs.done, label %rs.pop",
+             "rs.pop:", f"  %rs.less = sub {sp} %rs.sp.r, 1", f"  store {sp} %rs.less, ptr %rs.sp",
+             f"  %rs.under = zext {sp} %rs.less to i64"]
+    if others:
+        type_ = arrays[FRAME + "call"]
+        made += [element(FRAME + "call", "%rs.under", "call"),
+                 f"  %rs.which = load {type_}, ptr %rs.at.call",
+                 f"  switch {type_} %rs.which, label %rs.back.{first} [ "
+                 + " ".join(f"{type_} {number}, label %rs.back.{number}" for number in others) + " ]"]
+    else:
+        made += [f"  br label %rs.back.{first}"]
+    made += ["rs.full:", "  br label %rs.full", "rs.done:"]
+    made += ["  ret void"] if result == "void" else [f"  %rs.result = load {result}, ptr %rs.value",
+                                                    f"  ret {result} %rs.result"]
+    return put_together(found, made, clang_dir), None
+
+
+def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
+    """--recursion-stack=tabled, for one function that still calls itself: as explicit_stack,
+    one loop that keeps the calls that have not come back, each with where it goes on and the
+    values needed there; and beside them the calls that have come back, with what they returned.
+    Asked, as there: what the function does is decided by its arguments (why_not_by_arguments).
+
+    The state is pc (0: a call starts; i: call i has come back), s (the calls waiting are
+    0..s-1, the one running is s), a (its arguments, as one number), n (the calls that have
+    returned are 0..n-1), and a table of rows t, which holds anything at first:
+
+      t.returned[a]  where the call with arguments a is among those that have returned
+      t.key[k], t.value[k]       the arguments and the value of the k-th that returned
+      t.running[a]   where the call with arguments a is among those that have not
+      t.argument[j], t.call[j], t.local[j]..   call j: its arguments, the number of the call it
+                     waits for, the values it needs after it
+
+    What t holds at first is never taken for anything: a row k of t.returned is believed only
+    where k < n and t.key[k] is a itself, one of t.running only where it is at most s and
+    t.argument there is a itself; rows 0..n-1 and 0..s were written by this run.
+
+      0. the function is called with x: s = 0, n = 0, a = x, t.argument[0] = x, t.running[x] = 0;
+      1. an instruction that is no call to itself and no `ret`: as it was;
+      2. call i with arguments b,
+         a. where b is among the calls that have returned: has the value kept there, and the
+            function goes on after call i;
+         b. where b is among the calls that have not (itself, or one it is inside of): b is
+            started again, nothing is written and nobody is made to wait for it;
+         c. otherwise: call s waits for its call i, with the values needed after it, and
+            call s + 1 is b;
+      3. `ret v` with s > 0: a is among those that have returned, with v; call s - 1 is the one
+         running, and goes on after the call it waited for, with v for its result;
+      4. `ret v` with s = 0: the function returns v;
+      5. what ends a run ends it: those instructions are left as they are;
+      6. where t has no row for what 0, 2 or 3 would write: the run ends (NO_ROW).
+
+    Why this says of the function what is so, both ways:
+      * 2a: the call was made before with the same arguments, and returned. Made again it does
+        the same: it returns, with the same value.
+      * 2b: b starts again inside of b, on the same arguments, so the function never returns
+        from it, and neither does the machine: started again, b finds each call it made before
+        the one it was waiting for among those that have returned, comes to the same call, and
+        so on down to this one, which starts b again, with nothing written on the way.
+      * 6: a call that is made to wait or that returns is one the table does not have, so with
+        a row for every value of the arguments (2^STACK_BITS) there is always one left.
+        With fewer rows the run may end early, and up to there it is the same. So where every
+        number of rows is looked at, as the analysis does (the number is that of a memory given
+        to the program): if all runs end for every number of rows they end for 2^STACK_BITS
+        rows, and the function returns; and a run that does not end, for any number of rows, is
+        one of the function that does not. Nothing is cut off at a depth.
+
+    `bits` is for the tests alone, which run the result.
+    Returns (text, None) or (None, why it does not apply)."""
+    found, why = take_apart(text, clang_dir, name)
+    if why:
+        return None, why
+    slots, result = found.slots, found.result
+    own = {own_cell(parameter) for _, parameter in found.parameters}
+    needed = {number: [slot for slot in cells if slot not in own] for number, cells in found.needed.items()}
+    widest = max([32] + [int(slots[slot][1:]) for cells in needed.values() for slot in cells]
+                 + ([int(result[1:])] if result != "void" else []))
+    if widest > 64:
+        return None, f"a value of {widest} bits"
+    if len(found.calls) > 127:
+        return None, f"{len(found.calls)} calls to itself"
+    word = "i32" if widest == 32 else "i64"
+    RETURNED, KEY, VALUE_, RUNNING, ARGUMENT, CALL, LOCAL = range(7)
+    columns = LOCAL + max(len(cells) for cells in needed.values())
+    row_type = f"[{1 << bits} x [{columns} x {word}]]"
+    made, tag = [], 0
+
+    def new():
+        nonlocal tag
+        tag += 1
+        return f"%rs.t{tag}"
+
+    def line(*lines):
+        made.extend("  " + l for l in lines)
+
+    def value(expression):
+        name_ = new()
+        line(f"{name_} = {expression}")
+        return name_
+
+    def cast(token, from_, to):
+        if from_ == to:
+            return token
+        return value(f"{'zext' if int(from_[1:]) < int(to[1:]) else 'trunc'} {from_} {token} to {to}")
+
+    def read(row, column, type_="i32"):
+        at = value(f"getelementptr inbounds {row_type}, ptr {TABLE}, i64 0, i64 {row}, i64 {column}")
+        return cast(value(f"load {word}, ptr {at}, align 4"), word, type_)
+
+    def write(row, column, token, type_="i32"):
+        token = cast(token, type_, word)
+        at = value(f"getelementptr inbounds {row_type}, ptr {TABLE}, i64 0, i64 {row}, i64 {column}")
+        line(f"store {word} {token}, ptr {at}, align 4")
+
+    def cell(which, type_="i32"):
+        return value(f"load {type_}, ptr %rs.{which}")
+
+    def keep(which, token, type_="i32"):
+        line(f"store {type_} {token}, ptr %rs.{which}")
+
+    def has_row(*rows):
+        """i1: every one of these rows is one of the table's."""
+        tests = [value(f"icmp ult i64 {row}, %rs.rows") for row in rows]
+        for other in tests[1:]:
+            tests[0] = value(f"and i1 {tests[0]}, {other}")
+        return tests[0]
+
+    def pack(tokens):
+        """The arguments as one number: side by side, the first in the low bits."""
+        total, shift = None, 0
+        for (type_, _), token in zip(found.parameters, tokens):
+            wide = cast(token, type_, "i32")
+            if shift:
+                wide = value(f"shl i32 {wide}, {shift}")
+            total = wide if total is None else value(f"or i32 {total}, {wide}")
+            shift += int(type_[1:])
+        return total if total is not None else "0"
+
+    def among(row, column, limit, below, key_column, key):
+        """(i1: t[row][column] is the row of `key` among those up to limit, that row, or row 0
+        where it is not): the row it names is one of them, and has the key itself."""
+        k = read(row, column)
+        near = value(f"icmp {below} i32 {k}, {limit}")
+        wide = cast(k, "i32", "i64")
+        inside = value(f"and i1 {near}, {has_row(wide)}")
+        chosen = value(f"select i1 {inside}, i64 {wide}, i64 0")
+        same = value(f"icmp eq i32 {read(chosen, key_column)}, {key}")
+        return value(f"and i1 {inside}, {same}"), chosen
+
+    made.append("rs.start:")
+    line(*(f"{slot} = alloca {type_}, align 4" for slot, type_ in slots.items()))
+    line(*(f"%rs.{which} = alloca {type_}, align 4" for which, type_ in
+           [("pc", "i8"), ("s", "i32"), ("a", "i32"), ("n", "i32")] + ([("value", result)] if result != "void" else [])))
+    line(f"{TABLE} = alloca {row_type}, align 4", f"%rs.rows = call i64 @{ROWS}(ptr {TABLE})")
+    a = pack([parameter for _, parameter in found.parameters])
+    row = cast(a, "i32", "i64")
+    line(f"br i1 {has_row(row)}, label %rs.first, label %rs.none")
+    made.append("rs.first:")
+    write(row, RUNNING, "0")
+    write("0", ARGUMENT, a)
+    for which, token, type_ in (("pc", "0", "i8"), ("s", "0", "i32"), ("a", a, "i32"), ("n", "0", "i32")):
+        keep(which, token, type_)
+    line("br label %rs.head")
+    # the one place every call comes by, to start or to go on
+    made.append("rs.head:")
+    a, shift = cell("a"), 0
+    for type_, parameter in found.parameters:
+        token = value(f"lshr i32 {a}, {shift}") if shift else a
+        line(f"store {type_} {cast(token, 'i32', type_)}, ptr {own_cell(parameter)}")
+        shift += int(type_[1:])
+    pc = cell("pc", "i8")
+    line(f"br i1 {value(f'icmp eq i8 {pc}, 0')}, label %{found.order[0]}, label %rs.resume")
+    made.append("rs.resume:")
+    mine = cast(cell("s"), "i32", "i64")
+    last = cast(value(f"sub i32 {cell('n')}, 1"), "i32", "i64")
+    line(f"br i1 {has_row(mine, last)}, label %rs.again, label %rs.none")
+    made.append("rs.again:")
+    if result != "void":
+        line(f"store {result} {read(last, VALUE_, result)}, ptr %rs.value")
+    first, *others = sorted(found.calls)
+    line(f"switch i8 {pc}, label %rs.back.{first} [ " + " ".join(f"i8 {i}, label %rs.back.{i}" for i in others) + " ]")
+    for label, lines, number in body_of(found):
+        made += [f"{label}:"] + lines
+        if number is None:
+            continue
+        _, given_name, given = found.calls[number]
+        b = pack([token for _, token in given])
+        row = cast(b, "i32", "i64")
+        line(f"br i1 {has_row(row)}, label %rs.look.{number}, label %rs.none")
+        made.append(f"rs.look.{number}:")
+        known, k = among(row, RETURNED, cell("n"), "ult", KEY, b)
+        if result != "void":
+            line(f"store {result} {read(k, VALUE_, result)}, ptr %rs.value")
+        line(f"br i1 {known}, label %rs.on.{number}, label %rs.enter.{number}")
+        made.append(f"rs.enter.{number}:")
+        s = cell("s")
+        inside, _ = among(row, RUNNING, s, "ule", ARGUMENT, b)
+        keep("pc", "0", "i8")
+        keep("a", b)
+        line(f"br i1 {inside}, label %rs.head, label %rs.wait.{number}")
+        made.append(f"rs.wait.{number}:")
+        more = value(f"add i32 {s}, 1")
+        above, mine = cast(more, "i32", "i64"), cast(s, "i32", "i64")
+        line(f"br i1 {has_row(above, mine)}, label %rs.push.{number}, label %rs.none")
+        made.append(f"rs.push.{number}:")
+        write(mine, CALL, str(number))
+        for k, slot in enumerate(needed[number]):
+            write(mine, LOCAL + k, value(f"load {slots[slot]}, ptr {slot}"), slots[slot])
+        write(row, RUNNING, more)
+        write(above, ARGUMENT, b)
+        keep("s", more)
+        line("br label %rs.head")
+        made.append(f"rs.back.{number}:")
+        for k, slot in enumerate(needed[number]):
+            line(f"store {slots[slot]} {read(cast(cell('s'), 'i32', 'i64'), LOCAL + k, slots[slot])}, ptr {slot}")
+        line(f"br label %rs.on.{number}")
+        made.append(f"rs.on.{number}:")
+        if given_name:
+            line(f"{given_name} = load {result}, ptr %rs.value")
+        line(*found.code[f"rs.back.{number}"])
+    made.append("rs.return:")
+    s = cell("s")
+    line(f"br i1 {value(f'icmp eq i32 {s}, 0')}, label %rs.done, label %rs.record")
+    made.append("rs.record:")
+    a, n, less = cell("a"), cell("n"), value(f"sub i32 {s}, 1")
+    row, last, under = cast(a, "i32", "i64"), cast(n, "i32", "i64"), cast(less, "i32", "i64")
+    left = value(f"icmp ne i32 {n}, -1")
+    line(f"br i1 {value(f'and i1 {left}, {has_row(row, last, under)}')}, label %rs.pop, label %rs.none")
+    made.append("rs.pop:")
+    write(row, RETURNED, n)
+    write(last, KEY, a)
+    if result != "void":
+        write(last, VALUE_, cell("value", result), result)
+    keep("n", value(f"add i32 {n}, 1"))
+    keep("a", read(under, ARGUMENT))
+    keep("pc", read(under, CALL, "i8"), "i8")
+    keep("s", less)
+    line("br label %rs.head")
+    made += ["rs.none:", f"  call void @{NO_ROW}()", "  unreachable", "rs.done:"]
+    line(*(["ret void"] if result == "void" else [f"%rs.result = load {result}, ptr %rs.value",
+                                                 f"ret {result} %rs.result"]))
+    for declared in (f"declare i64 @{ROWS}(ptr)", f"declare void @{NO_ROW}() noreturn"):
+        if declared.split("(")[0] not in "\n".join(found.after):
+            found.after = found.after + [declared]
+    return put_together(found, made, clang_dir), None
 
 
 def typed_cells(text):
@@ -1763,6 +2320,9 @@ def prepare(text, nondet, listed=PURE_INPUTS):
             if m and m.group(3) in declared:
                 result, ret, callee = m.group(1), m.group(2), m.group(3)
                 ret = " ".join(w for w in ret.replace("(...)", "").split() if w not in FLAGS)
+                if callee == ROWS:      # tabled_stack's own: the extent of its table (Emitter)
+                    new.append(ins)
+                    continue
                 pure, why = pure_input(callee, m.group(4), listed)
                 if callee.startswith(NO_EFFECT):
                     notes.append(f"call to {callee} dropped (no effect on a run)")
@@ -2041,6 +2601,8 @@ class Emitter:
         self.externals = set()
         self.extra_params = []
         self.memories = []    # arguments that are memories (offset_pointers)
+        self.frames = []      # arguments that are the frames of a stack (explicit_stack, tabled_stack)
+        self.tables = {}      # key of a table of tabled_stack -> its type
         self.used = set()
         self.fresh = 0
 
@@ -2134,6 +2696,9 @@ class Emitter:
         if pointer not in self.pointers:
             raise Refused(f"pointer {pointer} is not followed")
         key, extent, index = self.pointers[pointer]
+        if key in self.tables:
+            row, column = index or (("i64", "0"), 0)    # LLVM writes the table itself for its first cell
+            return self.roots[key][0], self.tables[key], f"{self.index(out, *row)}, {self.constant('index', column)}"
         if extent is None:
             extent = 1
         name, extent, element = self.root(key, extent, element)
@@ -2152,6 +2717,9 @@ class Emitter:
         indices = re.findall(r", (i\d+) ([^,]+)", tail)
         if base in ("undef", "null", "poison"):
             self.pointers[result] = None
+            return
+        if re.match(r"^\[\d+ x \[\d+ x i\d+\]\]$", source) and self.pointers.get(base, ("",))[0] in self.tables:
+            self.pointers[result] = (self.pointers[base][0], "?", (indices[1], int(indices[2][1])))
             return
         array = re.match(r"^\[(\d+) x (i\d+)\]$", source)
         if array and base in self.pointers and len(indices) == 2 and indices[0][1].strip() == "0":
@@ -2299,8 +2867,34 @@ class Emitter:
                 out.append(f"  cf.cond_br %fit{k}, ^allocated_{k}, ^stop_other_extent")
                 out.append(f"^allocated_{k}:")
                 return
+            table = re.match(r"^\[(\d+) x \[(\d+) x (i\d+)\]\](?:,|$)", rest)
+            if table and result.startswith(TABLE):
+                # tabled_stack: the table, an argument of any contents and any number of rows
+                # that no other memory overlaps. Its number of rows is read by the program (ROWS).
+                # Row 6 is right only where a memory can have as many rows as there are values
+                # of the arguments. That number is a constant of the program, which nothing
+                # reads: the analysis refuses it where its index type is too narrow for it
+                # (SemanticImport.cpp, importConstant: ConstantOutOfRange).
+                key, element = result[1:], table.group(3)
+                name = "%m_" + re.sub(r"[^\w]", "_", key)
+                self.constant("index", int(table.group(1)))
+                self.tables[key] = f"memref<?x{table.group(2)}x{element}>"
+                self.roots[key] = (name, "?", element)
+                self.pointers[result] = (key, "?", None)
+                self.frames.append(f"{name}: {self.tables[key]} {{llvm.noalias}}")
+                return
             type_ = rest.split(",")[0].strip()
             array = re.match(r"^\[(\d+) x (i\d+)\]$", type_)
+            if array and result.startswith(FRAME):
+                # explicit_stack: the frames, an argument of any contents that no other memory
+                # overlaps. Nothing is read there before it was written, so what it holds at
+                # first is never seen, and no marks are kept of what was written.
+                key, extent, element = result[1:], int(array.group(1)), array.group(2)
+                name = "%m_" + re.sub(r"[^\w]", "_", key)
+                self.roots[key] = (name, extent, element)
+                self.pointers[result] = (key, extent, None)
+                self.frames.append(f"{name}: memref<{extent}x{element}> {{llvm.noalias}}")
+                return
             if array:
                 self.pointers[result] = (result[1:], int(array.group(1)), None)
                 self.root(result[1:], int(array.group(1)), array.group(2))
@@ -2351,6 +2945,13 @@ class Emitter:
                 out.append(f"  memref.store {self.constant('i8', 1)}, {marks}[{index}] : {marks_type}")
             return
         if op == "call":
+            m = re.match(rf"^(i\d+) @{re.escape(ROWS)}\(ptr ({TABLE}[-\w.$]*)\)$", rest)
+            if m:
+                self.fresh += 1
+                self.types[result], key = m.group(1), self.pointers[m.group(2)][0]
+                out.append(f"  %rows{self.fresh} = memref.dim {self.roots[key][0]}, {self.constant('index', 0)} : {self.tables[key]}")
+                out.append(f"  {self.v(result)} = arith.index_cast %rows{self.fresh} : index to {m.group(1)}")
+                return
             m = re.match(r"^(i\d+) @(__oracle|__external_[-\w.$]+|__input_[-\w.$]+)\.i\d+\((?:i32 (\S+))?\)$", rest)
             if not m:
                 raise Refused("call " + rest)
@@ -2444,7 +3045,7 @@ class Emitter:
         params = [(t, n) for t, n in params if re.search(re.escape(n) + r"(?![\w])", text)]
         args = [f"{n}: {t}" for t, n in params]
         args += [f"%oracle_{t}: memref<{ORACLE}x{t}>" for t in sorted(self.oracles)]
-        args += self.memories
+        args += self.memories + self.frames
         args += [f"{marks}: memref<?xi8> {{llvm.noalias}}" for marks in self.marks_arguments]
         if self.unwritten_reads:
             self.notes.append(f"unwritten: {self.unwritten_reads} reads of {len(self.shadows)} memories of main, "
@@ -2461,7 +3062,7 @@ class Emitter:
 def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wrap", calls="refuse",
             arrays="memory", out_of_range="access", recursion="refuse", cells="memory",
             allocas="memory", arrays_limit: int = 16, undef="refuse", unwritten="fresh",
-            mutual="refuse", returns="forward"):
+            mutual="refuse", returns="forward", stack="refuse"):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
     def clang(std, level=("-O0", "-Xclang", "-disable-O0-optnone")):
@@ -2480,8 +3081,8 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
         std = ["-std=gnu99", "-Wno-error=implicit-function-declaration", "-Wno-error=implicit-int"]
         o0 = clang(std)
     taken = OWN_NAMES.search(o0)
-    if taken:       # __asm__("cv.ends.add.nsw.i32"): a call of it would be made an addition
-        raise Refused(f"{taken.group(0)}: a name that has a meaning of its own here (opt_keeping_ends)")
+    if taken:       # __asm__("rs.no.row"): a call of it would be taken for the end of the run
+        raise Refused(f"{taken.group(0)}: a name that has a meaning of its own here (tabled_stack, opt_keeping_ends)")
     outside_main(o0)
     no_volatile(o0)
     # the same file once more, only for where the scope of each local starts and ends
@@ -2489,12 +3090,18 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
     ended = 0
     if calls == "inline":
         defined = len(functions_of(o0)) - 1
-        looped, still, merged, returned = [], [], [], []
+        looped, still, merged, returned, stacked = [], [], [], [], []
         if recursion == "loop":
             check_recursive_locals(o0)
             if mutual == "inline":
                 o0, merged = merge_mutual(o0, clang_dir)
-            o0, looped, still, returned = loop_returns(o0, clang_dir, overflow, returns)
+            o0, looped, still, returned = loop_returns(o0, clang_dir, overflow, returns, stack != "refuse")
+            if stack != "refuse":
+                for function in still:
+                    made, why = (tabled_stack if stack == "tabled" else explicit_stack)(o0, clang_dir, function)
+                    stacked.append((function, why))
+                    o0 = made or o0
+                still = sorted(calls_itself(o0))
         o0, ended = inline_calls(o0, clang_dir, listed)
     prepared, notes = prepare(o0, nondet, listed)
     if calls == "inline" and (defined or ended):
@@ -2513,6 +3120,11 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
                         if how == "slice" else "")
                      + (f", {ending} of them where a run can end (main ends after the call whatever happens)"
                         if ending else ""))
+    for function, why in (stacked if calls == "inline" and recursion == "loop" else []):
+        notes.append(f"{stack} stack: {function} " + (f"left as it is, {why}" if why else
+                     "made one loop, the calls that have not come back and those that have in a table"
+                     if stack == "tabled" else
+                     f"made one loop with its calls on a stack of 2^{STACK_BITS} frames"))
     import types
     done = types.SimpleNamespace(stdout=None)     # as subprocess.run's result, which the passes below read
     done.stdout, unwritten_loads = promote_locals(prepared, clang_dir, unwritten)
@@ -2555,6 +3167,10 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
                      f"each a new value where the local was not written")
     emitter = Emitter(name, done.stdout, notes, overflow, arguments, undef, unwritten)
     text, params = emitter.emit()
+    if emitter.tables:
+        # read by cycle.py: these say nothing of where the run of the C program starts
+        notes.append(f"tables: {len(emitter.tables)} memory arguments are the tables of a tabled stack, "
+                     f"of any contents and any number of rows, and no memory of the program")
     return name, text, notes, params
 
 
@@ -2573,6 +3189,9 @@ def promote(mlir_opt, text):
         raise Refused("mlir-opt: " + done.stderr[:400])
     if "ub.poison" in done.stdout:
         return None
+    rows = f"arith.constant {1 << STACK_BITS} : index"      # what a table of tabled_stack asks of the index type
+    if rows in text and rows not in done.stdout:
+        raise Refused("mlir-opt: it dropped the number of rows that a table has to be able to have")
     return done.stdout
 
 
@@ -2608,6 +3227,12 @@ def main():
                          "of their cycle of calls and neither calls itself, one is put in place of "
                          "its calls (LLVM's always-inline pass), and the other is then a function "
                          "that calls itself")
+    ap.add_argument("--recursion-stack", choices=["refuse", "explicit", "tabled"], default="refuse",
+                    help="with --recursion=loop, for a function that still calls itself after it. refuse: its "
+                         "call stays, and is refused. explicit: the function is made one loop that keeps its "
+                         "calls (where each goes on, and the values needed there) on a stack of its own. "
+                         "tabled: and the calls that have returned, with their values, so that none is made "
+                         "twice; a call inside of itself starts itself again")
     ap.add_argument("--recursion-returns", choices=["keep", "forward", "slice"], default="forward",
                     help="with --recursion=loop, for a function tail call elimination left calling "
                          "itself. keep: nothing more. forward (the default): where after each call to itself it "
@@ -2678,7 +3303,8 @@ def main():
                                                       a.signed_overflow, a.calls, a.arrays,
                                                       a.out_of_range, a.recursion, a.cells,
                                                       a.allocas, a.arrays_limit, a.undef, a.unwritten,
-                                                      mutual=a.mutual_recursion, returns=a.recursion_returns)
+                                                      mutual=a.mutual_recursion, returns=a.recursion_returns,
+                                                      stack=a.recursion_stack)
                 made = f"// {os.path.basename(path)}: made by convert.py --nondet={a.nondet}"
                 made += "".join(f" --pure-input={n}" for n in a.pure_input)
                 if a.signed_overflow != "wrap":
@@ -2691,6 +3317,8 @@ def main():
                     made += f" --mutual-recursion={a.mutual_recursion}"
                 if a.recursion == "loop" and a.recursion_returns != "keep":     # without it, it says nothing
                     made += f" --recursion-returns={a.recursion_returns}"
+                if a.recursion_stack != "refuse":
+                    made += f" --recursion-stack={a.recursion_stack}"
                 if a.arrays != "memory":
                     made += f" --arrays={a.arrays}"
                     if a.arrays_limit != 16:
