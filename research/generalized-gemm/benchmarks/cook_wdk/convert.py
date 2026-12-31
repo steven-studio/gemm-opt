@@ -1464,9 +1464,9 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
     0..s-1, the one running is s), a (its arguments, as one number), n (the calls that have
     returned are 0..n-1), and a table of rows t, which holds anything at first:
 
-      t.returned[a]  where the call with arguments a is among those that have returned
+      t.returned[r(a)]  where the call with arguments a is among those that have returned
       t.key[k], t.value[k]       the arguments and the value of the k-th that returned
-      t.running[a]   where the call with arguments a is among those that have not
+      t.running[r(a)]   where the call with arguments a is among those that have not
       t.argument[j], t.call[j], t.local[j]..   call j: its arguments, the number of the call it
                      waits for, the values it needs after it
 
@@ -1474,7 +1474,16 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
     where k < n and t.key[k] is a itself, one of t.running only where it is at most s and
     t.argument there is a itself; rows 0..n-1 and 0..s were written by this run.
 
-      0. the function is called with x: s = 0, n = 0, a = x, t.argument[0] = x, t.running[x] = 0;
+    r(a), the row of the arguments a, is another one for every a. Of several arguments it is a.
+    Of one argument, of w bits, it is (a << 1) xor (a >> w-1), the sign shifted in: 0, -1, 1,
+    -2, 2 have the rows 0 to 4 (the lowest bit of the row is the sign, and the others are then
+    those of a or of its complement). What is said below asks no more of r than that. A table
+    of few rows then has one for each small number of either sign, and small tables are where
+    the analysis looks for a run without an end; -1 as it is would be the last row of 2^w.
+    (Several arguments are left as they were: with such a row for each of the two, of three
+    tasks that were tried one lost its answer, and one got one.)
+
+      0. the function is called with x: s = 0, n = 0, a = x, t.argument[0] = x, t.running[r(x)] = 0;
       1. an instruction that is no call to itself and no `ret`: as it was;
       2. call i with arguments b,
          a. where b is among the calls that have returned: has the value kept there, and the
@@ -1590,6 +1599,15 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
             shift += int(type_[1:])
         return total if total is not None else "0"
 
+    def row_of(a):
+        """r(a), as i64."""
+        if len(found.parameters) == 1 and found.parameters[0][0] != "i1":
+            type_ = found.parameters[0][0]
+            v = cast(a, count, type_)
+            twice, sign = value(f"shl {type_} {v}, 1"), value(f"ashr {type_} {v}, {int(type_[1:]) - 1}")
+            a = cast(value(f"xor {type_} {twice}, {sign}"), type_, count)
+        return cast(a, count, "i64")
+
     def among(row, column, limit, below, key_column, key):
         """(i1: t[row][column] is the row of `key` among those up to limit, that row, or row 0
         where it is not): the row it names is one of them, and has the key itself."""
@@ -1609,7 +1627,7 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
     limits = ["%" + which for which in asked]
     line(f"{TABLE} = alloca {row_type}, align 4", *(f"%{which} = call i64 @{which}(ptr {TABLE})" for which in asked))
     a = pack([parameter for _, parameter in found.parameters])
-    row = cast(a, count, "i64")
+    row = row_of(a)
     line(f"br i1 {has_row(row)}, label %rs.first, label %rs.none")
     made.append("rs.first:")
     write(row, RUNNING, "0")
@@ -1641,7 +1659,7 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
             continue
         _, given_name, given = found.calls[number]
         b = pack([token for _, token in given])
-        row = cast(b, count, "i64")
+        row = row_of(b)
         line(f"br i1 {has_row(row)}, label %rs.look.{number}, label %rs.none")
         made.append(f"rs.look.{number}:")
         known, k = among(row, RETURNED, cell("n"), "ult", KEY, b)
@@ -1679,7 +1697,7 @@ def tabled_stack(text, clang_dir, name, bits=STACK_BITS):
     line(f"br i1 {value(f'icmp eq {count} {s}, 0')}, label %rs.done, label %rs.record")
     made.append("rs.record:")
     a, n, less = cell("a"), cell("n"), value(f"sub {count} {s}, 1")
-    row, last, under = cast(a, count, "i64"), cast(n, count, "i64"), cast(less, count, "i64")
+    row, last, under = row_of(a), cast(n, count, "i64"), cast(less, count, "i64")
     left = value(f"icmp ne {count} {n}, -1")
     line(f"br i1 {value(f'and i1 {left}, {has_row(row, last, under)}')}, label %rs.pop, label %rs.none")
     made.append("rs.pop:")

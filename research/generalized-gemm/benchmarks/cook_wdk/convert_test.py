@@ -2110,11 +2110,61 @@ class TabledStack(RunsWhatIsMade):
         # and says nothing wrong up to there: what is printed is a beginning of what should be
         functions = self.in_16_bits()
         for name, one in functions.items():
-            want = self.run_ll(self.compiled(self.each_run({name: one}))).stdout
+            want = self.run_ll(self.compiled(self.each_run({name: one}))).stdout.splitlines()
             for rows in (1, 6, 90):
-                *lines, last = self.run_made({name: one}, 16, rows).splitlines()
-                self.assertEqual(last, "ended 3", (name, rows))     # each has a negative argument, or is of two
-                self.assertEqual(lines, want.splitlines()[:len(lines)])
+                printed = self.run_made({name: one}, 16, rows).splitlines()
+                if rows == 90 and name in ("fib", "loops", "cases", "wide"):    # one argument, from -45 to 44: every row is there
+                    self.assertEqual(printed, want)
+                else:                                                           # mc is called with 111, and pair is of two
+                    self.assertEqual(printed[-1], "ended 3", (name, rows))
+                    self.assertEqual(printed[:-1], want[:len(printed) - 1])
+
+    def rows_of(self, given, arguments, bits):
+        """The row of a call with each of these arguments: with that many rows the run ends at the call, and with one more it
+        does not. Of rows of two numbers the first is 0 here, and this is the second."""
+        names = [q.split()[-1] for q in given.split(",")]
+        source = f"int f({given}) {{ if ({names[0]} > 40000) return f({', '.join(names)}) + 1; return 0; }}\n"       # it never is
+        source += "int printf(const char *, ...); void rows(int); void **here(void);\nint main(void) { static int k; void **at = here();\n"
+        for a in arguments:
+            source += f"  for (k = 0; ; k++) {{ rows(k); if (!__builtin_setjmp(at)) {{ f({', '.join(map(str, a))}); break; }} }} printf(\"%d\\n\", k - 1);\n"
+        made, why = convert.tabled_stack(self.compiled(source + "  return 0;\n}\n"), LLVM, "f", bits)
+        self.assertIsNone(why)
+        with tempfile.NamedTemporaryFile("w", suffix=".ll") as f:
+            f.write(self.compiled("""
+static int many; static void *place[5]; void rows(int n) { many = n; } void **here(void) { return place; }
+long long rows_of(void *t) __asm__("rs.rows"); long long rows_of(void *t) { return many; }
+long long rows_of_0(void *t) __asm__("rs.rows.0"); long long rows_of_0(void *t) { return 1; }
+long long rows_of_1(void *t) __asm__("rs.rows.1"); long long rows_of_1(void *t) { return many; }
+void no_row(void) __asm__("rs.no.row"); void no_row(void) { __builtin_longjmp(place, 1); }
+"""))
+            f.flush()
+            done = self.run_ll(made, 20, "--extra-module=" + f.name)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        return [int(l) for l in done.stdout.split()]
+
+    def test_the_rows_of_the_arguments(self):
+        every = range(-128, 128)
+        zigzag = [2 * n if n >= 0 else -2 * n - 1 for n in every]                   # 0, -1, 1, -2, 2 in the rows 0 to 4
+        self.assertEqual(sorted(zigzag), list(range(256)))                          # and no two in the same
+        self.assertEqual(self.rows_of("signed char n", [(n,) for n in every], 8), zigzag)
+        self.assertEqual(self.rows_of("short n", [(n,) for n in every], 16), zigzag)
+        self.assertEqual(self.rows_of("short n", [(n,) for n in every], 8), zigzag)                 # rows of two numbers
+        self.assertEqual(self.rows_of("unsigned char n", [(0,), (1,), (127,), (128,), (255,)], 8), [0, 2, 254, 255, 1])
+        self.assertEqual(self.rows_of("_Bool n", [(0,), (1,)], 8), [0, 1])
+        # two arguments: side by side, as they are
+        self.assertEqual(self.rows_of("signed char n, signed char m", [(0, 0), (1, 0), (-1, 0), (0, 1), (-1, -1)], 16), [0, 1, 255, 256, 65535])
+
+    def test_small_numbers_of_either_sign_and_few_rows(self):
+        one = ("int f(short n) { if (n == 0) return 0; if (n < 0) return f(n + 1) - 1; return f(n - 1) + 1; }", range(-3, 4))
+        lines = [f"f {n} {n}\n" for n in range(-3, 4)]
+        for bits, rows, fewer in ((16, 7, 6), (8, (1, 7), (1, 6))):
+            self.assertEqual(self.run_made({"f": one}, bits, rows), "".join(lines))
+            self.assertEqual(self.run_made({"f": one}, bits, fewer), "".join(lines[:-1]) + "ended 3\n")        # 3 has the last of the 7
+        # f(0) calls f(-1), which returns, and then f(0) inside of itself: with 7 rows, too, that is a run without an end
+        endless = ("int f(short n) { if (n < 0) return n; return f(n - 1) + f(n); }", [0])
+        self.assertEqual(self.run_made({"f": endless}, 16, 1), "ended 3\n")
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.run_made({"f": endless}, 16, 7, 1)
 
     def in_two_numbers(self):
         """in_16_bits and one more, for rows of two numbers of 8 bits: more bits of arguments than one number has."""

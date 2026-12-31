@@ -881,7 +881,10 @@ above: two calls one after the other, as in `fibonacci`, or a call inside a call
   returned, so that none is made twice. A call with the arguments of one that is still running
   starts that one again: the program does not come back from such a call either. The rows are a
   memory of any contents and any number of rows. With too few of them the run ends early, and
-  is the same up to there.
+  is the same up to there. Each call has a row by its arguments; of a function of one argument
+  the calls with 0, -1, 1, -2, 2 have the rows 0 to 4 (-1 had the last of 2^32
+  before). A run on small numbers of either sign then fits a small table, and small tables
+  are where the analysis looks for a run without an end.
 
 The function's arguments alone must decide what it does: integers, of 32 bits together at
 most, for `tabled` of 64 (a row then has two numbers), no memory but its own locals, no call
