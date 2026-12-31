@@ -48,8 +48,16 @@ RULE = {"by-verdict": "by-verdict: every answer as given, no witness asked for",
 
 def bucket(row):
     o, r = row["outcome"], row["reason"]
+    if o == "NOT_CONVERTED" and r.startswith("conversion failed"):  # the converter ended with an error of its own
+        return "Conversion failed (the converter ended with an error)"
     if o == "NOT_CONVERTED":
         return "Unsupported C/IR (conversion refused)"
+    if o == "TIMEOUT" and r.startswith("witness:"):  # run_termination.py --task-budget: the limit ended the witness export
+        return {"cpu": "Timeout in the witness export (CPU limit)", "wall": "Timeout in the witness export (wall limit)"}.get(
+            row.get("timed_out", ""), "Timeout in the witness export (which limit: not recorded)")
+    if o == "TIMEOUT" and r.startswith("conversion:"):  # run_termination.py --task-budget: the limit ended the conversion
+        return {"cpu": "Timeout in the conversion (CPU limit)", "wall": "Timeout in the conversion (wall limit)"}.get(
+            row.get("timed_out", ""), "Timeout in the conversion (which limit: not recorded)")
     if o == "NOT_RUN":
         return "Not run (the run was interrupted)"
     if o == "TIMEOUT":  # which of the two limits ended it: the column timed_out of run.py
