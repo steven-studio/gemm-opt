@@ -233,6 +233,7 @@ def runtime(prefix, period, events, seconds, out):
 
 def run(program, data_model, prefix, period, clang_dir, work, events=1 << 20, seconds=20):
     """{"end": why, "events": [...], "sites": [...]} or {"reason": ...}. Files kept in work."""
+    work = os.path.abspath(work)  # the program is started there: its own path and that of its record must hold there, too
     os.makedirs(work, exist_ok=True)
     text = open(program, "rb").read().decode(errors="replace")
     if any(int(v) >= 1 << 64 for v in list(prefix) + list(period)):

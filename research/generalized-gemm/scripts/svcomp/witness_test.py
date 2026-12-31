@@ -374,6 +374,17 @@ class Cycle(unittest.TestCase):
         set_["recurrent_set"]["parameters"] = ["3", "4"]
         self.assertIn("return different values", self.export(set_)[0]["reason"])
 
+    @unittest.skipUnless(os.path.exists(os.path.join(CLANG, "clang")), "no clang at " + CLANG)
+    def test_a_relative_folder_for_the_run(self):
+        # the program is started in that folder: no path to it may depend on where the exporter was called
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.dir.name)
+        status, a = self.export(replayed(["5"], []), work=os.path.join("some", "replay"))
+        self.assertEqual((status["witness"], status["location"]), ("violation", "9:3"))
+        kept = os.listdir(os.path.join(self.dir.name, "some", "replay"))
+        self.assertIn("events.bin", kept)
+        self.assertNotIn("some", kept)                               # and nothing beside the place it was given
+
 
 if __name__ == "__main__":
     unittest.main()
