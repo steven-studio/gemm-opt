@@ -50,8 +50,15 @@
 # refuse); the driver with --piecewise-ranks --max-rank-candidates=400. Validator: validate_uautomizer.py,
 # 2 cores, 7 GB, 90 s of CPU time for a violation witness and 300 s for a correctness witness, each for
 # the validator's whole process tree (limited.py).
+# Since 2026-12-31, and not in the runs of the release candidates and of v0.5: --recursion-stack tabled. It is
+# convert.py's default and given all the same, so that no change of a default changes a run.
+#
+# The first line of a converted file names the options convert.py worked with. Before anything is built and before
+# OUT_DIR is made, one small program is converted with the options of the run, and that line has to name each of
+# them: with a checkout whose convert.py does not know one, or an argument that takes one back, nothing is started.
+# The line is printed and kept in OUT_DIR.launch/command.txt.
 set -u
-[ $# -ge 2 ] || { sed -n '2,52p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,59p' "$0"; exit 2; }
 SET=$(env | grep -o '^GG_[A-Za-z0-9_]*' | tr '\n' ' ')
 [ -z "$SET" ] || { echo "formal_run.sh: set in the environment, and not by this script: $SET(unset them: the run sets its own)"; exit 2; }
 RC=$(readlink -f "$1"); OUT=$2; shift 2
@@ -137,12 +144,34 @@ all) LIST=("${MAIN[@]}" "${OTHER[@]}") ;;
 esac
 [ -z "${TASK_BUDGET:-}" ] || [ "$TASK_BUDGET" = 1 ] || { echo "formal_run.sh: TASK_BUDGET is 1 or not set"; exit 2; }
 [ -z "${TASK_BUDGET:-}" ] || [ -n "${TASK_MEMORY:-}" ] || { echo "formal_run.sh: TASK_BUDGET=1 needs TASK_MEMORY (the conversion runs in the control group of the task)"; exit 2; }
+CLANG=${CLANG_DIR:-/usr/lib/llvm-18/bin}
+# The options of the conversion, once for the check and for the run, each as the first line of a converted file names
+# it. STACK goes through --convert-flag: run_termination.py has no option of that name.
+OPTIONS=("--pure-input=__VERIFIER_nondet_*" --signed-overflow=stop --calls=inline --recursion=loop --arrays=scalars --cells=typed --allocas=arguments)
+STACK=--recursion-stack=tabled
+# The check of that line. GIVEN: what the arguments of this script say of the conversion; it counts after the options here.
+GIVEN=(); BEFORE=
+for A in "$@"; do
+  case "$BEFORE $A" in "--convert-flag "*) GIVEN+=("$A") ;; *" --convert-flag="*) GIVEN+=("${A#*=}") ;; esac
+  for O in "${OPTIONS[@]%%=*}"; do case "$BEFORE $A" in "$O "*) GIVEN+=("$O=$A") ;; *" $O="*) GIVEN+=("$A") ;; esac; done
+  BEFORE=$A
+done
+T=$(mktemp -d) || exit 2
+printf '%s\n' 'extern int __VERIFIER_nondet_int(void);' 'int f(int n) { if (n < 2) return n; return f(n - 1) + f(n - 2); }' \
+  'int main(void) { f(__VERIFIER_nondet_int()); return 0; }' > "$T/first.c"      # refused without --recursion-stack
+python3 "$S/conversion.py" --converter "$S/../../benchmarks/cook_wdk/convert.py" --target x86_64-unknown-linux-gnu -- \
+  --clang-dir "$CLANG" --mlir-opt "$MLIR_OPT" --out "$T/first" "${OPTIONS[@]}" --out-of-range=access "$STACK" "${GIVEN[@]}" "$T/first.c" > "$T/first.txt" 2>&1
+FIRST=$(head -n 1 "$T/first/first.mlir" 2> /dev/null)
+[ -n "$FIRST" ] || { echo "formal_run.sh: a small program that calls itself is not converted with the options of the run:"; tail -n 5 "$T/first.txt"; rm -rf "$T"; exit 2; }
+for O in "${OPTIONS[@]}" "$STACK"; do
+  case "$FIRST," in *" $O"[\ ,]*) ;; *) echo "formal_run.sh: the first line of a converted file does not name $O: $FIRST"; rm -rf "$T"; exit 2 ;; esac
+done
+echo "formal_run.sh: first line of a converted file: $FIRST"
 V="python3 $S/validate_uautomizer.py --ultimate $(readlink -f "$ULTIMATE_DIR") --java-bin $(readlink -f "$JAVA_BIN")"
 # Before hours of analysis: the validator is where it was said to be, and its limits can be put in place here.
 for f in "$ULTIMATE_DIR/Ultimate.py" "$JAVA_BIN/java"; do
-  [ -x "$f" ] || { echo "formal_run.sh: $f is not there (or not executable)"; exit 2; }
+  [ -x "$f" ] || { echo "formal_run.sh: $f is not there (or not executable)"; rm -rf "$T"; exit 2; }
 done
-T=$(mktemp -d) || exit 2
 python3 "$S/limited.py" --record "$T/r.json" --cpu 5 --memory 100MiB --cores "${TASK_CORES:-2}" -- true \
   || { echo "formal_run.sh: limited.py cannot put its limits in place here (see above): no validation would run"; rm -rf "$T"; exit 2; }
 $V describe > "$T/described.txt" 2>&1 || { echo "formal_run.sh: '$V describe' failed:"; cat "$T/described.txt"; rm -rf "$T"; exit 2; }
@@ -151,17 +180,17 @@ L=$OUT.launch; mkdir "$L" || exit 2
 cp "$0" "$L/formal_run.sh"
 { echo "cwd: $(pwd)"; echo "command: $0 $RC $OUT $*"
   for v in SV_BENCHMARKS OFFICIAL_RESULTS MLIR_OPT ULTIMATE_DIR JAVA_BIN BUILD_DIR JOBS CPU WALL CLANG_DIR BENCHMARK_COMMIT PROPERTY_SHA256 TASK_MEMORY TASK_CORES TASK_BUDGET SUBSETS; do echo "$v=${!v:-(not set: the default)}"; done
+  echo "first line of a converted file, before the start: $FIRST"
 } > "$L/command.txt"
 date -Is > "$L/started"; SINCE=$(date '+%Y-%m-%d %H:%M:%S')
 export GG_TERM_BIT_INVARIANTS=1
 python3 "$S/run_termination.py" --build-dir "${BUILD_DIR:-$RC/build-rc}" --clean-build \
-  --mlir-opt "$MLIR_OPT" --clang-dir "${CLANG_DIR:-/usr/lib/llvm-18/bin}" --out "$OUT" \
+  --mlir-opt "$MLIR_OPT" --clang-dir "$CLANG" --out "$OUT" \
   --wall "${WALL:-1800}" --cpu "${CPU:-900}" --jobs "${JOBS:-4}" \
   ${TASK_MEMORY:+--task-memory "$TASK_MEMORY" --task-cores "${TASK_CORES:-2}"} ${TASK_BUDGET:+--task-budget} \
   --witness --validator "$V" --describe-cmd "$V describe" --hash-file "$PRP" \
   --score-cmd "python3 $S/score.py all $(readlink -f "$OFFICIAL_RESULTS") {scored} {out}" \
-  --signed-overflow stop --calls inline --recursion loop --arrays scalars --cells typed --allocas arguments \
-  --pure-input "__VERIFIER_nondet_*" --out-of-range access \
+  "${OPTIONS[@]}" --out-of-range=access --convert-flag="$STACK" \
   --driver-flag=--piecewise-ranks --driver-flag=--max-rank-candidates=400 "$@" \
   "${LIST[@]}" \
   > "$L/stdout.log" 2>&1

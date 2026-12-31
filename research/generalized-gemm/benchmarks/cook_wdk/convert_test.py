@@ -1682,7 +1682,8 @@ HANOI = "int h(int n) { if (n <= 1) return 1; return 2 * h(n - 1) + 1; }\n"
 @unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/opt"), "no clang and opt of LLVM 18")
 class RecursionReturns(unittest.TestCase):
     """--mutual-recursion=inline and --recursion-returns=forward|slice, on C given to clang:
-    what is converted and what is refused as before. No function is known by its name."""
+    what is converted and what is refused as before. No function is known by its name.
+    By themselves: --recursion-stack, which takes what they leave, is off here."""
 
     def convert(self, source, overflow="stop", **more):
         import tempfile
@@ -1691,7 +1692,7 @@ class RecursionReturns(unittest.TestCase):
             with open(path, "w") as f:
                 f.write(source)
             return convert.convert(path, "/usr/lib/llvm-18/bin", "call", overflow=overflow, calls="inline",
-                                   recursion="loop", **more)
+                                   recursion="loop", stack="refuse", **more)
 
     def refused(self, source, overflow="stop", **more):
         with self.assertRaises(convert.Refused) as e:
@@ -1855,10 +1856,14 @@ class RecursionReturns(unittest.TestCase):
             with open(path, "w") as f:
                 f.write("int main(void) { return 0; }\n")
             for given, ends in (([], "--calls=inline\n"),
-                                (["--recursion", "loop"], "--recursion=loop --recursion-returns=forward\n"),
-                                (["--recursion", "loop", "--recursion-returns", "keep"], "--recursion=loop\n"),
+                                (["--recursion-stack", "tabled"], "--calls=inline\n"),         # nothing without --recursion=loop
+                                (["--recursion", "loop"], "--recursion=loop --recursion-returns=forward --recursion-stack=tabled\n"),
+                                (["--recursion", "loop", "--recursion-stack", "explicit"],
+                                 "--recursion=loop --recursion-returns=forward --recursion-stack=explicit\n"),
+                                (["--recursion", "loop", "--recursion-stack", "refuse"], "--recursion=loop --recursion-returns=forward\n"),
+                                (["--recursion", "loop", "--recursion-stack", "refuse", "--recursion-returns", "keep"], "--recursion=loop\n"),
                                 (["--recursion", "loop", "--mutual-recursion", "inline", "--recursion-returns", "slice"],
-                                 "--recursion=loop --mutual-recursion=inline --recursion-returns=slice\n")):
+                                 "--recursion=loop --mutual-recursion=inline --recursion-returns=slice --recursion-stack=tabled\n")):
                 subprocess.run([sys.executable, convert.__file__, "--clang-dir", "/usr/lib/llvm-18/bin", "--out", d, "--calls", "inline",
                                 *given, path], capture_output=True, text=True, check=True)
                 with open(os.path.join(d, "t.mlir")) as f:
@@ -1979,7 +1984,7 @@ class ExplicitStack(RunsWhatIsMade):
     def test_the_frames_are_arguments(self):
         source = N + "int f(int n) { if (n < 2) return n; return f(n - 1) + f(n - 2); }\nint main(void) { f(nondet()); return 0; }\n"
         with self.assertRaises(convert.Refused) as e:
-            self.convert(source)
+            self.convert(source, stack="refuse")
         self.assertIn("call i32 @f", str(e.exception))
         _, text, notes, _ = self.convert(source, stack="explicit")
         self.assertIn("memref<4294967296xi8> {llvm.noalias}", text)
@@ -2144,6 +2149,28 @@ class TabledStack(RunsWhatIsMade):
         source = "int f(int n) { if (n == 9) return f(0) / 2; return f(n + 1) / 2; }\nint main(void) { f(0); return 0; }\n"
         _, text, _, _ = self.convert(source, stack="tabled")
         self.assertRegex(text, r"memref\.load %m_rs_table\w*\[%c_index_0, %c_index_0\]")
+
+    def test_it_is_the_default(self):
+        source = N + "int f(int n) { if (n < 2) return n; return f(n - 1) + f(n - 2); }\nint main(void) { f(nondet()); return 0; }\n"
+        self.assertEqual(self.convert(source), self.convert(source, stack="tabled"))
+        with tempfile.TemporaryDirectory() as d:        # and of the command line, with --recursion=loop alone
+            path, made = os.path.join(d, "t.c"), os.path.join(d, "t.mlir")
+            with open(path, "w") as f:
+                f.write(source)
+            files = {}
+            for given in ("--recursion=loop", "--recursion=loop --recursion-stack=tabled", "--recursion=loop --recursion-stack=refuse", "", "--recursion-stack=tabled"):
+                done = subprocess.run([sys.executable, convert.__file__, "--clang-dir", LLVM, "--out", d, "--calls=inline", *given.split(), path],
+                                      capture_output=True, text=True, check=True)
+                files[given] = None
+                if os.path.exists(made):
+                    with open(made) as f:
+                        files[given] = f.read()
+                    os.remove(made)
+                else:
+                    self.assertIn("refused t: call i32 @f", done.stderr)
+            self.assertIn("memref<?x7xi32> {llvm.noalias}", files["--recursion=loop"])
+            self.assertEqual(files["--recursion=loop"], files["--recursion=loop --recursion-stack=tabled"])
+            self.assertEqual([given for given, text in files.items() if text is None], ["--recursion=loop --recursion-stack=refuse", "", "--recursion-stack=tabled"])
 
     def test_the_names_of_the_machine_are_no_names_of_the_program(self):
         # declared under such a name, a function nothing is known of would be the end of the run (for
