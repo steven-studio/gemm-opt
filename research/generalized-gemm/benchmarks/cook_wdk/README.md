@@ -827,7 +827,10 @@ last thing the function does, and tail call elimination is tried again:
   function reads it. The function then returns another value than the program's. Where an
   operation that goes can end a run, it is asked as well that `main` alone calls the
   function, and that `main` ends after the call whatever happens: a run that ended at that
-  operation ends without it, too, and none is made endless.
+  operation ends without it, too, and none is made endless. A division never goes, unless it
+  is by a number above 0 that is written there: a run may stop at it, read or not, the
+  analysis then says no more than `PROVEN_TERMINATING_IF_DEFINED`, and without the division
+  it would say more. (It did go until 8a40ecf.)
 
 A second call after the first, as in `fibonacci`, a call inside a call, as in `Ackermann`,
 and a loop or a memory access after the call are left as they were. They are for

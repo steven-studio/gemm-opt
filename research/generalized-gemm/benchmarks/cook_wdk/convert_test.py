@@ -1816,6 +1816,17 @@ class RecursionReturns(unittest.TestCase):
         self.assertIn("call i32 @h", self.refused(source % "while (r > 3) ;", "wrap", returns="slice"))
         self.assertIn("call i32 @h", self.refused(source % "", "wrap", returns="forward"))      # 2 * r + 1 is not r
 
+    def test_a_division_stays(self):
+        # by 0 the run stops there, read or not, and the analysis says so: PROVEN_TERMINATING_IF_DEFINED
+        source = N + "int g(int n, int m) { if (n <= 0) return 1; return %s; }\nint main(void) { g(nondet(), nondet()); return 0; }\n"
+        for overflow in ("stop", "wrap"):
+            for way in ("5 / g(n - 1, m)", "g(n - 1, m) / m", "g(n - 1, m) % m", "g(n - 1, m) / 0", "g(n - 1, m) / -1",
+                        "(unsigned)g(n - 1, m) / m", "(unsigned)g(n - 1, m) % m"):
+                for returns in ("forward", "slice"):
+                    self.assertIn("call i32 @g", self.refused(source % way, overflow, returns=returns), way)
+            for way in ("g(n - 1, m) / 3", "g(n - 1, m) % 7", "(unsigned)g(n - 1, m) / 3", "(unsigned)g(n - 1, m) % 7"):    # there it cannot
+                self.assertNotIn("call", self.convert(source % way, overflow, returns="slice")[1], way)
+
     def test_a_loop_after_the_call_that_reads_nothing(self):
         source = N + ("int f(int n) { int r; if (n <= 0) return 0; r = f(n - 1); switch (n) { case 5: %s } return r; }\n"
                       "int main(void) { f(nondet()); return 0; }\n")
