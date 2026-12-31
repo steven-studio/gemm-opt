@@ -769,6 +769,15 @@ def ends_a_run(ins):
                         or (m.group(2) in ("add", "sub", "mul", "shl") and bool(re.search(r" n[su]w ", ins))))
 
 
+def may_trap(ins):
+    """A division, but not one by a number above 0 that is written there. For some operands the
+    run stops at it whether or not anything reads the value, and the analysis then says no
+    more than PROVEN_TERMINATING_IF_DEFINED. So it may not go from the program: with it that
+    condition would go."""
+    m = DEFINES.match(ins)
+    return bool(m) and m.group(2) in ("udiv", "sdiv", "urem", "srem") and not re.search(r", [1-9]\d*$", ins)
+
+
 def calls_of(text):
     """name -> the functions the module defines that its body calls by name."""
     bodies = functions_of(text)
@@ -935,7 +944,8 @@ def calls_before_return(lines, name):
 
       * the blocks reached from B are in no cycle and B is not one of them;
       * every instruction after the call, in B and in those blocks, makes a value that
-        reaches nothing but the returned value (value_only), or is a br, a switch or a ret;
+        reaches nothing but the returned value (value_only) and is no division a run may
+        stop at (may_trap), or is a br, a switch or a ret;
       * %c itself is used by such instructions and by ret only.
 
     exact: every way to a ret returns %c unchanged (returns_the_call) and none of the
@@ -963,7 +973,7 @@ def calls_before_return(lines, name):
             dropped = ending = 0
             for later in instructions[i + 1:] + [x for l, b in blocks if l in after for x in b]:
                 d = DEFINES.match(later)
-                if d and d.group(1) in only:
+                if d and d.group(1) in only and not may_trap(later):
                     dropped += 1
                     ending += ends_a_run(later)
                 elif not re.match(r"^(br|switch|ret) ", later):
@@ -1071,7 +1081,7 @@ def return_calls(text, clang_dir, name, mode):
                Then asked: no other function uses what a call to it returns (result_unused)
                and its address is taken nowhere, so the value is read by nothing. And where
                an operation dropped after a call can end a run (an overflow under
-               --signed-overflow=stop, a division), the program has, after the innermost
+               --signed-overflow=stop), the program has, after the innermost
                call returned, runs that end there and are no longer seen. Then asked as
                well: main alone calls the function, and after the call main ends whatever
                happens (ends_after). The dropped operations are all after the innermost
