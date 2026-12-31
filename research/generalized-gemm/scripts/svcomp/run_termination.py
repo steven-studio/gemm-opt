@@ -34,7 +34,11 @@ behaviour) is counted unknown and has a bucket of its own.
      Counted: witnesses written, those the exporter's own `check` accepts, and, with
      --witnesslint "PYTHON LINTER.py", those the official WitnessLint accepts
      (--strictChecking: its AST checks are not skipped). The scores are by verdict alone
-     and do not depend on any of this.
+     and do not depend on any of this. For an answer false the C program is compiled and run
+     on this machine, as the user (cycle.py), unless it has exactly one `while`, no `for`,
+     `do` or `goto`, and a condition there that is not a literal. With --witness-no-run no C
+     program is compiled or run: those answers then have no witness (for one `while (1)`: one
+     at that `while`). manifest.json says which of the two a run was (`witnesses`).
   5. --validator "CMD": CMD WITNESS PROGRAM PROPERTY DATA_MODEL KIND OUT_DIR is run for every
      witness written (KIND: correctness or violation); its output is kept and its last line
      is the result recorded. No validator: recorded as NOT_RUN.
@@ -119,6 +123,10 @@ def main():
                                    "only these are run, the others of the subsets are listed in left-out.tsv. "
                                    "For a sample; such a run is not a run of the benchmark")
     ap.add_argument("--witness", action="store_true", help="write and check witnesses")
+    ap.add_argument("--witness-no-run", action="store_true",
+                    help="with --witness: compile and run no C program (cycle.py). Default: the program of an answer "
+                         "false is run on this machine where its witness needs that; without the run such an answer "
+                         "has no witness")
     ap.add_argument("--witnesslint", help='the official linter, e.g. "venv/bin/python linter/witnesslinter.py"')
     ap.add_argument("--signed-overflow", choices=["wrap", "stop"], default="wrap",
                     help="passed to convert.py: stop = a run ends where signed arithmetic overflows")
@@ -143,6 +151,8 @@ def main():
         a.driver = os.path.join(a.build_dir, "generalized-gemm-termination-report")
     if a.task_budget and not (a.cpu > 0 and a.task_memory):
         ap.error("--task-budget: needs --cpu (the budget) and --task-memory (the control group the conversion runs in)")
+    if a.witness_no_run and not a.witness:
+        ap.error("--witness-no-run: needs --witness (without it no witness is written and no C program is run)")
     provenance.new_directory(a.out)
     if a.task_memory and (a.task_cores < 1 or a.jobs * a.task_cores > len(os.sched_getaffinity(0))):
         ap.error(f"--task-memory: --jobs {a.jobs} with --task-cores {a.task_cores} needs {a.jobs * a.task_cores} CPUs; "
@@ -172,7 +182,7 @@ def main():
         scripts=[os.path.abspath(__file__), os.path.join(HERE, "provenance.py"), exporter,
                  os.path.join(cook, "run.py"), os.path.join(cook, "convert.py")]
                 + ([os.path.join(HERE, "conversion.py")] if a.task_budget else [])
-                + ([os.path.join(HERE, "cycle.py")] if a.witness else [])
+                + ([os.path.join(HERE, "cycle.py")] if a.witness and not a.witness_no_run else [])
                 + [w for w in score_words + validator_words
                    if os.path.isfile(w) and w.endswith((".py", ".sh"))] + a.scoring_file
                 + ([os.path.join(HERE, "limited.py")] if a.task_memory or any(os.path.basename(w) == "validate_uautomizer.py" for w in validator_words) else [])
@@ -194,6 +204,7 @@ def main():
             if a.task_budget else
             "the analysis (the driver) of a task only: the conversion runs in the runner's process, with no limit, and "
             "its time is not recorded")}
+    manifest["witnesses"] = {"written": a.witness, "c_programs_run": a.witness and not a.witness_no_run}
     with open(os.path.join(a.out, "scored.tsv"), "x") as f:  # a line for each task as it is done
         f.write("\t".join(score.COLUMNS) + "\n")
     records, converter_configuration = [], []
@@ -378,9 +389,9 @@ def main():
                           "--data-model", model, "--witness-out", target,
                           "--evidence-out", os.path.join(wdir, base + ".evidence.json"),
                           "--producer-version", version,
-                          # for an answer false: the run of the replay again on the C program (cycle.py)
-                          "--clang-dir", a.clang_dir, "--work", os.path.join(wdir, base + ".replay"),
                           "--conversion-note", notes.get(base, ("", ""))[1]]
+                if not a.witness_no_run:  # for an answer false: the run of the replay again on the C program (cycle.py)
+                    export += ["--clang-dir", a.clang_dir, "--work", os.path.join(wdir, base + ".replay")]
                 if a.task_budget:
                     # the witness is part of the answer: it is written in what the conversion and the
                     # analysis left of the limits of the task, in a control group as they were
@@ -532,7 +543,8 @@ def main():
         for b, v in lost.most_common():
             lines.append(f"    {b:45} {n[b]:4} {v:5}")
     if a.witness:
-        lines.append("\nWITNESSES (the scores above are by verdict alone)")
+        lines.append("\nWITNESSES (the scores above are by verdict alone)"
+                     + ("; --witness-no-run: no C program was compiled or run for them" if a.witness_no_run else ""))
         for answer in ("true", "false"):
             part = [r for r in rows if r["answer"] == answer]
             made = [r for r in part if r["witness"] not in ("", "none")]

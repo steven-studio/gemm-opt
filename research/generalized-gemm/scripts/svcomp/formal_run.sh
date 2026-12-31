@@ -1,10 +1,13 @@
 #!/bin/bash
-# formal_run.sh CHECKOUT OUT_DIR [--limit N]
+# formal_run.sh CHECKOUT OUT_DIR [--limit N] [--witness-no-run]
 #
 # One run of gemm-opt over the termination tasks of SV-COMP 2026 it is given (49 directories of
 # sv-benchmarks, 1044 tasks with termination.prp at the tag svcomp26), with everything the Provenance
 # Protocol of CLAUDE.md asks for written by the run. --limit N: at most N tasks of each directory (a
 # smoke test: --limit 1 is 43 tasks, six of the directories having none with this property); such a run is a trial and its tables are not those of the whole.
+#
+# --witness-no-run: no C program is compiled or run for a witness (run_termination.py). Without it the C program of an
+# answer false is run on this machine, as the user, where its witness needs that (cycle.py); with it such an answer has none.
 #
 # CHECKOUT  a clean checkout of gemm-opt with a configured build directory (BUILD_DIR, default
 #           CHECKOUT/build-rc): cmake -S CHECKOUT/research/generalized-gemm -B BUILD_DIR -G Ninja
@@ -48,7 +51,7 @@
 # 2 cores, 7 GB, 90 s of CPU time for a violation witness and 300 s for a correctness witness, each for
 # the validator's whole process tree (limited.py).
 set -u
-[ $# -ge 2 ] || { sed -n '2,45p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,52p' "$0"; exit 2; }
 SET=$(env | grep -o '^GG_[A-Za-z0-9_]*' | tr '\n' ' ')
 [ -z "$SET" ] || { echo "formal_run.sh: set in the environment, and not by this script: $SET(unset them: the run sets its own)"; exit 2; }
 RC=$(readlink -f "$1"); OUT=$2; shift 2

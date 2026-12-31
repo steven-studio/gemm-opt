@@ -36,7 +36,7 @@ arguments, memory): the C run cannot be started there; a run that ends, or that 
 without evaluating an instrumented condition; a period that is not seen.
 
 The program is run on this machine, as the user. Run it under limits (witness.py is, in
-run_termination.py --task-budget).
+run_termination.py --task-budget), or not at all (run_termination.py --witness-no-run).
 """
 import argparse
 import array

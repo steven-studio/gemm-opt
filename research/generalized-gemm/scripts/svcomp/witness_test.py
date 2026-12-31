@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Unit tests of witness.py. Standard library only."""
+"""Unit tests of witness.py. Standard library only, but for the tests of the runner (class Runner: yaml)."""
 import copy
 import hashlib
+import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import types
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 import witness  # noqa: E402
 
 LOOP = """/* while (1) in a comment */
@@ -384,6 +387,103 @@ class Cycle(unittest.TestCase):
         kept = os.listdir(os.path.join(self.dir.name, "some", "replay"))
         self.assertIn("events.bin", kept)
         self.assertNotIn("some", kept)                               # and nothing beside the place it was given
+
+
+# A converter with the interface of benchmarks/cook_wdk/convert.py, and nothing of its work.
+CONVERTER = """import os, sys
+def run(command):
+    return command
+def main():
+    out = sys.argv[sys.argv.index("--out") + 1]
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "conversion.tsv"), "w") as log:
+        log.write("file\\tfunction\\tstatus\\tparameters\\tnotes\\n")
+        for path in sys.argv:
+            if path.endswith(".c"):
+                base = os.path.splitext(os.path.basename(path))[0]
+                open(os.path.join(out, base + ".mlir"), "w").write("//\\n")
+                log.write(base + "\\tf\\tconverted\\t0\\t\\n")
+"""
+# A clang that writes down what it is asked for, and makes nothing.
+STUB_CLANG = """#!/bin/sh
+[ "$1" = --version ] && { echo stub; exit 0; }
+echo "$@" >> "$(dirname "$0")/asked.txt"
+echo "error: a stub" >&2
+exit 1
+"""
+
+
+@unittest.skipUnless(importlib.util.find_spec("yaml"), "run_termination.py needs yaml")
+class Runner(unittest.TestCase):
+    """run_termination.py --witness from start to end on one task, an answer false of a program with two loops.
+    The converter and the driver are stand-ins; the exporter and the run of the C program are the real ones."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        d = self.dir.name
+        tree = os.path.join(d, "gemm", "research", "generalized-gemm")
+        cook = os.path.join(tree, "benchmarks", "cook_wdk")
+        for folder in (cook, os.path.join(tree, "scripts"), os.path.join(d, "tasks"), os.path.join(d, "stub")):
+            os.makedirs(folder)
+        os.symlink(os.path.join(HERE, "../../benchmarks/cook_wdk/run.py"), os.path.join(cook, "run.py"))
+        os.symlink(HERE, os.path.join(tree, "scripts", "svcomp"))
+        report = json.dumps([replayed(["5"], [])])
+        for path, text in ((os.path.join(cook, "convert.py"), CONVERTER),
+                           (os.path.join(d, "driver"), f"#!/bin/sh\necho '{report}'\n"),
+                           (os.path.join(d, "stub", "clang"), STUB_CLANG),
+                           (os.path.join(d, "tasks", "p.c"), TWO_LOOPS),
+                           (os.path.join(d, "tasks", "termination.prp"), "CHECK( init(main()), LTL(F end) )\n"),
+                           (os.path.join(d, "tasks", "p.yml"),
+                            "input_files: p.c\nproperties:\n  - property_file: termination.prp\n"
+                            "    expected_verdict: false\noptions:\n  data_model: LP64\n")):
+            with open(path, "w") as f:
+                f.write(text)
+            os.chmod(path, 0o755)
+
+    def run_it(self, out, *more, clang=CLANG):
+        """(exit code, what it printed as errors, the line of the task, the manifest)"""
+        d = self.dir.name
+        done = subprocess.run([sys.executable, os.path.join(HERE, "run_termination.py"), "--gemm", os.path.join(d, "gemm"),
+                               "--driver", os.path.join(d, "driver"), "--mlir-opt", "none", "--clang-dir", clang,
+                               "--jobs", "1", "--out", out, *more, "A=" + os.path.join(d, "tasks", "*.yml")],
+                              cwd=d, capture_output=True, text=True)
+        out = os.path.join(d, out)
+        if not os.path.exists(os.path.join(out, "scored.tsv")):
+            return done.returncode, done.stderr, None, None
+        with open(os.path.join(out, "scored.tsv")) as f:
+            head, line = (l.rstrip("\n").split("\t") for l in f)
+        with open(os.path.join(out, "provenance", "manifest.json")) as f:
+            return done.returncode, done.stderr, dict(zip(head, line)), json.load(f)
+
+    @unittest.skipUnless(os.path.exists(os.path.join(CLANG, "clang")), "no clang at " + CLANG)
+    def test_a_relative_output_folder_gives_the_same_witness(self):
+        lines = []
+        for out in (os.path.join(self.dir.name, "full"), "relative"):
+            code, errors, line, manifest = self.run_it(out, "--witness")
+            self.assertEqual((code, line["answer"], line["witness"], line["own_check"]), (0, "false", "violation", "ok"), errors)
+            self.assertTrue(os.path.exists(os.path.join(self.dir.name, out, "A", "witnesses", "p.replay", "events.bin")))
+            self.assertEqual(manifest["witnesses"], {"written": True, "c_programs_run": True})
+            self.assertIn("cycle.py", manifest["scripts"])
+            lines.append({k: v for k, v in line.items() if "seconds" not in k})
+        self.assertEqual(*lines)
+
+    def test_no_c_program_is_compiled_or_run_where_that_is_asked(self):
+        stub = os.path.join(self.dir.name, "stub")
+        asked = os.path.join(stub, "asked.txt")
+        code, errors, line, manifest = self.run_it("without", "--witness", "--witness-no-run", clang=stub)
+        self.assertEqual((code, line["answer"], line["witness"]), (0, "false", "none"), errors)   # the answer stays
+        self.assertIn("was not done again on the C program", line["witness_note"])
+        self.assertFalse(os.path.exists(asked))
+        self.assertFalse(os.path.exists(os.path.join(self.dir.name, "without", "A", "witnesses", "p.replay")))
+        self.assertEqual(manifest["witnesses"], {"written": True, "c_programs_run": False})
+        self.assertNotIn("cycle.py", manifest["scripts"])
+        code, errors, line, manifest = self.run_it("with", "--witness", clang=stub)               # the stub does see it
+        self.assertIn("is not compiled and linked", line["witness_note"])
+        self.assertTrue(os.path.exists(asked))
+        code, errors, line, manifest = self.run_it("alone", "--witness-no-run")                   # nothing to leave out
+        self.assertEqual((code, line), (2, None))
+        self.assertIn("--witness-no-run: needs --witness", errors)
 
 
 if __name__ == "__main__":

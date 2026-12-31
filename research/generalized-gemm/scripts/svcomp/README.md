@@ -53,6 +53,13 @@ stopped (2^20 recorded conditions by default). (b) is not a proof and is not che
 C run ends or does not repeat, no witness is written and the reason says so: that is a disagreement between
 the replay on the MLIR and the C program run this way, and worth looking at.
 
+The C program is compiled and run on this machine, as the user. `cycle.py` does not look at what the program does,
+and nothing keeps it from files or from the network; `--task-budget` limits its CPU time, wall time and memory.
+Give it only programs you trust, or leave the run out: `run_termination.py --witness --witness-no-run` (or
+`--witness-no-run` after the `OUT_DIR` of `formal_run.sh`) compiles and runs no C program. An answer false whose
+witness needs the run then has none (a program with one `while (1)` gets a witness at that `while`). No answer is
+lost by that.
+
 Measured 2026-12-29, on the 456 answers false of the two runs `rc2-formal-2026-12-24` and
 `rc2-other-1104-budget-formal-2026-12-28` (their MLIR given to the new driver again; outside this repository;
 the exporter alone, no limits): the verdict is the same on all 456; 442 witnesses (376 by the C run, 66 by the

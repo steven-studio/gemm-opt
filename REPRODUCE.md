@@ -523,7 +523,8 @@ sub-category Other) instead of the 49; `SV_BENCHMARKS` has to hold them.
 `SUBSETS=all` runs both, the 2148 tasks, in one run. Since 2026-12-29 `TASK_BUDGET=1` holds for the writing of the
 witness, too (the README of the scripts): for an answer false of a program with several loops the exporter
 compiles and runs the C program (`cycle.py`; `clang -m32 --rtlib=compiler-rt`, so the 32-bit C library has to be
-installed, `libc6-dev-i386` on Ubuntu, and clang's `libclang_rt.builtins-i386.a`).
+installed, `libc6-dev-i386` on Ubuntu, and clang's `libclang_rt.builtins-i386.a`). `--witness-no-run` after `OUT_DIR`
+leaves that out: no C program is run, and those answers have no witness.
 
 ### Validation again, with limits on the whole process tree
 
