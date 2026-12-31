@@ -915,8 +915,8 @@ refused before:
 `MutualRecursion_1a` and `MutualRecursion_1b` need `--mutual-recursion=inline` as well. The
 three `unknown` are rank searches out of queries. UAutomizer came to its limit of 7 GB (that
 of SV-COMP 2026 for a validator) on each of the four witnesses for `true`, after 44 to 62 s:
-none of them is confirmed, and none rejected. They hold no invariants; the rank and the
-invariants are not translated to C.
+in these runs none of them is confirmed, and none rejected (in the later run below `Parts` is
+confirmed). They hold no invariants; the rank and the invariants are not translated to C.
 
 The ranks found are lexicographic, and of the program's own numbers. For `Fibonacci01-2`:
 the calls that can still return (each returns once), then going on after a call before
@@ -947,3 +947,32 @@ options of `formal_run.sh` (both converters on every task, not a formal run):
 - 47 are converted that were refused;
 - 1 that was converted is now another file: in `afterrec-2` the inliner had dropped the
   recursive call as never reached, and now the function is given to the table before that.
+
+Those 48 in a formal run, by `formal_run.sh` itself (4bab436; 900 s of CPU time and 15 GB a
+task, 2 at a time):
+
+| | proven | refuted | unknown | against the expected answer |
+|---|---|---|---|---|
+| the 47 that were refused | 33 | 1 (`NestedRecursion_2b`) | 13 | 0 |
+| `afterrec-2`, proven before | 1 | | | 0 |
+
+By verdict that is 69 points on these tasks where there were 2 (68 by the rule of SV-COMP, which
+counts an answer false only with a confirmed witness). The proofs took 2 to 206 s of CPU time,
+the 48 tasks together 3059 s, the longest 384 s without an answer. The 13 unknown:
+
+- the rank search was out of queries: `Ackermann01-1`, `Ackermann02`, `Binomial`,
+  `LogRecursive`, `MultCommutative-2`, `RecursiveMultiplication-1`, `TwoWay`;
+- no rank was found: `McCarthy91-1`, `McCarthy91-2`, `McCarthy91_Recursion`,
+  `NestedRecursion_2c`, `rec_counter3`;
+- a proof under a condition: `recHanoi03-1`.
+
+`LogRecursive`, `RecursiveMultiplication-1` and `TwoWay` are proven in the run further up that
+was given `--recursion-returns=slice`, which stays off. With `slice` the table changes nothing in
+these three: the files are the same but for the first line, with `tabled` and with `refuse`.
+
+UAutomizer 0.3.2 confirms 25 of the 34 witnesses for `true`. It ran out of its 7 GB on 5
+(`Ackermann-2`, `Fibonacci01-2`, `Fibonacci03`, `Fibonacci04`, `Fibonacci05`) and says
+"unknown" of 4 (`id_b2_o3`, `id_b3_o2-2`, `id_b3_o5-2`, `id_b5_o10-2`). On the one witness for
+`false` it ran out of its 90 s of CPU time. It rejects none. `Parts` is among the 25: in the
+run above UAutomizer had run out of memory on the same witness after 59 s, and here it was
+done after 91 s with 2.4 GB at most, so what it says of a program can change from run to run.

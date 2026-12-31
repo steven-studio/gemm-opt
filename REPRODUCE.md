@@ -491,8 +491,14 @@ included; 43 tasks (one of each directory that has a termination task). Expected
 what it prints: the twelve items of the Provenance Protocol each `PRESENT`, the line
 `SHA256SUMS: N files hashed again, all as listed`, `FORMAL: all twelve items present`, `exit 0`.
 In `NEW_DIR/score/tables/summary.txt` of that run: by-verdict 9 true and 5 false correct, 0
-wrong, 23 points. The validator's answers depend on its time limit and may differ by a task on
-another machine; a wrong answer (`wrong true`, `wrong false`) may not appear.
+wrong, 23 points. That was without `--recursion-stack=tabled`, which the script gives since
+2026-12-31. With it 10 true, 5 false and 25 points are expected, and about 7 minutes more: of
+the 43 tasks 3 are converted that were refused, `afterrec-1` (proven), `Ackermann01-1` and
+`Ackermann02` (unknown after 228 s and 204 s, one after the other because the directories are).
+Run with it on 2026-12-31 were the 15 tasks that have an answer (10 true, 5 false, 0 wrong, 25
+points); that the other 28 stay unknown, and the 7 minutes, are taken from other runs. The
+validator's answers depend on its time limit and may differ by a task on another machine; a
+wrong answer (`wrong true`, `wrong false`) may not appear.
 
 ### The whole run
 
