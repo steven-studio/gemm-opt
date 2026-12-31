@@ -475,8 +475,9 @@ ninja -C build-rc -j4 all polynomial-recurrence/all      # the second target: 9 
 
 Time: 43 tests, about 66 minutes with `-j4`. With `-j4` three tests with a time limit of their
 own (`generalized-gemm-synthesis` 900 s, `-termination-replay` 600 s, and one file of
-`-lit`) did not pass on 2026-12-23 and passed alone with `-j2` (735 s, 525 s, 331 s); the
-tests of the scripts only: `ctest -R svcomp` (3 tests, under 15 s).
+`-lit`) did not pass on 2026-12-23 and passed alone with `-j2` (735 s, 525 s, 331 s). Since
+2026-12-31 the limit of `-termination-replay` is 1200 s. The tests of the scripts only:
+`ctest -R svcomp` (3 tests, under 15 s).
 
 ### Smoke test
 
