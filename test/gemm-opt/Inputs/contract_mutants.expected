@@ -1,0 +1,252 @@
+as written: target abstract: accepted
+delete authorizes_lowering: no contract: the record is incomplete: `function.authorizes_lowering` is no boolean
+delete function: error: gemm-opt: --target: <records>: a function object names no function
+delete nests: error: gemm-opt: --target: <records>: function single has no list of nests
+delete nests[0].authorizes_lowering: no contract: the record is incomplete: `nest.authorizes_lowering` is no boolean
+delete nests[0].binding: no contract: the record is incomplete: `nest.binding` is no object
+delete nests[0].binding.index_width: no contract: the record is incomplete: `binding.index_width` is no integer
+delete nests[0].binding.scheme: no contract: the record is incomplete: `binding.scheme` is no string
+delete nests[0].binding.sha256: no contract: the record has no binding
+delete nests[0].gemm: no contract: the record is incomplete: `nest.gemm` is no object
+delete nests[0].gemm.accumulation: no contract: the record is incomplete: `gemm.accumulation` is no object
+delete nests[0].gemm.accumulation.accumulator_first: no contract: the record is incomplete: `gemm.accumulation.accumulator_first` is no boolean
+delete nests[0].gemm.accumulation.element: no contract: the record is incomplete: `gemm.accumulation.element` is no string
+delete nests[0].gemm.accumulation.fold: no contract: the record is incomplete: `gemm.accumulation.fold` is no string
+delete nests[0].gemm.accumulation.multiply: no contract: the record is incomplete: `gemm.accumulation.multiply` is no string
+delete nests[0].gemm.accumulation.reduction: no contract: the record is incomplete: `gemm.accumulation.reduction` is no string
+delete nests[0].gemm.accumulation.sites_agree: no contract: the record is incomplete: `gemm.accumulation.sites_agree` is no boolean
+delete nests[0].gemm.accumulation.statement: no contract: the record is incomplete: `gemm.accumulation.statement` is no string
+delete nests[0].gemm.box: no contract: the record is incomplete: `gemm.box` is no boolean
+delete nests[0].gemm.extents.K: no contract: the record is incomplete: `gemm.extents` is ill-formed
+delete nests[0].gemm.extents.M: no contract: the record is incomplete: `gemm.extents` is ill-formed
+delete nests[0].gemm.extents.N: no contract: the record is incomplete: `gemm.extents` is ill-formed
+delete nests[0].gemm.frame: no contract: the record is incomplete: `gemm.frame` is no object
+delete nests[0].gemm.frame.other_writes: no contract: the record is incomplete: `gemm.frame.other_writes` is no integer
+delete nests[0].gemm.guard: no contract: the record is incomplete: `gemm.guard` is no string
+delete nests[0].gemm.levels: no contract: the record is incomplete: `gemm.levels` is no array
+delete nests[0].gemm.levels[0].axis: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.levels[0].descending: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.levels[0].lower: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.levels[0].signed: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.levels[0].upper: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.levels[1].axis: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.levels[1].descending: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.levels[1].lower: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.levels[1].signed: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.levels[1].upper: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.levels[2].axis: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.levels[2].descending: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.levels[2].lower: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.levels[2].signed: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.levels[2].upper: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+delete nests[0].gemm.multiply_flags: no contract: the record is incomplete: `gemm.multiply_flags` is no array
+delete nests[0].gemm.reduction_flags: no contract: the record is incomplete: `gemm.reduction_flags` is no array
+delete nests[0].gemm.tiers: no contract: the record is incomplete: `gemm.tiers` is no object
+delete nests[0].gemm.tiers.computation: target abstract: refused: the computation is not verified over the scope at the symbolic tier
+delete nests[0].gemm.tiers.computation.symbolic: target abstract: refused: the computation is not verified over the scope at the symbolic tier
+delete nests[0].gemm.tiers.computation.symbolic.status: target abstract: refused: the computation is not verified over the scope at the symbolic tier
+delete nests[0].gemm.tiers.theorem13: no contract: the record is incomplete: `gemm.tiers.theorem13` is no object
+delete nests[0].gemm.tiers.theorem13.holds_for: no contract: the record is incomplete: `gemm.tiers.theorem13.holds_for` is no string
+delete nests[0].gemm.tiers.theorem13.logical_tier: no contract: the record is incomplete: `gemm.tiers.theorem13.logical_tier` is no string
+delete nests[0].gemm.tiers.theorem13.status: no contract: the record is incomplete: `gemm.tiers.theorem13.status` is no string
+delete nests[0].gemm.tiers.theorem13.tier: no contract: the record is incomplete: `gemm.tiers.theorem13.tier` is no string
+delete nests[0].gemm.views: no contract: the record is incomplete: `gemm.views` is no object
+delete nests[0].gemm.views.A: no contract: the record is incomplete: `gemm.views.A` is no object
+delete nests[0].gemm.views.A.dimensions: no contract: the record is incomplete: `gemm.views.A.dimensions` is no array
+delete nests[0].gemm.views.A.dimensions[0].affine: no contract: the record is incomplete: `gemm.views.A.dimensions[].affine` is no boolean
+delete nests[0].gemm.views.A.dimensions[0].constant: no contract: the record is incomplete: `gemm.views.A.dimensions[].constant` is no integer
+delete nests[0].gemm.views.A.dimensions[0].form: no contract: the record is incomplete: `gemm.views.A.dimensions[].form` is no string
+delete nests[0].gemm.views.A.dimensions[0].levels: no contract: the record is incomplete: `gemm.views.A.dimensions[].levels` is no array
+delete nests[0].gemm.views.A.dimensions[0].levels[0].coefficient: no contract: the record is incomplete: a term of `gemm.views.A.dimensions[].levels` is ill-formed
+delete nests[0].gemm.views.A.dimensions[0].levels[0].level: no contract: the record is incomplete: a term of `gemm.views.A.dimensions[].levels` is ill-formed
+delete nests[0].gemm.views.A.dimensions[0].parameters: no contract: the record is incomplete: `gemm.views.A.dimensions[].parameters` is no array
+delete nests[0].gemm.views.A.dimensions[1].affine: no contract: the record is incomplete: `gemm.views.A.dimensions[].affine` is no boolean
+delete nests[0].gemm.views.A.dimensions[1].constant: no contract: the record is incomplete: `gemm.views.A.dimensions[].constant` is no integer
+delete nests[0].gemm.views.A.dimensions[1].form: no contract: the record is incomplete: `gemm.views.A.dimensions[].form` is no string
+delete nests[0].gemm.views.A.dimensions[1].levels: no contract: the record is incomplete: `gemm.views.A.dimensions[].levels` is no array
+delete nests[0].gemm.views.A.dimensions[1].levels[0].coefficient: no contract: the record is incomplete: a term of `gemm.views.A.dimensions[].levels` is ill-formed
+delete nests[0].gemm.views.A.dimensions[1].levels[0].level: no contract: the record is incomplete: a term of `gemm.views.A.dimensions[].levels` is ill-formed
+delete nests[0].gemm.views.A.dimensions[1].parameters: no contract: the record is incomplete: `gemm.views.A.dimensions[].parameters` is no array
+delete nests[0].gemm.views.A.proposed: no contract: the record is incomplete: `gemm.views.A.proposed` is no boolean
+delete nests[0].gemm.views.A.proved: no contract: the record is incomplete: `gemm.views.A.proved` is no boolean
+delete nests[0].gemm.views.A.root: no contract: the record is incomplete: `gemm.views.A.root` is no object
+delete nests[0].gemm.views.A.root.argument: no contract: the record is incomplete: `gemm.views.A.root.argument` is no integer
+delete nests[0].gemm.views.A.root.noalias: no contract: the record is incomplete: `gemm.views.A.root.noalias` is no boolean
+delete nests[0].gemm.views.A.root.origin: no contract: the record is incomplete: `gemm.views.A.root.origin` is no string
+delete nests[0].gemm.views.A.root.root: no contract: the record is incomplete: `gemm.views.A.root.root` is no integer
+delete nests[0].gemm.views.A.root.type: no contract: the record is incomplete: `gemm.views.A.root.type` is no string
+delete nests[0].gemm.views.B: no contract: the record is incomplete: `gemm.views.B` is no object
+delete nests[0].gemm.views.B.dimensions: no contract: the record is incomplete: `gemm.views.B.dimensions` is no array
+delete nests[0].gemm.views.B.dimensions[0].affine: no contract: the record is incomplete: `gemm.views.B.dimensions[].affine` is no boolean
+delete nests[0].gemm.views.B.dimensions[0].constant: no contract: the record is incomplete: `gemm.views.B.dimensions[].constant` is no integer
+delete nests[0].gemm.views.B.dimensions[0].form: no contract: the record is incomplete: `gemm.views.B.dimensions[].form` is no string
+delete nests[0].gemm.views.B.dimensions[0].levels: no contract: the record is incomplete: `gemm.views.B.dimensions[].levels` is no array
+delete nests[0].gemm.views.B.dimensions[0].levels[0].coefficient: no contract: the record is incomplete: a term of `gemm.views.B.dimensions[].levels` is ill-formed
+delete nests[0].gemm.views.B.dimensions[0].levels[0].level: no contract: the record is incomplete: a term of `gemm.views.B.dimensions[].levels` is ill-formed
+delete nests[0].gemm.views.B.dimensions[0].parameters: no contract: the record is incomplete: `gemm.views.B.dimensions[].parameters` is no array
+delete nests[0].gemm.views.B.dimensions[1].affine: no contract: the record is incomplete: `gemm.views.B.dimensions[].affine` is no boolean
+delete nests[0].gemm.views.B.dimensions[1].constant: no contract: the record is incomplete: `gemm.views.B.dimensions[].constant` is no integer
+delete nests[0].gemm.views.B.dimensions[1].form: no contract: the record is incomplete: `gemm.views.B.dimensions[].form` is no string
+delete nests[0].gemm.views.B.dimensions[1].levels: no contract: the record is incomplete: `gemm.views.B.dimensions[].levels` is no array
+delete nests[0].gemm.views.B.dimensions[1].levels[0].coefficient: no contract: the record is incomplete: a term of `gemm.views.B.dimensions[].levels` is ill-formed
+delete nests[0].gemm.views.B.dimensions[1].levels[0].level: no contract: the record is incomplete: a term of `gemm.views.B.dimensions[].levels` is ill-formed
+delete nests[0].gemm.views.B.dimensions[1].parameters: no contract: the record is incomplete: `gemm.views.B.dimensions[].parameters` is no array
+delete nests[0].gemm.views.B.proposed: no contract: the record is incomplete: `gemm.views.B.proposed` is no boolean
+delete nests[0].gemm.views.B.proved: no contract: the record is incomplete: `gemm.views.B.proved` is no boolean
+delete nests[0].gemm.views.B.root: no contract: the record is incomplete: `gemm.views.B.root` is no object
+delete nests[0].gemm.views.B.root.argument: no contract: the record is incomplete: `gemm.views.B.root.argument` is no integer
+delete nests[0].gemm.views.B.root.noalias: no contract: the record is incomplete: `gemm.views.B.root.noalias` is no boolean
+delete nests[0].gemm.views.B.root.origin: no contract: the record is incomplete: `gemm.views.B.root.origin` is no string
+delete nests[0].gemm.views.B.root.root: no contract: the record is incomplete: `gemm.views.B.root.root` is no integer
+delete nests[0].gemm.views.B.root.type: no contract: the record is incomplete: `gemm.views.B.root.type` is no string
+delete nests[0].gemm.views.C: no contract: the record is incomplete: `gemm.views.C` is no object
+delete nests[0].gemm.views.C.dimensions: no contract: the record is incomplete: `gemm.views.C.dimensions` is no array
+delete nests[0].gemm.views.C.dimensions[0].affine: no contract: the record is incomplete: `gemm.views.C.dimensions[].affine` is no boolean
+delete nests[0].gemm.views.C.dimensions[0].constant: no contract: the record is incomplete: `gemm.views.C.dimensions[].constant` is no integer
+delete nests[0].gemm.views.C.dimensions[0].form: no contract: the record is incomplete: `gemm.views.C.dimensions[].form` is no string
+delete nests[0].gemm.views.C.dimensions[0].levels: no contract: the record is incomplete: `gemm.views.C.dimensions[].levels` is no array
+delete nests[0].gemm.views.C.dimensions[0].levels[0].coefficient: no contract: the record is incomplete: a term of `gemm.views.C.dimensions[].levels` is ill-formed
+delete nests[0].gemm.views.C.dimensions[0].levels[0].level: no contract: the record is incomplete: a term of `gemm.views.C.dimensions[].levels` is ill-formed
+delete nests[0].gemm.views.C.dimensions[0].parameters: no contract: the record is incomplete: `gemm.views.C.dimensions[].parameters` is no array
+delete nests[0].gemm.views.C.dimensions[1].affine: no contract: the record is incomplete: `gemm.views.C.dimensions[].affine` is no boolean
+delete nests[0].gemm.views.C.dimensions[1].constant: no contract: the record is incomplete: `gemm.views.C.dimensions[].constant` is no integer
+delete nests[0].gemm.views.C.dimensions[1].form: no contract: the record is incomplete: `gemm.views.C.dimensions[].form` is no string
+delete nests[0].gemm.views.C.dimensions[1].levels: no contract: the record is incomplete: `gemm.views.C.dimensions[].levels` is no array
+delete nests[0].gemm.views.C.dimensions[1].levels[0].coefficient: no contract: the record is incomplete: a term of `gemm.views.C.dimensions[].levels` is ill-formed
+delete nests[0].gemm.views.C.dimensions[1].levels[0].level: no contract: the record is incomplete: a term of `gemm.views.C.dimensions[].levels` is ill-formed
+delete nests[0].gemm.views.C.dimensions[1].parameters: no contract: the record is incomplete: `gemm.views.C.dimensions[].parameters` is no array
+delete nests[0].gemm.views.C.proposed: no contract: the record is incomplete: `gemm.views.C.proposed` is no boolean
+delete nests[0].gemm.views.C.proved: no contract: the record is incomplete: `gemm.views.C.proved` is no boolean
+delete nests[0].gemm.views.C.root: no contract: the record is incomplete: `gemm.views.C.root` is no object
+delete nests[0].gemm.views.C.root.argument: no contract: the record is incomplete: `gemm.views.C.root.argument` is no integer
+delete nests[0].gemm.views.C.root.noalias: no contract: the record is incomplete: `gemm.views.C.root.noalias` is no boolean
+delete nests[0].gemm.views.C.root.origin: no contract: the record is incomplete: `gemm.views.C.root.origin` is no string
+delete nests[0].gemm.views.C.root.root: no contract: the record is incomplete: `gemm.views.C.root.root` is no integer
+delete nests[0].gemm.views.C.root.type: no contract: the record is incomplete: `gemm.views.C.root.type` is no string
+delete nests[0].nest: error: gemm-opt: --target: <records>: a nest of single has no number
+delete nests[0].ordered_fold_verified: no contract: the record is incomplete: `nest.ordered_fold_verified` is no boolean
+delete nests[0].reassociation: no contract: the record is incomplete: `nest.reassociation` is no object
+delete nests[0].reassociation.basis: no contract: the record is incomplete: `nest.reassociation.basis` is no string
+delete nests[0].reassociation.permitted: no contract: the record is incomplete: `nest.reassociation.permitted` is no boolean
+delete nests[0].reassociation_permitted: no contract: the record is incomplete: `nest.reassociation_permitted` is no boolean
+delete nests[0].refusals: no contract: the record is incomplete: `nest.refusals` is no array
+delete nests[0].scope: no contract: the record is incomplete: `nest.scope` is no array
+delete nests[0].separation: no contract: the record is incomplete: `nest.separation` is no array
+delete nests[0].separation[0].apart: no contract: the record is incomplete: an entry of `nest.separation` is ill-formed
+delete nests[0].separation[0].kind: no contract: the record is incomplete: an entry of `nest.separation` is ill-formed
+delete nests[0].separation[0].roots: no contract: the record is incomplete: an entry of `nest.separation` is ill-formed
+delete nests[0].separation[0].used: no contract: the record is incomplete: an entry of `nest.separation` is ill-formed
+delete nests[0].separation[1].apart: no contract: the record is incomplete: an entry of `nest.separation` is ill-formed
+delete nests[0].separation[1].kind: no contract: the record is incomplete: an entry of `nest.separation` is ill-formed
+delete nests[0].separation[1].roots: no contract: the record is incomplete: an entry of `nest.separation` is ill-formed
+delete nests[0].separation[1].used: no contract: the record is incomplete: an entry of `nest.separation` is ill-formed
+delete nests[0].separation[2].apart: no contract: the record is incomplete: an entry of `nest.separation` is ill-formed
+delete nests[0].separation[2].kind: no contract: the record is incomplete: an entry of `nest.separation` is ill-formed
+delete nests[0].separation[2].roots: no contract: the record is incomplete: an entry of `nest.separation` is ill-formed
+delete nests[0].separation[2].used: no contract: the record is incomplete: an entry of `nest.separation` is ill-formed
+delete nests[0].status: no contract: the record is incomplete: `nest.status` is no string
+delete roots: no contract: the record is incomplete: `function.roots` is no array
+delete roots[0].argument: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete roots[0].noalias: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete roots[0].origin: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete roots[0].root: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete roots[0].type: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete roots[1].argument: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete roots[1].noalias: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete roots[1].origin: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete roots[1].root: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete roots[1].type: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete roots[2].argument: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete roots[2].noalias: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete roots[2].origin: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete roots[2].root: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete roots[2].type: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+delete schema: error: gemm-opt: --target: <records>: a function object is not of the format generalized-gemm-nest/2 (it names none)
+file: no array: error: gemm-opt: --target: <records> is no array of function objects
+file: an element that is no object: error: gemm-opt: --target: <records>: an element is no function object
+file: another schema: error: gemm-opt: --target: <records>: a function object is not of the format generalized-gemm-nest/2 (it is generalized-gemm-nest/1)
+file: a function twice: error: gemm-opt: --target: <records>: two function objects for single
+file: a nest with a negative number: error: gemm-opt: --target: <records>: a nest of single has no number
+file: a nest twice: error: gemm-opt: --target: <records>: two records of nest 0 of single
+file: the nest under another number: no contract: the function's records have no record of this nest
+roots: one root fewer: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+roots: a root that is no object: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+roots: another noalias: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+roots: another type: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+roots: an allocation: no contract: the roots of the record's function are not the roots of single: the record is about another version of the function
+authorizes: the function: no contract: the record claims to authorize a lowering, and no record does
+authorizes: the nest: no contract: the record claims to authorize a lowering, and no record does
+binding: another scheme: no contract: the record's binding is of the scheme generalized-gemm-nest-binding/0, and this tool computes generalized-gemm-nest-binding/1
+binding: another hash: no contract: the record's binding is not this nest's: the record is about another version of the nest, or another nest
+binding: another index width: no contract: the record's claims are about index values of 32 bits, and this program's index has 64
+status: NOT_VERIFIED: no contract: the record's status is NOT_VERIFIED
+status: NOT_VERIFIED with a reason: no contract: the record's status is NOT_VERIFIED: a reason
+status: VERIFIED_NOT_MAPPED for another reason: as written
+ordered fold: not verified: no contract: the record does not verify the ordered fold
+refusals: one beside VERIFIED: as written
+refusals: one that is no string: no contract: the record is incomplete: a refusal is no string
+scope: a range: as written
+scope: an entry with no range: no contract: the record is incomplete: an entry of `nest.scope` is ill-formed
+theorem 13: UNKNOWN: no contract: the record's Theorem 13 is UNKNOWN at SYMBOLIC, logical tier SYMBOLIC, and a contract is made only when all three are VERIFIED at SYMBOLIC
+theorem 13: at another tier: no contract: the record's Theorem 13 is VERIFIED at SCOPE_ENUMERATED, logical tier SYMBOLIC, and a contract is made only when all three are VERIFIED at SYMBOLIC
+theorem 13: at another logical tier: no contract: the record's Theorem 13 is VERIFIED at SYMBOLIC, logical tier SCOPE_ENUMERATED, and a contract is made only when all three are VERIFIED at SYMBOLIC
+frame: another write: target abstract: refused: the nest writes memory outside the multiply-accumulate, or the contract does not say
+domain: no box: as written
+domain: a guard: as written
+extents: another N: as written
+extents: another K: as written
+extents: a negative M: no contract: the record is incomplete: `gemm.extents` is ill-formed
+axes: I on another loop: as written
+axes: I on two loops: as written
+levels: a fourth: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+levels: one that is no object: no contract: the record is incomplete: a level of `gemm.levels` is ill-formed
+levels: another axis: as written
+levels: descending: as written
+levels: another lower bound: as written
+levels: another upper bound: as written
+levels: a stride of 0: no contract: the record is incomplete: a level of `gemm.levels` has a stride below 1
+views: A on another root: as written
+views: A not proved: as written
+views: a third dimension of B: no contract: the record is incomplete: `gemm.views.B.dimensions[].form` is no string
+views: a dimension that is no object: no contract: the record is incomplete: a dimension of `gemm.views.C` is no object
+views: a dimension that is not affine: as written
+views: another constant: as written
+views: another coefficient: as written
+views: another level: as written
+views: a negative level: no contract: the record is incomplete: a term of `gemm.views.C.dimensions[].levels` is ill-formed
+views: a parameter: as written
+update: another element type: as written
+update: another reduction: as written
+update: another multiplication: as written
+update: two sites: as written
+update: sites that disagree: as written
+update: the accumulator second: as written
+flags: no reassoc on the addition: as written
+flags: nnan on the multiplication: as written
+flags: one that is no string: no contract: the record is incomplete: a flag is no string
+reassociation: another source flag: as written
+reassociation: not permitted, in one place: as written
+separation: an entry that is no object: no contract: the record is incomplete: an entry of `nest.separation` is ill-formed
+separation: one root: no contract: the record is incomplete: an entry of `nest.separation` is ill-formed
+separation: a root the function has not: as written
+separation: a proof between two arguments: as written
+separation: a kind that is not known: as written
+separation: A and B assumed apart: as written
+distinct: no object: no contract: the record is incomplete: `nest.distinct` is no object
+distinct: no premise: no contract: the record is incomplete: `nest.distinct.premise` is no boolean
+distinct: a group that is no array: no contract: the record is incomplete: a group of `nest.distinct` is no array
+distinct: a group of no argument numbers: no contract: the record is incomplete: a group of `nest.distinct` holds no argument numbers
+group axis: a negative level: no contract: the record is incomplete: `gemm.group_axis` is ill-formed
+parametric extents: an entry that is no object: no contract: the record is incomplete: an entry of `gemm.parametric_extents` is ill-formed
+parametric extents: a window with no side: no contract: the record is incomplete: a `level_bounds` of `gemm.parametric_extents` has no side
+parametric extents: a window's form with no constant: no contract: the record is incomplete: a form of a `level_bounds` is ill-formed
+parametric extents: a window's term with no level: no contract: the record is incomplete: a term of a `level_bounds` is ill-formed
+parametric extents: a window's side with no form: no contract: the record is incomplete: a side of a `level_bounds` has no form
+parametric extents: affine with no forms: no contract: the record is incomplete: `gemm.parametric_extents[].lower_form` is no object
+parametric extents: a parameter with no source: no contract: the record is incomplete: a parameter of a parametric extent is ill-formed
+parametric extents: a parameter's scope of one value: no contract: the record is incomplete: the scope of a parameter is no pair of integers
+dynamic bounds: no object: no contract: the record is incomplete: `gemm.dynamic_bounds` is no object
+dynamic bounds: no guard list: no contract: the record is incomplete: `gemm.dynamic_bounds.runtime_guard` is no array
+dynamic bounds: a conjunct of another kind: no contract: the record is incomplete: a conjunct of `gemm.dynamic_bounds.runtime_guard` is ill-formed, or of a kind this tool does not know
+dynamic bounds: a term of another source: no contract: the record is incomplete: a term of `gemm.dynamic_bounds.runtime_guard` is ill-formed
+dynamic bounds: rules that are no names: no contract: the record is incomplete: `gemm.dynamic_bounds.verified_rule.rules` holds no names
