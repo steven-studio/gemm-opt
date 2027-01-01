@@ -1,0 +1,28 @@
+- entry_type: "violation_sequence"
+  metadata:
+    format_version: "2.1"
+    uuid: "88805661-d041-4ad7-8983-436ec532ebaa"
+    creation_time: "2026-12-28T20:26:22Z"
+    producer:
+      name: "gemm-opt"
+      version: "b4d4f2d"
+      description: "REFUTED_NONTERMINATING: exact replay repeats a complete configuration after 14 steps, with period 12"
+    task:
+      input_files:
+        - "or-04.c"
+      input_file_hashes:
+        "or-04.c": "c5de9087a921e8aad95bc80b29f24bf9506596da18bf9b4640846346a82bb2ae"
+      specification: "CHECK( init(main()), LTL(F end) )"
+      data_model: "LP64"
+      language: "C"
+  content:
+    - segment:
+        - waypoint:
+            type: "branching"
+            constraint:
+              value: "true"
+            location:
+              file_name: "or-04.c"
+              line: 20
+              column: 9
+            action: "cycle"

@@ -31,7 +31,9 @@
         of the three tables it is given.
 
 Confirmed: the column validation begins with FALSE(TERM) for a violation witness, TRUE for a
-correctness witness: what UAutomizer prints as its result.
+correctness witness: what UAutomizer prints as its result. Or the column second_validation does, which
+only a table of revalidate.py --second-validator has: one validator is enough in SV-COMP 2026 (rules.php:
+"counted as correct only if at least one validator successfully validates the corresponding witness").
 """
 import bz2, collections, glob, hashlib, json, os, re, subprocess, sys
 import xml.etree.ElementTree as ET
@@ -41,6 +43,7 @@ COLUMNS = ["subset", "task", "expected", "answer", "kind", "outcome", "seconds",
 WITNESS = ["witness", "own_check", "witnesslint", "witness_note", "validation"]
 ANSWER = {"PROVEN_TERMINATING": "true", "REFUTED_NONTERMINATING": "false"}
 CONFIRMED = {"false": "FALSE(TERM)", "true": "TRUE"}
+VALIDATIONS = ("validation", "second_validation")  # the second: not in every table
 RULE = {"by-verdict": "by-verdict: every answer as given, no witness asked for",
         "official-rule": "official-rule: an answer false only with a confirmed violation witness, an answer true as given",
         "all-validated": "all-validated: every answer only with a confirmed witness"}
@@ -132,6 +135,12 @@ def rebuild(out):
     return rows, not_run, no_witness_step
 
 
+def confirmed(row, columns=VALIDATIONS):
+    """Whether one of these columns has a confirmation of the witness of this answer."""
+    want = CONFIRMED.get(row["answer"])
+    return bool(want) and any(row.get(c, "").startswith(want) for c in columns)
+
+
 def invalid_in_official(official):
     status = collections.defaultdict(list)
     for path in sorted(glob.glob(os.path.join(official, "*.xml.bz2"))):
@@ -155,12 +164,14 @@ def derive(scored, out, official=None):
                 f.write(hashlib.sha256(open(path, "rb").read()).hexdigest() + "  " + os.path.basename(path) + "\n")
     text = [f"from {scored}: {len(rows) + len(taken)} tasks, {len(taken)} taken out as invalid in the official files"
             + ("" if official else " (no --official: none looked for)")]
+    if "second_validation" in head:
+        alone = collections.Counter(r["kind"] for r in rows if confirmed(r) and not confirmed(r, ("validation",)))
+        text.append(f"witnesses the second validator confirmed and the first did not: {dict(alone) or 'none'}")
     for name, need in (("by-verdict", ()), ("official-rule", ("false",)), ("all-validated", ("false", "true"))):
         kept, dropped = [], collections.Counter()
         for r in rows:
             r = dict(r)
-            if (r["answer"] in need and r["kind"].startswith("correct")  # a wrong answer keeps its penalty
-                    and not r.get("validation", "").startswith(CONFIRMED[r["answer"]])):
+            if r["answer"] in need and r["kind"].startswith("correct") and not confirmed(r):  # a wrong answer keeps its penalty
                 dropped[r["kind"]] += 1
                 r.update(answer="unknown", kind="unknown", bucket="Answer " + r["answer"] + " without a confirmed witness")
             kept.append(r)

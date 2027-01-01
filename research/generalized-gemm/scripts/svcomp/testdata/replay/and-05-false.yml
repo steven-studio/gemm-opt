@@ -1,0 +1,28 @@
+- entry_type: "violation_sequence"
+  metadata:
+    format_version: "2.1"
+    uuid: "c84ab048-8b91-4f5e-8427-27eab8e86698"
+    creation_time: "2026-12-28T20:20:07Z"
+    producer:
+      name: "gemm-opt"
+      version: "b4d4f2d"
+      description: "REFUTED_NONTERMINATING: exact replay repeats a complete configuration after 5 steps, with period 10"
+    task:
+      input_files:
+        - "and-05-false.c"
+      input_file_hashes:
+        "and-05-false.c": "427e186785166c5ffd313a4d7c40939a92c57625bbdbf87d75735aadfc27c4d8"
+      specification: "CHECK( init(main()), LTL(F end) )"
+      data_model: "LP64"
+      language: "C"
+  content:
+    - segment:
+        - waypoint:
+            type: "branching"
+            constraint:
+              value: "true"
+            location:
+              file_name: "and-05-false.c"
+              line: 16
+              column: 5
+            action: "cycle"

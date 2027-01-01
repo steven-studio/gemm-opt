@@ -141,6 +141,64 @@ Measured, outside this repository (sv-benchmarks 7512b3bc):
   validator was run on the 102.
 
 
+## Three checks of a violation witness (2027-01-01)
+
+Each answers a question of its own, and none stands for another.
+
+| | question | with | what the answer is worth |
+|---|---|---|---|
+| 1 | does a validator of the competition confirm the witness? | `revalidate.py --validator CMD --second-validator CMD`: UAutomizer (`validate_uautomizer.py`), and where it does not confirm, CPAchecker (`validate_cpachecker.py`) | the point of an answer false (`official-rule`; the rules ask for one validator). Not that the witness is right: CPAchecker confirms wrong ones, too |
+| 2 | does the run go on for ever that the witness is about? | `replay_witness.py` | ACCEPTED: with these input values the program was seen to come back to a complete state, with nothing undefined on the way. Of a small part of C only, and no point of the competition |
+| 3 | why does UAutomizer not confirm it? | its log and its source, read by hand; the cause found is below | no more than the reason |
+
+**1, the second validator.** CPAchecker is not in this repository. What `validate_cpachecker.py` runs is the
+release file `CPAchecker-4.2.2-unix.zip` (doi 10.5281/zenodo.17777566, SHA-256 `183adce1…656525f`), unpacked
+anywhere outside; before each validation it hashes every file of it, and where one differs it does not start it
+(`NOT_RUN`). The command line is that of the official logs of SV-COMP 2026, and the limits are those of a
+violation witness there (2 CPUs, 7 GB, 90 s of CPU time), on the whole process tree.
+
+    revalidate.py RUN NEW --property termination.prp --task termination-bwb/or-04.c \
+        --validator "validate_uautomizer.py --ultimate DIR --java-bin DIR" \
+        --second-validator "validate_cpachecker.py --cpachecker DIR --java-bin DIR" \
+        --score-cmd "python3 score.py all OFFICIAL_DIR {scored} {out}"
+
+Measured 2027-01-01 on the five witnesses named below, as the run of 2026-12-29 wrote them (outside this repository;
+not a formal run): UAutomizer `UNKNOWN` on all five, CPAchecker `FALSE(TERM)` on all five, with 3.0 to 34.4 s of CPU
+time. `official-rule` then counts 429 answers false, 424 before. CPAchecker also says `FALSE(TERM)` of the two
+witnesses written wrong.
+
+**2, the replay.** `replay_witness.py WITNESS.yml PROGRAM.c --evidence EVIDENCE.json` (the input values of our
+evidence file; or `--inputs 0,1`; or those the witness names itself) runs the C program statement by statement
+on 32-bit ints, along the waypoints of the witness, until a state comes back. It uses no prover, no solver and no
+validator, and no code of this repository. `ACCEPTED`, `REJECTED` and `NOT_CHECKED` have the exit codes 0, 3 and
+4. Signed overflow, which C leaves undefined, is a reason to reject: a run that only repeats because the
+numbers wrap around is no run of the program. The C it knows is one function, `main`, with variables of type
+int; the rest is `NOT_CHECKED`, as is a witness without input values. Its result is not written into a score table.
+
+Measured the same day: `ACCEPTED` on the five; on the two written wrong, for two programs that end on every input,
+`REJECTED` with 93 of 94 choices of input values and never `ACCEPTED` (with 2147483647 for both inputs of
+`not-03.c` the program runs 2^31 - 1 rounds, and the script stops at 1,000,000: `NOT_CHECKED`). Of all 452
+violation witnesses of that run it accepts 13 and rejects none; 438 programs use C it does not know, and for one
+it has too few input values.
+
+**3, why UAutomizer 0.3.2 leaves five right witnesses undecided** (`and-05-false`, `not-02`, `or-04`, `or-05`,
+`or-05-false` of `termination-bwb`; the files named are of `ultimate-pa/ultimate` at c425bfe6, which that release
+names as its version). Not the format: its log says that it reads each of them as a violation witness and looks
+only at the traces the witness accepts, and it confirms other witnesses of the same form. It does not say that one
+of them is wrong either: the result is `UNKNOWN`. There are two causes.
+
+- `and-05-false`, `or-04`, `or-05`, `or-05-false`: the validator. For termination it computes on unbounded
+  integers. There `a & b` and `a | b` are exact where one side is 0, where both are equal and for some literals, and
+  otherwise bounds on the result (`BitabsTranslation.java:76` and `:208`), and a run with such bounds in it is
+  never reported as infinite (`AbstractBuchiCegarLoop.java:419`, `:786`). Every infinite run of these four programs comes back to such
+  an operation, so no other form of the witness helps. Its wrapper then looks for settings with bit vectors, and
+  the release has none for termination.
+- `not-02`: our witness. One round of the loop is (x, y) -> (y, -1-x), and the state is back after four rounds. The
+  cycle we write is one round, and one round has neither of the two arguments UAutomizer looks for, a fixed point
+  and a sum of geometric series with factors that are not negative (`NonTerminationArgumentSynthesizer.java:421`).
+  With the same cycle segment written four times it confirms the witness (measured 2027-01-01; written twice, it
+  does not). `witness.py` writes one segment for a program of one `while`, and that is not changed here.
+
 ## The benchmark runner and the provenance of a run
 
 `run_termination.py` is the runner of the SV-COMP termination tasks: C to MLIR by
@@ -188,7 +246,7 @@ OFFICIAL_DIR {scored} {out}"` writes three tables and the ranking over each:
 | table | an answer counts when |
 |---|---|
 | `by-verdict` | it is given |
-| `official-rule` | false: its violation witness is confirmed by the validator; true: it is given |
+| `official-rule` | false: its violation witness is confirmed by the validator, or by the second one where `revalidate.py` asked one; true: it is given |
 | `all-validated` | false and true: its witness is confirmed |
 
 `official-rule` is the rule of SV-COMP 2026 for termination: its rules (rules.php, "Witnesses")
@@ -231,7 +289,11 @@ a validator again and scores the run with the new results, in a new directory ou
 first compared with the hashes the run recorded. The property file is the one given on the
 command line; where the run recorded the hash of its own (`hashed_files` of its manifest, as
 `formal_run.sh` does since 2026-12-24) the two are compared and another file is refused, and
-where it did not, `revalidation.json` says UNKNOWN for that.
+where it did not, `revalidation.json` says UNKNOWN for that. `--second-validator CMD` gives each witness that the
+first validator does not confirm to another one: `validations.tsv` then has the result of both and which of
+them confirmed, and `scored.tsv` the column `second_validation`, which `score.py` counts like `validation`.
+`--task TASK` (may be repeated) validates the witnesses of these tasks only; the rows of the others stay as the
+run has them.
 
 `formal_run.sh CHECKOUT OUT` is the whole run with the options of the release candidate and, since
 2026-12-31, `--mutual-recursion=inline --recursion-returns=slice --recursion-stack=tabled` (the
@@ -247,7 +309,9 @@ line is printed and kept in `OUT.launch/command.txt`.
 `tables/official-results.sha256` lists the official result files the tables were made from.
 `rank_meta.py` prints the rule of the table it was given instead of one fixed sentence.
 
-Tests: `provenance_test.py`, `witness_test.py`, `limited_test.py` (`ctest -R svcomp`).
+Tests: `provenance_test.py`, `witness_test.py`, `limited_test.py`, `replay_witness_test.py` (`ctest -R svcomp`).
+`replay_witness_test.py` has the five witnesses above and two written wrong on purpose (`testdata/replay/`), and
+compares the C of the replay with clang on 400 programs made at random (values, order and what is undefined).
 `limited_test.py` (class `Budget`) holds the tests of `--task-budget`: a conversion ended at the CPU, wall and
 memory limit with its whole process tree, the analysis ended at what was left, and no analysis where nothing was.
 `limited_test.py` needs cgroup v2 with the cpu, memory and pids controllers delegated to the
