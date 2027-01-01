@@ -109,7 +109,9 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     no other store between, is forwarded to it (offset_pointers). That what was
     allocated holds any values where it was not written is this conversion's reading.
   * Arrays, address-taken locals, struct fields and globals are memrefs; a pointer is a
-    (memref, index) pair followed through getelementptr. Anything else is refused, by name.
+    (memref, index) pair followed through getelementptr. One address is one memref, however
+    it is written: a struct starts where its first field starts (Emitter.starts). Anything
+    else is refused, by name.
 """
 import argparse
 import os
@@ -334,6 +336,22 @@ def bytes_of(type_, pointer_bytes):
         inner = bytes_of(m.group(2), pointer_bytes)
         return None if inner is None else int(m.group(1)) * inner
     return None
+
+
+INT_ARRAY = re.compile(r"^\[([1-9]\d*) x (i\d+)\]$")
+
+
+def types_in(text):
+    """The types in a list of them, as LLVM writes the fields of a struct. A comma inside of
+    brackets is not between two of them."""
+    found, depth = [""], 0
+    for c in text:
+        depth += (c in "[{<(") - (c in ")>}]")
+        if c == "," and depth == 0:
+            found.append("")
+        else:
+            found[-1] += c
+    return [t.strip() for t in found if t.strip()]
 
 
 def lifetime_findings(text, through_cells=False):
@@ -2620,13 +2638,16 @@ class Emitter:
         self.globals = {}
         for m in re.finditer(r"^@([-\w.$]+) = .*?global (i\d+) (\S+),", text, re.M):
             self.globals["@" + m.group(1)] = (m.group(2), m.group(3))
-        self.structs = dict(re.findall(r"^(%[-\w.$]+) = type \{(.*)\}", text, re.M))
+        self.structs = {n: types_in(fields) for n, fields in re.findall(r"^(%[-\w.$]+) = type \{(.*)\}", text, re.M)}
+        m = re.search(r"^target datalayout = \"[^\"]*?p:(\d+)", text, re.M)
+        self.pointer_bytes = int(m.group(1)) // 8 if m else 8
         _, header, body, _ = main_body(text)
         self.params = re.findall(r"(i\d+) (?:noundef )?(%[-\w.$]+)", header[header.index("@main("):])
         self.blocks = [(l, merge_switch(i)) for l, i in blocks_of(body)]
         self.constants = {}   # (type, value) -> name
         self.roots = {}       # key -> (name, extent, element type)
         self.pointers = {}    # ssa pointer -> (root key, index operand or None)
+        self.places = {}      # ssa pointer to a struct or to a field of one -> (key, type of what is there)
         self.types = {}       # ssa name -> type
         self.entry_lines = []
         self.externals = set()
@@ -2690,9 +2711,37 @@ class Emitter:
             return self.constant(type_, int(token))
         raise Refused(f"operand {token!r} of type {type_}")
 
+    def starts(self, pointer):
+        """[(key, type)] of all that starts at the address `pointer`, one of places: what it was
+        made for, then the first field of that, then the first field of this one, and so on. It
+        is one address, and LLVM writes it in several ways (its inliner puts p for
+        `getelementptr %struct.S, ptr p, i32 0, i32 0`), so it is one memory: the last one's.
+        The key of a field has a space in it, which no name of a local has."""
+        found = [self.places[pointer]]
+        while self.structs.get(found[-1][1]):
+            key, type_ = found[-1]
+            found.append((f"{key} f0_0", self.structs[type_][0]))
+        return found
+
+    def field(self, pointer, element):
+        """(root key, extent) for an access of type `element` at the address `pointer`, one of
+        places. One to more bytes than the field there has would be one to the next field as
+        well, which is another memory, and is refused."""
+        key, type_ = self.starts(pointer)[-1]
+        array = INT_ARRAY.match(type_)
+        if array:
+            self.root(key, int(array.group(1)), array.group(2))
+            return key, int(array.group(1))
+        size = bytes_of(type_, self.pointer_bytes)
+        if size is None or bytes_of(element, self.pointer_bytes) > size:
+            raise Refused(f"memory {key}, a field of type {type_}, accessed at {element}")
+        return key, 1
+
     def root(self, key, extent, element):
         if key not in self.roots:
             name = "%m_" + re.sub(r"[^\w]", "_", key)
+            while any(name == taken for taken, _, _ in self.roots.values()):    # two keys may differ only in what is now a _
+                name += "_"
             self.roots[key] = (name, extent, element)
             self.entry_lines.append(f"  {name} = memref.alloca() : memref<{extent}x{element}>")
             if self.unwritten == "fresh" and not key.startswith("g@"):
@@ -2724,14 +2773,15 @@ class Emitter:
                 value = self.constant(type_, 0 if init == "zeroinitializer" else int(init))
                 self.entry_lines.append(f"  memref.store {value}, {name}[{zero}] : memref<1x{type_}>")
             return name, f"memref<1x{type_}>", self.constant("index", 0)
-        if pointer not in self.pointers:
+        if pointer in self.places:
+            key, extent, index = *self.field(pointer, element), None
+        elif pointer in self.pointers:
+            key, extent, index = self.pointers[pointer]
+        else:
             raise Refused(f"pointer {pointer} is not followed")
-        key, extent, index = self.pointers[pointer]
         if key in self.tables:
             rows, column = index or ([("i64", "0")] * self.tables[key].count("?"), 0)   # LLVM writes the table itself for its first cell
             return self.roots[key][0], self.tables[key], "".join(self.index(out, *row) + ", " for row in rows) + self.constant('index', column)
-        if extent is None:
-            extent = 1
         name, extent, element = self.root(key, extent, element)
         if index is None:
             index = self.constant("index", 0)
@@ -2752,6 +2802,9 @@ class Emitter:
         if re.match(r"^(?:\[\d+ x ){2,3}i\d+\]{2,3}$", source) and self.pointers.get(base, ("",))[0] in self.tables:
             self.pointers[result] = (self.pointers[base][0], "?", (indices[1:-1], int(indices[-1][1])))
             return
+        if base in self.places or base in self.pointers and source in self.structs:
+            self.gep_in_struct(result, source, base, [(t, k.strip()) for t, k in indices], rest)
+            return
         array = re.match(r"^\[(\d+) x (i\d+)\]$", source)
         if array and base in self.pointers and len(indices) == 2 and indices[0][1].strip() == "0":
             key, _, at = self.pointers[base]
@@ -2760,12 +2813,6 @@ class Emitter:
             token = indices[1][1].strip()
             self.pointers[result] = (key, int(array.group(1)),
                                      None if token == "0" else (indices[1][0], token))
-            return
-        if source in self.structs and base in self.pointers and \
-                all(re.match(r"^\d+$", t.strip()) for _, t in indices):
-            key, _, at = self.pointers[base]
-            path = "_".join(t.strip() for _, t in indices)
-            self.pointers[result] = (f"{key}_f{path}", None, None)
             return
         if INT.match(source) and base in self.pointers and len(indices) == 1:
             if self.pointers[base] is None:
@@ -2781,6 +2828,36 @@ class Emitter:
                 return
             raise Refused("an offset from an offset pointer")
         raise Refused("getelementptr " + rest)
+
+    def gep_in_struct(self, result, source, base, indices, rest):
+        """A getelementptr from a pointer to a struct or to a field of one, or from any other
+        pointer as if a struct were there. It is followed where a `source` does start at `base`
+        and the indices lead to a field of it or to an element of an array of integers in it.
+        Anything else may be the address of another field, or of none, and is refused."""
+        while indices and indices[-1][1] == "0":        # the first part of a thing is where the thing is
+            indices.pop()
+        if not indices:
+            known = self.places if base in self.places else self.pointers
+            known[result] = known[base]
+            return
+        there = self.starts(base) if base in self.places else []
+        array = INT_ARRAY.match(there[-1][1]) if there else None
+        if array and array.group(2) == source:          # an offset from the first element
+            source, indices = there[-1][1], [("i32", "0")] + indices
+        key, held = next(((key, type_) for key, type_ in there if type_ == source), (None, None))
+        (_, first), *path = indices
+        if held is None or first != "0":
+            raise Refused(f"getelementptr {rest}: not to a part of what is known to be at {base}")
+        for type_, k in path:
+            array, fields = INT_ARRAY.match(held), self.structs.get(held)
+            if array:
+                self.root(key, int(array.group(1)), array.group(2))
+                self.pointers[result] = (key, int(array.group(1)), (type_, k))
+                return
+            if not fields:
+                raise Refused(f"getelementptr {rest}: into a field of type {held}")
+            key, held = f"{key} f0_{k}", fields[int(k)]
+        self.places[result] = (key, held)
 
     def stop_on_overflow(self, out, op, type_, a, b, r):
         """--signed-overflow=stop: after r = a op b that the C standard leaves undefined on
@@ -2934,7 +3011,7 @@ class Emitter:
                 self.pointers[result] = (result[1:], 1, None)
                 self.root(result[1:], 1, type_)
             elif type_ in self.structs:
-                self.pointers[result] = (result[1:], None, None)
+                self.places[result] = (result[1:], type_)
             else:
                 raise Refused("alloca " + type_)
             return

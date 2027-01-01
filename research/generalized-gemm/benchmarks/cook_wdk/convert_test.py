@@ -5,7 +5,7 @@ after an add, sub or mul that clang marked nsw, and that nothing changes without
 what a read and a write by an index become. --recursion=loop: which functions LLVM's tail
 call elimination is given, and which come back as loops. --cells=typed: which alloca of
 bytes become locals. --allocas=arguments: pointers as offsets, the forwarded store, the
-memory as an argument."""
+memory as an argument. Fields of structs: one address is one memory, however it is written."""
 import importlib.util, os, re, subprocess, sys, tempfile, unittest
 
 spec = importlib.util.spec_from_file_location(
@@ -2231,6 +2231,169 @@ class TabledStack(RunsWhatIsMade):
             for stack in ("refuse", "tabled"):
                 with self.assertRaisesRegex(convert.Refused, "a name that has a meaning of its own"):
                     self.convert(source, stack=stack)
+
+
+STRUCTS = """%struct.In = type { i32, i32 }
+%struct.Out = type { %struct.In, i32, [4 x i32] }
+%struct.Other = type { [2 x i32], i32 }
+%struct.Odd = type { [0 x i32], i32, [2 x %struct.In] }
+
+define dso_local i32 @main(i32 %nd.k) #0 {
+entry:
+  %s = alloca %struct.Out, align 4
+  %odd = alloca %struct.Odd, align 4
+  %ints = alloca [4 x i32], align 4
+BODY
+  ret i32 0
+}
+"""
+# what is in %s -> the ways to its address: each step is a getelementptr from what the one before gave
+WAYS = {
+    "in.x": ["", "%struct.Out 0", "%struct.Out 0 0", "%struct.Out 0 0 0", "%struct.Out 0 0; %struct.In 0 0", "%struct.In 0 0",
+             "i32 0", "i8 0"],
+    "in.y": ["%struct.Out 0 0 1", "%struct.Out 0 0; %struct.In 0 1", "%struct.In 0 1"],
+    "n": ["%struct.Out 0 1", "%struct.Out 0 1; i32 0"],
+    "a[0]": ["%struct.Out 0 2", "%struct.Out 0 2 0", "%struct.Out 0 2; [4 x i32] 0 0", "%struct.Out 0 2; i32 0"],
+    "a[3]": ["%struct.Out 0 2 3", "%struct.Out 0 2; [4 x i32] 0 3", "%struct.Out 0 2; i32 3", "%struct.Out 0 2 3; i32 0"],
+    "a[k]": ["%struct.Out 0 2 %nd.k", "%struct.Out 0 2; [4 x i32] 0 %nd.k", "%struct.Out 0 2; i32 %nd.k"],
+}
+# a way from a local of main, the type of the access, and why it is refused
+NO_WAYS = (
+    ("%s", "i8 4", "i32", "i8, ptr %s, i32 4: not to a part of what is known to be at %s"),
+    ("%s", "i32 1", "i32", "i32, ptr %s, i32 1: not to a part"),
+    ("%s", "%struct.Out 1 1", "i32", "%struct.Out, ptr %s, i32 1, i32 1: not to a part"),
+    ("%s", "%struct.Out %nd.k 1", "i32", "%struct.Out, ptr %s, i32 %nd.k, i32 1: not to a part"),
+    ("%s", "%struct.Other 0 1", "i32", "%struct.Other, ptr %s, i32 0, i32 1: not to a part"),
+    ("%s", "%struct.Out 0 1; i32 -1", "i32", "i32 -1: not to a part"),
+    ("%s", "%struct.Out 0 1; i32 %nd.k", "i32", "i32 %nd.k: not to a part"),
+    ("%s", "%struct.Out 0 2; i8 4", "i32", "i32 4: not to a part"),
+    ("%s", "%struct.Out 0 2 1; i32 1", "i32", "an offset from an offset pointer"),
+    ("%s", "", "i64", "a field of type i32, accessed at i64"),
+    ("%s", "%struct.Out 0 1", "i64", "a field of type i32, accessed at i64"),
+    ("%s", "%struct.Out 0 2", "i64", "read at i64 and at i32"),
+    ("%s", "%struct.Out 0 2 1", "i64", "read at i64 and at i32"),
+    ("%odd", "", "i32", "a field of type [0 x i32], accessed at i32"),
+    ("%odd", "%struct.Odd 0 2", "i32", "a field of type [2 x %struct.In], accessed at i32"),
+    ("%odd", "%struct.Odd 0 2 1", "i32", "into a field of type [2 x %struct.In]"),
+    ("%ints", "%struct.In 0 1", "i32", "%struct.In, ptr %ints, i32 0, i32 1: not to a part"),
+)
+# programs, and whether they end
+S = "struct S { int a; int b; };\n"
+TWO = "struct In { int x; int y; };\nstruct Out { struct In in; int n; struct In last; };\n"
+ROW = "struct Row { int a[4]; int n; };\n"
+FIELDS = {
+    "the_first_field": (S + """void set(struct S *p) { p->a = 1; }
+int main(void) { struct S s; s.a = 0; s.b = 0; set(&s); while (s.a == 0) { } return 0; }""", True),
+    "the_first_field_endless": (S + """void clear(struct S *p) { p->a = 0; }
+int main(void) { struct S s; s.a = 1; s.b = 1; clear(&s); while (s.a == 0) { } return 0; }""", False),
+    "the_second_field": (S + """void set(struct S *p) { p->b = 1; }
+int main(void) { struct S s; s.a = 0; s.b = 0; set(&s); while (s.a == 1 || s.b == 0) { } return 0; }""", True),
+    "the_first_of_the_first": (TWO + """void set(struct Out *p) { p->in.x = 1; }
+int main(void) { struct Out s; s.in.x = 0; s.in.y = 0; s.n = 0; set(&s); while (s.in.x == 0) { } return 0; }""", True),
+    "a_struct_in_it": (TWO + """void set(struct In *p) { p->x = 1; p->y = 2; }
+int main(void) { struct Out s; s.in.x = 5; s.last.x = 0; s.last.y = 0; set(&s.last);
+  while (s.last.x + 2 * s.last.y + 8 * s.in.x != 45) { } return 0; }""", True),
+    "an_array_in_it": (ROW + """void set(struct Row *p, int i) { p->a[i] = 1; }
+int main(void) { struct Row s; s.n = 2; s.a[0] = 0; s.a[1] = 0; s.a[2] = 0; s.a[3] = 0; set(&s, s.n); while (s.a[2] == 0) { } return 0; }""", True),
+    "an_array_in_it_endless": (ROW + """void clear(int *p, int i) { p[i] = 0; }
+int main(void) { struct Row s; s.n = 2; s.a[0] = 1; s.a[1] = 1; s.a[2] = 1; s.a[3] = 1; clear((int *)&s, s.n); while (s.a[2] == 0) { } return 0; }""", False),
+    "a_union": ("""union U { struct { int a; int b; } s; int x; };
+int main(void) { union U u; u.s.a = 0; u.s.b = 0; u.x = 1; while (u.s.a == 0) { } return 0; }""", True),
+    # the memory of the field b of s had this local's name, and the two were one
+    "a_local_called_s_f0_1": (S + """int main(void) { struct S s; int s_f0_1 = 0; s.a = 0; s.b = 0; (&s_f0_1)[0] = 1; while (s.b == 0) { } return 0; }""", False),
+}
+
+
+class StructFields(unittest.TestCase):
+    """One address is one memory, whichever getelementptr gave it, and two are two."""
+    def made_of(self, *accesses):
+        """What is made of a main that stores 0, 1, 2, ... by these ways, each (a local, the steps, the type)."""
+        lines = []
+        for i, (pointer, steps, type_) in enumerate(accesses):
+            for j, step in enumerate(filter(None, steps.split("; "))):
+                source, indices = re.match(r"(\[.*\]|\S+) (.*)", step).groups()
+                lines.append(f"  %p{i}.{j} = getelementptr inbounds {source}, ptr {pointer}, " + ", ".join("i32 " + k for k in indices.split()))
+                pointer = f"%p{i}.{j}"
+            lines.append(f"  store {type_} {i}, ptr {pointer}, align 4")
+        return emit(STRUCTS.replace("BODY", "\n".join(lines)), "stop")[0]
+
+    def stores(self, mlir):
+        """[(memref, index)] of the stores, an index that is no constant by the value it is made from."""
+        values = dict(re.findall(r"(%ix\d+) = arith\.index_cast (\S+) : ", mlir))
+        return [(m, values.get(i, i)) for m, i in re.findall(r"memref\.store \S+, (%m_\w+)\[(\S+)\]", mlir)]
+
+    def test_one_address_is_one_memory(self):
+        found = self.stores(self.made_of(*[("%s", way, "i32") for ways in WAYS.values() for way in ways]))
+        places = {}
+        for what, ways in WAYS.items():
+            here, found = found[:len(ways)], found[len(ways):]
+            self.assertEqual(len(here), len(ways))
+            self.assertEqual(len(set(here)), 1, (what, here))
+            places[what] = here[0]
+        self.assertEqual(len(set(places.values())), len(places), places)
+        # the array is one memory of its size, read by index; every other field is one of one element
+        self.assertEqual(len({places[what][0] for what in ("a[0]", "a[3]", "a[k]")}), 1)
+        self.assertEqual(len({memory for memory, _ in places.values()}), 4)
+        self.assertIn(places["a[0]"][0] + " = memref.alloca() : memref<4xi32>", self.made_of(("%s", "%struct.Out 0 2", "i32")))
+
+    def test_what_may_be_another_field_is_refused(self):
+        for pointer, steps, type_, why in NO_WAYS:
+            with self.assertRaises(convert.Refused, msg=steps) as raised:
+                self.made_of((pointer, steps, type_))
+            self.assertIn(why, str(raised.exception))
+
+    def test_the_fields_a_type_has(self):
+        self.assertEqual(convert.types_in(" i32, { i8, [2 x i16] }, ptr, <4 x i32> "), ["i32", "{ i8, [2 x i16] }", "ptr", "<4 x i32>"])
+        self.assertEqual(convert.types_in(""), [])
+
+    def test_a_pointer_has_the_size_it_has_on_the_target(self):
+        text = """target datalayout = "LAYOUT"
+%union.U = type { ptr }
+
+define dso_local i32 @main() #0 {
+entry:
+  %u = alloca %union.U, align 4
+  store i64 1, ptr %u, align 4
+  ret i32 0
+}
+"""
+        self.assertEqual(len(self.stores(emit(text.replace("LAYOUT", "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64"), "stop")[0])), 1)
+        with self.assertRaisesRegex(convert.Refused, "a field of type ptr, accessed at i64"):
+            emit(text.replace("LAYOUT", "e-m:e-p:32:32-p270:32:32-p271:32:32-p272:64:64"), "stop")
+
+    def test_two_objects_are_two_memories(self):
+        text = STRUCTS.replace("BODY", """  %s_f0_1 = alloca i32, align 4
+  store i32 1, ptr %s_f0_1, align 4
+  %b = getelementptr inbounds %struct.Out, ptr %s, i32 0, i32 1
+  store i32 2, ptr %b, align 4""")
+        mlir = emit(text, "stop")[0]
+        memories = [memory for memory, _ in self.stores(mlir)]
+        self.assertEqual(len(set(memories)), 2, memories)
+        for memory in memories:
+            self.assertEqual(mlir.count(f"{memory} = memref.alloca()"), 1)
+
+    @unittest.skipUnless(os.path.exists(LLVM + "/clang") and os.path.exists(LLVM + "/mlir-cpu-runner"), "no clang and MLIR of LLVM 18")
+    def test_what_is_made_ends_where_the_program_does(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, (source, ends) in FIELDS.items():
+                path = os.path.join(d, name + ".c")
+                with open(path, "w") as f:
+                    f.write(source)
+                function, mlir = convert.convert(path, LLVM, "call", overflow="stop", calls="inline", cells="typed", allocas="arguments",
+                                                 arrays="scalars")[:2]
+                # a read of what was not written is a call to a function that is only declared
+                mlir = re.sub(r"func\.func private @(input___unwritten_(i\d+))\(\) -> i\d+ attributes \{gg\.pure_input\}",
+                              r"func.func @\1() -> \2 { %any = arith.constant 77 : \2 return %any : \2 }", mlir)
+                lowered = subprocess.run([LLVM + "/mlir-opt", "--convert-arith-to-llvm", "--finalize-memref-to-llvm", "--convert-cf-to-llvm",
+                                          "--convert-func-to-llvm", "--reconcile-unrealized-casts"], input=mlir, capture_output=True, text=True, check=True).stdout
+                try:
+                    subprocess.run([LLVM + "/mlir-cpu-runner", "-e", function, "--entry-point-result=void"], input=lowered,
+                                   capture_output=True, text=True, check=True, timeout=10 if ends else 1)
+                    made_ends = True
+                except subprocess.TimeoutExpired:
+                    made_ends = False
+                with self.subTest(name):
+                    self.assertEqual(made_ends, ends)
 
 
 if __name__ == "__main__":
