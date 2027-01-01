@@ -109,9 +109,10 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     no other store between, is forwarded to it (offset_pointers). That what was
     allocated holds any values where it was not written is this conversion's reading.
   * Arrays, address-taken locals, struct fields and globals are memrefs; a pointer is a
-    (memref, index) pair followed through getelementptr. One address is one memref, however
-    it is written: a struct starts where its first field starts (Emitter.starts). Anything
-    else is refused, by name.
+    (memref, index) pair followed through getelementptr. One address is one memref and one
+    index, however it is written: a struct starts where its first field starts
+    (Emitter.starts), and 4 bytes into an array of int is its second element
+    (Emitter.elements). Anything else is refused, by name.
 """
 import argparse
 import os
@@ -339,6 +340,7 @@ def bytes_of(type_, pointer_bytes):
 
 
 INT_ARRAY = re.compile(r"^\[([1-9]\d*) x (i\d+)\]$")
+SIZE = {"i8": 1, "i16": 2, "i32": 4, "i64": 8}      # the bytes from one element of an array to the next
 
 
 def types_in(text):
@@ -1828,7 +1830,6 @@ def offset_pointers(text):
     blocks = [(l, merge_switch(i)) for l, i in blocks_of(body)]
     cyclic = in_cycle(blocks)
     NAME = r"%[-\w.$]+"
-    SIZE = {"i8": 1, "i16": 2, "i32": 4, "i64": 8}
 
     # 0. ret 0, and what is dead after it
     blocks = [(l, [re.sub(r"^ret (i\d+) .*$", r"ret \1 0", ins) for ins in instructions])
@@ -2810,7 +2811,7 @@ class Emitter:
             key, _, at = self.pointers[base]
             if at is not None:
                 raise Refused("array inside an offset pointer")
-            token = indices[1][1].strip()
+            token = self.elements(key, array.group(2), indices[1][1].strip(), rest)
             self.pointers[result] = (key, int(array.group(1)),
                                      None if token == "0" else (indices[1][0], token))
             return
@@ -2821,6 +2822,7 @@ class Emitter:
             key, extent, at = self.pointers[base]
             token = indices[0][1].strip()
             if at is None:
+                token = self.elements(key, source, token, rest)
                 self.pointers[result] = (key, extent, None if token == "0" else (indices[0][0], token))
                 return
             if token == "0":
@@ -2828,6 +2830,18 @@ class Emitter:
                 return
             raise Refused("an offset from an offset pointer")
         raise Refused("getelementptr " + rest)
+
+    def elements(self, key, unit, token, rest):
+        """The index into the memory `key` of what is `token` integers of type `unit` after its
+        start, for a getelementptr that counts in these. They need not be of the type of the
+        elements: `(char *)a + 4` is a[1] of an `int a[20]`. What is not known to be the start
+        of an element is refused."""
+        element = self.roots[key][2]
+        if token == "0" or unit == element:
+            return token
+        if unit in SIZE and element in SIZE and re.match(r"^-?\d+$", token) and int(token) * SIZE[unit] % SIZE[element] == 0:
+            return str(int(token) * SIZE[unit] // SIZE[element])
+        raise Refused(f"getelementptr {rest}: not known to be the start of an element of {key}, a memory of {element}")
 
     def gep_in_struct(self, result, source, base, indices, rest):
         """A getelementptr from a pointer to a struct or to a field of one, or from any other
@@ -3445,10 +3459,12 @@ def main():
                     made += f" --undef={a.undef}"
                 if a.unwritten != "fresh":
                     made += f" --unwritten={a.unwritten}"
-                if a.mlir_opt and re.search(r"\[%ix\d+\] : memref<1x", text):
+                away = re.search(r"\[%(ix\d+|c_index_(?!0\])\w+)\] : memref<1x", text)
+                if a.mlir_opt and away:
                     # mem2reg takes every access to a memory of one element for an access to
-                    # that element: one at an index that is not a constant would lose its range.
-                    notes = notes + ["mem2reg: not applied, a cell is accessed at an index that is not a constant"]
+                    # that element: one at an index that is not a constant, or not 0, would lose its range.
+                    notes = notes + ["mem2reg: not applied, a cell is accessed at an index that is not "
+                                     + ("a constant" if away.group(1).startswith("ix") else "0")]
                 elif a.mlir_opt:
                     cells = len(re.findall(r"= memref\.alloca\(", text))
                     promoted = promote(a.mlir_opt, text)

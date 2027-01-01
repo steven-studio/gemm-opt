@@ -5,7 +5,8 @@ after an add, sub or mul that clang marked nsw, and that nothing changes without
 what a read and a write by an index become. --recursion=loop: which functions LLVM's tail
 call elimination is given, and which come back as loops. --cells=typed: which alloca of
 bytes become locals. --allocas=arguments: pointers as offsets, the forwarded store, the
-memory as an argument. Fields of structs: one address is one memory, however it is written."""
+memory as an argument. Fields of structs, and offsets in bytes: one address is one element
+of one memory, however it is written."""
 import importlib.util, os, re, subprocess, sys, tempfile, unittest
 
 spec = importlib.util.spec_from_file_location(
@@ -2243,6 +2244,7 @@ entry:
   %s = alloca %struct.Out, align 4
   %odd = alloca %struct.Odd, align 4
   %ints = alloca [4 x i32], align 4
+  %chars = alloca [16 x i8], align 1
 BODY
   ret i32 0
 }
@@ -2277,6 +2279,25 @@ NO_WAYS = (
     ("%odd", "%struct.Odd 0 2 1", "i32", "into a field of type [2 x %struct.In]"),
     ("%ints", "%struct.In 0 1", "i32", "%struct.In, ptr %ints, i32 0, i32 1: not to a part"),
 )
+# a local of main, the type of an access, the index of an element (the last two are out of range, and stay so), and the ways to it
+OFFSETS = (
+    ("%ints", "i32", "0", ["", "[4 x i32] 0 0", "i32 0", "i8 0", "[16 x i8] 0 0"]),
+    ("%ints", "i32", "1", ["[4 x i32] 0 1", "i32 1", "i8 4", "i16 2", "[16 x i8] 0 4", "[8 x i16] 0 2"]),
+    ("%ints", "i32", "2", ["i32 2", "i8 8", "i64 1", "[2 x i64] 0 1"]),
+    ("%chars", "i8", "4", ["[16 x i8] 0 4", "i8 4", "i16 2", "i32 1", "[4 x i32] 0 1"]),
+    ("%ints", "i32", "5", ["i32 5", "i8 20"]),
+    ("%ints", "i32", "m1", ["i32 -1", "i8 -4"]),
+)
+NO_OFFSETS = (      # as NO_WAYS
+    ("%ints", "i8 2", "i32", "i8, ptr %ints, i32 2: not known to be the start of an element of ints, a memory of i32"),
+    ("%ints", "[8 x i16] 0 1", "i16", "[8 x i16], ptr %ints, i32 0, i32 1: not known to be the start"),
+    ("%ints", "i8 -2", "i32", "i32 -2: not known to be the start"),
+    ("%ints", "i8 %nd.k", "i32", "i8, ptr %ints, i32 %nd.k: not known to be the start"),
+    ("%ints", "i64 %nd.k", "i32", "i64, ptr %ints, i32 %nd.k: not known to be the start"),
+    ("%ints", "i24 4", "i32", "i24, ptr %ints, i32 4: not known to be the start"),
+    ("%ints", "i8 4; i8 4", "i32", "an offset from an offset pointer"),
+    ("%ints", "i8 4", "i8", "memory ints read at i8 and at i32"),
+)
 # programs, and whether they end
 S = "struct S { int a; int b; };\n"
 TWO = "struct In { int x; int y; };\nstruct Out { struct In in; int n; struct In last; };\n"
@@ -2302,10 +2323,15 @@ int main(void) { union U u; u.s.a = 0; u.s.b = 0; u.x = 1; while (u.s.a == 0) { 
     # the memory of the field b of s had this local's name, and the two were one
     "a_local_called_s_f0_1": (S + """int main(void) { struct S s; int s_f0_1 = 0; s.a = 0; s.b = 0; (&s_f0_1)[0] = 1; while (s.b == 0) { } return 0; }""", False),
 }
+BYTES = {
+    "a_1_by_bytes": ("""int main(void) { int a[20]; a[1] = 0; a[4] = 0; *(int *)((char *)a + 4) = 1; while (a[1] == 0) { } return 0; }""", True),
+    "a_1_by_bytes_endless": ("""int main(void) { int a[20]; a[1] = 1; a[4] = 1; *(int *)((char *)a + 4) = 0; while (a[1] == 0) { } return 0; }""", False),
+    "a_1_of_a_few": ("""int main(void) { short a[5]; a[1] = 0; a[2] = 0; *(short *)((char *)a + 2) = 1; while (a[1] == 0) { } return 0; }""", True),
+    "a_4_by_ints": ("""int main(void) { char a[40]; a[1] = 0; a[4] = 0; *(char *)((int *)a + 1) = 1; while (a[4] == 0) { } return 0; }""", True),
+}
 
 
-class StructFields(unittest.TestCase):
-    """One address is one memory, whichever getelementptr gave it, and two are two."""
+class Addresses(unittest.TestCase):
     def made_of(self, *accesses):
         """What is made of a main that stores 0, 1, 2, ... by these ways, each (a local, the steps, the type)."""
         lines = []
@@ -2322,6 +2348,38 @@ class StructFields(unittest.TestCase):
         values = dict(re.findall(r"(%ix\d+) = arith\.index_cast (\S+) : ", mlir))
         return [(m, values.get(i, i)) for m, i in re.findall(r"memref\.store \S+, (%m_\w+)\[(\S+)\]", mlir)]
 
+    def refuses(self, no_ways):
+        for pointer, steps, type_, why in no_ways:
+            with self.assertRaises(convert.Refused, msg=steps) as raised:
+                self.made_of((pointer, steps, type_))
+            self.assertIn(why, str(raised.exception))
+
+    def each_ends_or_not(self, programs):
+        """Runs what is made of each of these programs: it has to end where the program does."""
+        with tempfile.TemporaryDirectory() as d:
+            for name, (source, ends) in programs.items():
+                path = os.path.join(d, name + ".c")
+                with open(path, "w") as f:
+                    f.write(source)
+                function, mlir = convert.convert(path, LLVM, "call", overflow="stop", calls="inline", cells="typed", allocas="arguments",
+                                                 arrays="scalars")[:2]
+                # a read of what was not written is a call to a function that is only declared
+                mlir = re.sub(r"func\.func private @(input___unwritten_(i\d+))\(\) -> i\d+ attributes \{gg\.pure_input\}",
+                              r"func.func @\1() -> \2 { %any = arith.constant 77 : \2 return %any : \2 }", mlir)
+                lowered = subprocess.run([LLVM + "/mlir-opt", "--convert-arith-to-llvm", "--finalize-memref-to-llvm", "--convert-cf-to-llvm",
+                                          "--convert-func-to-llvm", "--reconcile-unrealized-casts"], input=mlir, capture_output=True, text=True, check=True).stdout
+                try:
+                    subprocess.run([LLVM + "/mlir-cpu-runner", "-e", function, "--entry-point-result=void"], input=lowered,
+                                   capture_output=True, text=True, check=True, timeout=10 if ends else 1)
+                    made_ends = True
+                except subprocess.TimeoutExpired:
+                    made_ends = False
+                with self.subTest(name):
+                    self.assertEqual(made_ends, ends)
+
+
+class StructFields(Addresses):
+    """One address is one memory, whichever getelementptr gave it, and two are two."""
     def test_one_address_is_one_memory(self):
         found = self.stores(self.made_of(*[("%s", way, "i32") for ways in WAYS.values() for way in ways]))
         places = {}
@@ -2337,10 +2395,7 @@ class StructFields(unittest.TestCase):
         self.assertIn(places["a[0]"][0] + " = memref.alloca() : memref<4xi32>", self.made_of(("%s", "%struct.Out 0 2", "i32")))
 
     def test_what_may_be_another_field_is_refused(self):
-        for pointer, steps, type_, why in NO_WAYS:
-            with self.assertRaises(convert.Refused, msg=steps) as raised:
-                self.made_of((pointer, steps, type_))
-            self.assertIn(why, str(raised.exception))
+        self.refuses(NO_WAYS)
 
     def test_the_fields_a_type_has(self):
         self.assertEqual(convert.types_in(" i32, { i8, [2 x i16] }, ptr, <4 x i32> "), ["i32", "{ i8, [2 x i16] }", "ptr", "<4 x i32>"])
@@ -2374,26 +2429,42 @@ entry:
 
     @unittest.skipUnless(os.path.exists(LLVM + "/clang") and os.path.exists(LLVM + "/mlir-cpu-runner"), "no clang and MLIR of LLVM 18")
     def test_what_is_made_ends_where_the_program_does(self):
-        with tempfile.TemporaryDirectory() as d:
-            for name, (source, ends) in FIELDS.items():
-                path = os.path.join(d, name + ".c")
+        self.each_ends_or_not(FIELDS)
+
+
+class Offsets(Addresses):
+    """An offset counts in the type that the getelementptr names, and the index in elements of the memory."""
+    def test_one_address_is_one_element(self):
+        for pointer, type_, index, ways in OFFSETS:
+            found = self.stores(self.made_of(*[(pointer, way, type_) for way in ways]))
+            self.assertEqual(found, [("%m_" + pointer[1:], "%c_index_" + index)] * len(ways))
+
+    def test_what_may_be_no_element_is_refused(self):
+        self.refuses(NO_OFFSETS)
+
+    @unittest.skipUnless(os.path.exists(LLVM + "/clang") and os.path.exists(LLVM + "/mlir-cpu-runner"), "no clang and MLIR of LLVM 18")
+    def test_what_is_made_ends_where_the_program_does(self):
+        self.each_ends_or_not(BYTES)
+
+    @unittest.skipUnless(os.path.exists(LLVM + "/clang") and os.path.exists(LLVM + "/mlir-opt"), "no clang and MLIR of LLVM 18")
+    def test_an_access_out_of_a_memory_of_one_element_stays_one(self):
+        # mem2reg takes every access to such a memory for one to its element
+        for line, at in (("(&x)[1] = 1;", "1"), ("*(int *)((char *)&x + 4) = 1;", "1"), ("(&x)[-1] = 1;", "m1"), ("*(int *)((char *)&x + 0) = 1;", None)):
+            with tempfile.TemporaryDirectory() as d:
+                path = os.path.join(d, "t.c")
                 with open(path, "w") as f:
-                    f.write(source)
-                function, mlir = convert.convert(path, LLVM, "call", overflow="stop", calls="inline", cells="typed", allocas="arguments",
-                                                 arrays="scalars")[:2]
-                # a read of what was not written is a call to a function that is only declared
-                mlir = re.sub(r"func\.func private @(input___unwritten_(i\d+))\(\) -> i\d+ attributes \{gg\.pure_input\}",
-                              r"func.func @\1() -> \2 { %any = arith.constant 77 : \2 return %any : \2 }", mlir)
-                lowered = subprocess.run([LLVM + "/mlir-opt", "--convert-arith-to-llvm", "--finalize-memref-to-llvm", "--convert-cf-to-llvm",
-                                          "--convert-func-to-llvm", "--reconcile-unrealized-casts"], input=mlir, capture_output=True, text=True, check=True).stdout
-                try:
-                    subprocess.run([LLVM + "/mlir-cpu-runner", "-e", function, "--entry-point-result=void"], input=lowered,
-                                   capture_output=True, text=True, check=True, timeout=10 if ends else 1)
-                    made_ends = True
-                except subprocess.TimeoutExpired:
-                    made_ends = False
-                with self.subTest(name):
-                    self.assertEqual(made_ends, ends)
+                    f.write("int main(void) { int x = 0; " + line + " while (x == 0) { } return 0; }")
+                subprocess.run([sys.executable, convert.__file__, "--clang-dir", LLVM, "--mlir-opt", LLVM + "/mlir-opt", "--nondet=call", "--out", d, path],
+                               capture_output=True, check=True)
+                with open(os.path.join(d, "t.mlir")) as f:
+                    made = f.read()
+                with open(os.path.join(d, "conversion.tsv")) as f:
+                    notes = f.read()
+            self.assertEqual("mem2reg: not applied, a cell is accessed at an index that is not 0" in notes, at is not None, line)
+            if at:
+                self.assertRegex(made, rf"memref\.store \S+, %m_x\[%c_index_{at}\] : memref<1xi32>")
+            else:
+                self.assertNotIn("memref", made)
 
 
 if __name__ == "__main__":

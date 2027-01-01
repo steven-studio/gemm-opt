@@ -683,8 +683,8 @@ without mem2reg and searched for a memory of one element accessed at an index th
 not a constant: one, SV-COMP's `termination-dietlibc/skip_to`, answered true as expected,
 by that. Now: an `alloca` of a number of elements other than 1 is refused ("alloca of a
 number of elements"), and mem2reg is not applied to a file with a memory of one element
-accessed at an index that is not a constant. The 61 files of this benchmark are byte for
-byte as before.
+accessed at an index that is not a constant (since 2027-01-01: or at a constant that is
+not 0). The 61 files of this benchmark are byte for byte as before.
 
 **The option** (`offset_pointers`, on the module after mem2reg):
 
