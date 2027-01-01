@@ -162,6 +162,11 @@ violation witness there (2 CPUs, 7 GB, 90 s of CPU time), on the whole process t
         --second-validator "validate_cpachecker.py --cpachecker DIR --java-bin DIR" \
         --score-cmd "python3 score.py all OFFICIAL_DIR {scored} {out}"
 
+Measured 2027-01-01 on the five witnesses named below, as the run of 2026-12-29 wrote them (outside this repository;
+not a formal run): UAutomizer `UNKNOWN` on all five, CPAchecker `FALSE(TERM)` on all five, with 3.0 to 34.4 s of CPU
+time. `official-rule` then counts 429 answers false, 424 before. CPAchecker also says `FALSE(TERM)` of the two
+witnesses written wrong.
+
 **2, the replay.** `replay_witness.py WITNESS.yml PROGRAM.c --evidence EVIDENCE.json` (the input values of our
 evidence file; or `--inputs 0,1`; or those the witness names itself) runs the C program statement by statement
 on 32-bit ints, along the waypoints of the witness, until a state comes back. It uses no prover, no solver and no
@@ -169,6 +174,12 @@ validator, and no code of this repository. `ACCEPTED`, `REJECTED` and `NOT_CHECK
 4. Signed overflow, which C leaves undefined, is a reason to reject: a run that only repeats because the
 numbers wrap around is no run of the program. The C it knows is one function, `main`, with variables of type
 int; the rest is `NOT_CHECKED`, as is a witness without input values. Its result is not written into a score table.
+
+Measured the same day: `ACCEPTED` on the five; on the two written wrong, for two programs that end on every input,
+`REJECTED` with 93 of 94 choices of input values and never `ACCEPTED` (with 2147483647 for both inputs of
+`not-03.c` the program runs 2^31 - 1 rounds, and the script stops at 1,000,000: `NOT_CHECKED`). Of all 452
+violation witnesses of that run it accepts 13 and rejects none; 438 programs use C it does not know, and for one
+it has too few input values.
 
 **3, why UAutomizer 0.3.2 leaves five right witnesses undecided** (`and-05-false`, `not-02`, `or-04`, `or-05`,
 `or-05-false` of `termination-bwb`; the files named are of `ultimate-pa/ultimate` at c425bfe6, which that release
