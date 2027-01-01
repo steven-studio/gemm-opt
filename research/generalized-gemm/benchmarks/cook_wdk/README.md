@@ -1061,21 +1061,30 @@ Of the 32 tasks above 4 have no answer. They are converted; it is the analysis t
   without an answer. With the bound `rec1(y) <= max(y, 0)` written into the C programs by hand both
   are proven, in 5 min 22 s and 5 min 58 s; nothing here finds that bound.
 
-What the rows and the wider `slice` change, on the 2148 tasks with the termination
-property and with the options of `formal_run.sh`: both converters on every task, and the driver on
-each file that is another one (900 s of CPU time and 6 GB a task, and `GG_TERM_BIT_INVARIANTS` not
-set, which `formal_run.sh` sets). These are trials, not a formal run, and one has to come before
-the numbers are used:
+What the rows and the wider `slice` change, on the 2148 tasks with the termination property and
+with the options of `formal_run.sh` (both converters on every task, not a formal run): 62 are other
+files now. The other 2086 are as before, 5 with a table of a function of two arguments among them.
 
-| | tasks | had an answer | have one | queries, over those that had one |
-|---|---|---|---|---|
-| a loop now, a table before | 23 | 22 | 23 | 5828, now 320 |
-| a table still, with other rows | 39 | 29 | 30 | 14618, now 14630 |
+Those 62 in a formal run of 2027-01-01, by `formal_run.sh` itself (`convert.py` with the sha256
+ff361f5d…f511a067; 900 s of CPU time and 15 GB a task, 2 at a time). What they had before is from
+the two formal runs above:
 
-The other 2086 are as before, 5 with a table of a function of two arguments among them. New are
-`id2_b3_o2`, proven, and `NestedRecursion_1a-2`, refuted. No answer is lost, and none is against
-the expected one. UAutomizer 0.3.2 confirms the witness for `NestedRecursion_1a-2`, and says
-"unknown" of the one for `id2_b3_o2`.
+| | tasks | had an answer | proven | refuted | unknown | against the expected answer | queries, over those that had an answer |
+|---|---|---|---|---|---|---|---|
+| a loop now, a table before | 23 | 22 | 23 | | | 0 | 5828, now 320 |
+| a table still, with other rows | 39 | 29 | 27 | 3 | 9 | 0 | 14618, now 14630 |
+| together | 62 | 51 | 50 | 3 | 9 | 0 | 20446, now 14950 |
+
+53 have an answer where 51 had. New are `id2_b3_o2`, proven, and `NestedRecursion_1a-2`, refuted. No
+answer is lost, and the 9 unknown were unknown before, for the same reasons. By verdict that is 103
+points on these tasks where there were 100 (102 by the rule of SV-COMP, which counts an answer false
+only with a confirmed witness). The 62 tasks took 3088 s of CPU time together, the longest 349 s
+without an answer.
+
+UAutomizer 0.3.2 confirms the witness for `NestedRecursion_1a-2`, and says "unknown" of the one for
+`id2_b3_o2`. Of all 53 it confirms 37 of the 50 for `true` and 2 of the 3 for `false`. It says
+"unknown" of 8, ran out of its 7 GB on 5, and out of its 90 s of CPU time on 1
+(`NestedRecursion_2b`). It rejects none.
 
 A function of two arguments keeps its rows. With such a row for each of the two, tried on three
 tasks, `Ackermann-2` loses its proof (1152 queries; then none in 2512), `Ackermann02` gets one
