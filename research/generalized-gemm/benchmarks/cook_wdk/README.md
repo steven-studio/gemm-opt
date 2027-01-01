@@ -366,6 +366,17 @@ anything else:
    is nothing left to convert: `termination-bwb/reverse-bits1.i` of sv-benchmarks declares
    `__VERIFIER_nondet_int` so, its `main` is in LLVM IR one call and `unreachable`, and it
    was converted to a function that only returns.
+   A pure input that is declared so is no longer refused (since 2027-01-01, `inputs_return`).
+   The list of pure inputs says that it returns a value, as SV-COMP's rules say of
+   `__VERIFIER_nondet_X` ("can be assumed to return an arbitrary value of the indicated
+   type"), so clang is given the file with `noreturn` taken out of the attributes after the
+   parameters of that function, spaces in its place. What is converted is the program without
+   the attribute, to the byte, and a note in `conversion.tsv` says so. No other function
+   loses it, and where it is written in another way (before the name, as `_Noreturn`, by a
+   macro) the call is refused as before. Of the 2148 termination tasks of SV-COMP 2026 one
+   has such an input, `reverse-bits1.i`: refused before, now `PROVEN_TERMINATING` after 0.95 s
+   of CPU time, in a formal run of 2027-01-01 by `formal_run.sh` itself (`convert.py` with the
+   sha256 b98d99d5…e663472d; 900 s of CPU time and 15 GB a task).
    `abort` and `__assert_fail` (glibc: it writes the message and calls `abort`) are not
    taken to end the run in a file that names `signal`, `sigaction` or another function
    that sets a handler (C11 7.22.4.1: "unless the signal SIGABRT is being caught and the
