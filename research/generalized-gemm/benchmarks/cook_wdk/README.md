@@ -374,8 +374,9 @@ anything else:
    the attribute, to the byte, and a note in `conversion.tsv` says so. No other function
    loses it, and where it is written in another way (before the name, as `_Noreturn`, by a
    macro) the call is refused as before. Of the 2148 termination tasks of SV-COMP 2026 one
-   has such an input, `reverse-bits1.i`: refused before, now `PROVEN_TERMINATING` (a trial
-   with the options of the formal runs, not a formal run).
+   has such an input, `reverse-bits1.i`: refused before, now `PROVEN_TERMINATING` after 0.95 s
+   of CPU time, in a formal run of 2027-01-01 by `formal_run.sh` itself (`convert.py` with the
+   sha256 b98d99d5…e663472d; 900 s of CPU time and 15 GB a task).
    `abort` and `__assert_fail` (glibc: it writes the message and calls `abort`) are not
    taken to end the run in a file that names `signal`, `sigaction` or another function
    that sets a handler (C11 7.22.4.1: "unless the signal SIGABRT is being caught and the
