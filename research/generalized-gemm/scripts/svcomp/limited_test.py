@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Tests of limited.py and of validate_uautomizer.py: the limits hold for processes the command
-starts, not for the command alone. No validator and no JVM is needed (a stand-in program plays
-UAutomizer): python3 limited_test.py
+"""Tests of limited.py, validate_uautomizer.py and validate_cpachecker.py: the limits hold for processes
+the command starts, not for the command alone. No validator and no JVM is needed (a stand-in program
+plays UAutomizer, another one CPAchecker): python3 limited_test.py
 
 They need what limited.py needs: cgroup v2 and `systemd-run --user --scope -p Delegate=yes`.
 Where that is not there the tests are SKIPPED and say so; with GG_REQUIRE_LIMITS=1 they fail
@@ -12,6 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LIMITED = os.path.join(HERE, "limited.py")
 sys.path.insert(0, HERE)
 import score  # noqa: E402
+import validate_cpachecker as cpachecker  # noqa: E402
 spec = importlib.util.spec_from_file_location("run", os.path.join(HERE, "../../benchmarks/cook_wdk/run.py"))
 RUN = importlib.util.module_from_spec(spec); spec.loader.exec_module(RUN)
 FORK4 = "for i in 1 2 3 4; do (while :; do :; done) & done; wait"   # four processes, each busy
@@ -25,8 +26,12 @@ def put(path, text, mode=None):
 
 
 def load(path):
+    return json.loads(read(path))
+
+
+def read(path):
     with open(path) as f:
-        return json.load(f)
+        return f.read()
 
 
 def available():
@@ -177,6 +182,83 @@ class Validator(unittest.TestCase):
 
     def test_no_result(self):
         self.assertEqual(self.validate("echo nothing\n")[0][-1], "NO_RESULT")
+
+
+class Cpachecker(unittest.TestCase):
+    """validate_cpachecker.py with a stand-in for CPAchecker. What it prints is a line of CPAchecker 4.2.2."""
+    setUp = Limits.setUp
+    CONFIRMS = "echo 'Verification result: FALSE. Property violation (termination) found by chosen configuration.'\n"
+
+    def install(self, d, body):
+        """The stand-in in d/cpachecker, and the start of a command that knows it by its hash."""
+        tool, java = os.path.join(d, "cpachecker"), os.path.join(d, "java")
+        os.makedirs(os.path.join(tool, "bin")); os.makedirs(java)
+        put(os.path.join(java, "java"), "#!/bin/sh\necho a stand-in for java\n", 0o755)
+        put(os.path.join(tool, "bin", "cpachecker"), "#!/bin/bash\n" + body, 0o755)
+        return tool, [sys.executable, os.path.join(HERE, "validate_cpachecker.py"), "--cpachecker", tool, "--java-bin", java,
+                      "--release-sha256", cpachecker.tree(tool)[1]]
+
+    def validate(self, body, *flags, kind="violation", model="LP64", before=lambda tool, out: None):
+        """(the lines it prints, the record of the limits, what the stand-in printed)"""
+        with tempfile.TemporaryDirectory() as d:
+            tool, command = self.install(d, body)
+            files, out = [os.path.join(d, f) for f in ("w.yml", "p.c", "t.prp")], os.path.join(d, "out")
+            for f in files:
+                put(f, "")
+            before(tool, out)
+            left = sorted(os.listdir(out)) if os.path.exists(out) else []
+            p = subprocess.run(command + [*flags, *files, model, kind, out], capture_output=True, text=True)
+            record, output = os.path.join(out, "limits.json"), os.path.join(out, "output.txt")
+            new = os.path.exists(record) and not left
+            return p.stdout.strip().splitlines(), load(record) if new else None, read(output) if new else ""
+
+    def test_a_confirmation_within_the_limits_of_the_competition(self):
+        lines, r, printed = self.validate("echo \"$JAVA $@\"\n" + self.CONFIRMS)
+        self.assertEqual(lines[-1], "FALSE(TERM)")
+        self.assertEqual(r["limits"], {"cpu_seconds": 90.0, "wall_seconds": 180.0, "memory_bytes": 7000000000, "cores": 2})
+        for said in ("/java/java --violation-witness-validation ", " --witness /", "/w.yml --timelimit 90s ", "/t.prp --64 /", "/p.c\n"):
+            self.assertIn(said, printed)
+        self.assertIn(" --32 ", self.validate("echo \"$@\"\n", model="ILP32")[2])
+
+    def test_another_installation_is_not_run(self):
+        changes = (lambda tool, out: put(os.path.join(tool, "added"), ""), lambda tool, out: os.remove(os.path.join(tool, "bin", "cpachecker")),
+                   lambda tool, out: put(os.path.join(tool, "bin", "cpachecker"), "#!/bin/bash\n" + self.CONFIRMS + "# changed\n", 0o755))
+        for before in changes:
+            lines, record, _ = self.validate(self.CONFIRMS, before=before)
+            self.assertTrue(lines[-1].startswith("NOT_RUN ("), lines)
+            self.assertIsNone(record)
+
+    def test_what_an_earlier_validation_left_is_not_a_result(self):
+        def earlier(tool, out):
+            os.makedirs(out); put(os.path.join(out, "output.txt"), "Verification result: FALSE. Property violation (termination) found\n")
+        self.assertEqual(self.validate("echo 'Verification result: UNKNOWN, incomplete analysis.'\n", before=earlier)[0][-1],
+                         "NOT_RUN (the directory of the validation is not new)")
+
+    def test_a_correctness_witness_is_not_given_to_it(self):
+        self.assertTrue(self.validate("echo 'Verification result: TRUE. No property violation found.'\n", kind="correctness")[0][-1].startswith("NOT_RUN ("))
+
+    def test_a_result_printed_by_a_run_over_a_limit_is_not_a_result(self):
+        lines, r, _ = self.validate(self.CONFIRMS + FORK4 + "\n", "--cpu", "1")
+        self.assertEqual((lines[-1], r["terminated_by"]), ("TIMEOUT (CPU limit)", "cpu"))
+        grows = f"{sys.executable} -c 'b = bytearray(300 << 20)\nfor i in range(0, len(b), 4096): b[i] = 1'\n"
+        self.assertEqual(self.validate(self.CONFIRMS + grows, "--memory", "100MiB")[0][-1], "OUT_OF_MEMORY")
+
+    def test_what_it_says_and_what_confirms(self):
+        for said, result in (("TRUE. No property violation found by chosen configuration.", "TRUE"), ("UNKNOWN, incomplete analysis.", "UNKNOWN"),
+                             ("FALSE. Property violation (unreach-call) found by chosen configuration.",
+                              "FALSE, of another property:. Property violation (unreach-call) found by chosen configuration."), (None, "NO_RESULT")):
+            last = self.validate(f"echo 'Verification result: {said}'\n" if said else "echo nothing\n")[0][-1]
+            self.assertEqual(last, result)
+            self.assertFalse(score.confirmed({"answer": "false", "validation": "", "second_validation": last + " (exit 0)"}))
+
+    def test_describe_says_whether_it_is_the_release(self):
+        with tempfile.TemporaryDirectory() as d:
+            tool, command = self.install(d, "echo 'CPAchecker 4.2.2 (a stand-in)'\n")
+            p = subprocess.run(command + ["describe"], capture_output=True, text=True)
+            said = json.loads(p.stdout)
+            self.assertEqual((p.returncode, said["files"], said["is_the_release_expected"]), (0, 1, True))
+            p = subprocess.run(command[:-2] + ["describe"], capture_output=True, text=True)   # compared with the real release
+            self.assertEqual((p.returncode, json.loads(p.stdout)["sha256_expected"]), (1, cpachecker.RELEASE))
 
 
 class Tasks(unittest.TestCase):

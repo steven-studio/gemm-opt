@@ -301,6 +301,11 @@ add_test(NAME generalized-gemm-svcomp-limits COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/svcomp/limited_test.py")
 # Exit code 77: every test was skipped, nothing was tested; ctest then says Skipped, not Passed.
 set_tests_properties(generalized-gemm-svcomp-limits PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+# A violation witness checked by running the program on given input values: no prover, no validator.
+# Exit code 77: no PyYAML, nothing was tested.
+add_test(NAME generalized-gemm-svcomp-replay COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scripts/svcomp/replay_witness_test.py")
+set_tests_properties(generalized-gemm-svcomp-replay PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
 add_test(NAME generalized-gemm-convert-signed-overflow
   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/cook_wdk/convert_test.py")
 

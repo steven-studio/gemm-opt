@@ -1,0 +1,28 @@
+- entry_type: "violation_sequence"
+  metadata:
+    format_version: "2.1"
+    uuid: "5a5e5c39-859b-4349-9af6-987c399b81f4"
+    creation_time: "2026-12-28T20:21:53Z"
+    producer:
+      name: "gemm-opt"
+      version: "b4d4f2d"
+      description: "WRONG ON PURPOSE: the program terminates"
+    task:
+      input_files:
+        - "not-03.c"
+      input_file_hashes:
+        "not-03.c": "285cff35709023846a1bd954129c82df7d866d184fde57b9e9aa336ce7a9f9b8"
+      specification: "CHECK( init(main()), LTL(F end) )"
+      data_model: "LP64"
+      language: "C"
+  content:
+    - segment:
+        - waypoint:
+            type: "branching"
+            constraint:
+              value: "true"
+            location:
+              file_name: "not-03.c"
+              line: 17
+              column: 5
+            action: "cycle"

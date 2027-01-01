@@ -9,6 +9,7 @@ CLANG = "/usr/lib/llvm-18/bin"
 sys.path.insert(0, HERE)
 import provenance  # noqa: E402
 import score  # noqa: E402
+import validate_cpachecker as cpachecker  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("run", os.path.join(HERE, "../../benchmarks/cook_wdk/run.py"))
 run = importlib.util.module_from_spec(spec); spec.loader.exec_module(run)
@@ -221,6 +222,141 @@ class Launch(unittest.TestCase):
                                 "--jobs", "1", "--task-memory", "100000GB", "A=" + os.path.join(d, "*.yml")], capture_output=True, text=True)
             self.assertEqual(p.returncode, 2)
             self.assertIn("the machine has", p.stderr)
+
+
+# A validator with the interface of validate_uautomizer.py: says what the witness file has for its NAME.
+STAND_IN = """import json, os, sys
+name, witness, program, prp, model, kind, out = sys.argv[1:]
+open(os.path.join(out, "limits.json"), "x").write(json.dumps({"terminated_by": "", "cpu_seconds": 1.5, "wall_seconds": 2.5, "peak_memory_bytes": 7}))
+print(name, model, kind, os.path.basename(program))
+print(json.load(open(witness))[name])
+"""
+
+
+class SecondValidator(unittest.TestCase):
+    """revalidate.py --second-validator and --task, with stand-ins for both validators."""
+    TASKS = {  # expected, our answer, the result in the run, what the first and the second say now
+        "a": ("false", "REFUTED_NONTERMINATING", "UNKNOWN (exit 0)", "UNKNOWN", "FALSE(TERM)"),
+        "b": ("false", "REFUTED_NONTERMINATING", "FALSE(TERM) (exit 0)", "FALSE(TERM)", "never asked"),
+        "c": ("false", "REFUTED_NONTERMINATING", "UNKNOWN (exit 0)", "TIMEOUT (CPU limit)", "UNKNOWN"),
+        "d": ("true", "PROVEN_TERMINATING", "TRUE (exit 0)", "UNKNOWN", "NOT_RUN (violation witnesses only)"),
+        "e": ("true", "REFUTED_NONTERMINATING", "UNKNOWN (exit 0)", "UNKNOWN", "FALSE(TERM)"),   # our answer is wrong
+        "f": ("true", "UNKNOWN", "", None, None)}
+
+    def finished(self, d):
+        """A finished run as revalidate.py reads it: one subset, six tasks, five witnesses."""
+        run_dir = os.path.join(d, "run"); os.makedirs(os.path.join(run_dir, "provenance")); os.makedirs(os.path.join(run_dir, "A"))
+        put = lambda path, text: open(path, "x").write(text)
+        rows, tasks = [], ["\t".join(("subset", "task", "source", "source_sha256", "data_model", "witness_file"))]
+        for name, (expected, outcome, before, first, second) in self.TASKS.items():
+            source, witness = os.path.join(d, name + ".c"), os.path.join("A", name + ".yml") if first else ""
+            put(source, name)
+            kind = "" if not first else "violation" if "REFUTED" in outcome else "correctness"
+            if first:
+                put(os.path.join(run_dir, witness), json.dumps({"first": first, "second": second}))
+            rows.append(score.row_of("A", f"x/{name}.c", expected, {"outcome": outcome, "seconds": "1", "reason": ""},
+                                     {**dict.fromkeys(score.WITNESS, ""), "witness": kind, "validation": before}))
+            tasks.append("\t".join(("A", f"x/{name}.c", source, provenance.sha256(source), "LP64", witness)))
+        put(os.path.join(run_dir, "scored.tsv"), "\t".join(score.COLUMNS + score.WITNESS) + "\n" + "".join(score.line(r) for r in rows))
+        put(os.path.join(run_dir, "provenance", "tasks.tsv"), "\n".join(tasks) + "\n")
+        put(os.path.join(run_dir, "provenance", "manifest.json"), json.dumps({"git": {"repository": {"commit": "the commit of the run"}}}))
+        put(os.path.join(run_dir, "SHA256SUMS"), "".join(f"{provenance.sha256(os.path.join(run_dir, f))}  {f}\n" for f in provenance.files_of(run_dir)))
+        put(os.path.join(d, "the.prp"), "the property"); put(os.path.join(d, "stand_in.py"), STAND_IN)
+        return run_dir
+
+    def again(self, d, run_dir, *flags, second=True):
+        new, asks = os.path.join(d, "new"), f"{sys.executable} {os.path.join(d, 'stand_in.py')} "
+        before = {f: provenance.sha256(os.path.join(run_dir, f)) for f in provenance.files_of(run_dir)}
+        p = subprocess.run([sys.executable, os.path.join(HERE, "revalidate.py"), run_dir, new, "--property", os.path.join(d, "the.prp"), "--jobs", "1", "--cores", "1",
+                            "--validator", asks + "first", *(["--second-validator", asks + "second"] if second else []), *flags], capture_output=True, text=True)
+        self.assertEqual({f: provenance.sha256(os.path.join(run_dir, f)) for f in provenance.files_of(run_dir)}, before)   # the run is only read
+        return new, p
+
+    def test_the_second_is_asked_where_the_first_does_not_confirm(self):
+        with tempfile.TemporaryDirectory() as d:
+            new, p = self.again(d, self.finished(d))
+            self.assertEqual(p.returncode, 0, p.stderr)
+            head, rows = score.table(os.path.join(new, "validations.tsv"))
+            self.assertEqual([(r["task"][2], r["in_the_run"], r["now"], r["second_now"], r["confirmed_by"]) for r in rows], [
+                ("a", "UNKNOWN (exit 0)", "UNKNOWN (exit 0)", "FALSE(TERM) (exit 0)", "the second"), ("b", "FALSE(TERM) (exit 0)", "FALSE(TERM) (exit 0)", "", "the first"),
+                ("c", "UNKNOWN (exit 0)", "TIMEOUT (CPU limit) (exit 0)", "UNKNOWN (exit 0)", "none"),
+                ("d", "TRUE (exit 0)", "UNKNOWN (exit 0)", "NOT_RUN (violation witnesses only) (exit 0)", "none"), ("e", "UNKNOWN (exit 0)", "UNKNOWN (exit 0)", "FALSE(TERM) (exit 0)", "the second")])
+            self.assertEqual([(r["cpu_seconds"], r["second_cpu_seconds"]) for r in rows], [("1.5", "1.5"), ("1.5", "")] + [("1.5", "1.5")] * 3)
+            self.assertEqual(sorted(n for n in os.listdir(os.path.join(new, "A")) if n.endswith(".second-validation")), [n + ".second-validation" for n in "acde"])
+            said = open(os.path.join(new, "A", "a.second-validation.txt")).read()
+            self.assertIn("second LP64 violation a.c\nFALSE(TERM)\n", said)
+            head, rows = score.table(os.path.join(new, "scored.tsv"))
+            self.assertEqual(head, score.COLUMNS + score.WITNESS + ["second_validation"])
+            self.assertEqual([r["second_validation"] for r in rows], ["FALSE(TERM) (exit 0)", "", "UNKNOWN (exit 0)", "NOT_RUN (violation witnesses only) (exit 0)", "FALSE(TERM) (exit 0)", ""])
+            record = json.load(open(os.path.join(new, "revalidation.json")))
+            self.assertEqual((record["validator"][-1], record["second_validator"][-1], record["tasks"], record["witnesses"]), ("first", "second", None, 5))
+            self.assertEqual(provenance.check_sums(new)[1], [])
+            # one confirmation is enough, and it takes no penalty away: a is counted, c is not, and the wrong answer e stays
+            score.derive(os.path.join(new, "scored.tsv"), os.path.join(d, "t"))
+            answers = [r["answer"] for r in score.table(os.path.join(d, "t", "official-rule.tsv"))[1]]
+            self.assertEqual(answers, ["false", "false", "unknown", "true", "false", "unknown"])
+            self.assertIn("witnesses the second validator confirmed and the first did not: {'correct false': 1, 'wrong false': 1}\n",
+                          open(os.path.join(d, "t", "summary.txt")).read())
+
+    def test_without_a_second_validator_the_tables_are_as_they_were(self):
+        with tempfile.TemporaryDirectory() as d:
+            new, p = self.again(d, self.finished(d), second=False)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            head, rows = score.table(os.path.join(new, "validations.tsv"))
+            self.assertEqual(head, ["subset", "task", "witness", "in_the_run", "now", "ended_by", "cpu_seconds", "wall_seconds", "peak_memory_bytes", "cpus"])
+            head, rows = score.table(os.path.join(new, "scored.tsv"))
+            self.assertEqual(head, score.COLUMNS + score.WITNESS)
+            self.assertEqual([r["validation"] for r in rows], ["UNKNOWN (exit 0)", "FALSE(TERM) (exit 0)", "TIMEOUT (CPU limit) (exit 0)", "UNKNOWN (exit 0)", "UNKNOWN (exit 0)", ""])
+
+    def test_the_witnesses_of_some_tasks(self):
+        with tempfile.TemporaryDirectory() as d:
+            run_dir = self.finished(d)
+            new, p = self.again(d, run_dir, "--task", "x/a.c", "--task", "x/c.c")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual([r["task"] for r in score.table(os.path.join(new, "validations.tsv"))[1]], ["x/a.c", "x/c.c"])
+            rows, old = score.table(os.path.join(new, "scored.tsv"))[1], score.table(os.path.join(run_dir, "scored.tsv"))[1]
+            self.assertEqual([r["validation"] for r in rows], ["UNKNOWN (exit 0)", "FALSE(TERM) (exit 0)", "TIMEOUT (CPU limit) (exit 0)", "TRUE (exit 0)", "UNKNOWN (exit 0)", ""])
+            self.assertEqual([r["second_validation"] for r in rows], ["FALSE(TERM) (exit 0)", "", "UNKNOWN (exit 0)", "", "", ""])
+            for r, o in zip(rows, old):
+                if r["task"] not in ("x/a.c", "x/c.c"):
+                    self.assertEqual({k: r[k] for k in o}, o)                     # the rows of the others are those of the run
+            self.assertEqual(json.load(open(os.path.join(new, "revalidation.json")))["tasks"], ["x/a.c", "x/c.c"])
+
+    def test_what_it_refuses_before_it_makes_a_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            run_dir = self.finished(d)
+            os.makedirs(os.path.join(d, "other")); shutil.copy(os.path.join(d, "stand_in.py"), os.path.join(d, "other"))
+            for flags, why in ((["--task", "x/no-such.c"], "has no witness for: x/no-such.c"), (["--task", "x/f.c"], "has no witness for: x/f.c"),
+                               (["--task", "x/a.c", "--limit", "1"], "--limit or --task, not both"),
+                               (["--second-validator", f"{sys.executable} {os.path.join(d, 'other', 'stand_in.py')} second"], "two scripts of one name")):
+                new, p = self.again(d, run_dir, *flags)
+                self.assertNotEqual(p.returncode, 0); self.assertIn(why, p.stderr)
+                self.assertFalse(os.path.exists(new))
+
+    def test_what_cpachecker_prints(self):   # lines of CPAchecker 4.2.2, 2027-01-01, the paths shortened
+        loads = "Loading analysis {} from file /c/config/components/violationWitnessValidation-termination-{}.properties ... (RestartAlgorithm.run, INFO)\n"
+        result = "\nVerification result: FALSE. Property violation (termination) found by chosen configuration.\n"
+        text = loads.format(1, "to-reachability") + loads.format(2, "inspection") + loads.format(3, "replay")
+        self.assertEqual((cpachecker.result_of(text + result), cpachecker.step_of(text + result)), ("FALSE(TERM)", "step 3, violationWitnessValidation-termination-replay"))
+        self.assertEqual((cpachecker.result_of(text), cpachecker.step_of("")), ("NO_RESULT", "no step named"))
+        self.assertEqual(cpachecker.result_of("a line that says Verification result: FALSE. Property violation (termination)\n"), "NO_RESULT")
+
+    def test_the_hash_of_an_installation_is_of_every_file_and_its_name(self):
+        with tempfile.TemporaryDirectory() as outside:
+            d = os.path.join(outside, "tree"); os.makedirs(os.path.join(d, "lib"))
+            for name in ("a", "../same-as-a", "lib/b"):
+                open(os.path.join(d, name), "w").write("2" if name == "lib/b" else "1")
+            lines = "".join(f"{hashlib.sha256(text).hexdigest()}  {name}\n" for text, name in ((b"1", "a"), (b"2", "lib/b")))
+            files, first = cpachecker.tree(d)
+            self.assertEqual((files, first), (2, hashlib.sha256(lines.encode()).hexdigest()))
+            by_hand = subprocess.run("find . -type f -printf '%P\\n' | LC_ALL=C sort | xargs -d '\\n' sha256sum | sha256sum", shell=True, cwd=d, capture_output=True, text=True)
+            self.assertEqual(by_hand.stdout.split()[0], first)                       # the command its head gives
+            seen = {first}
+            for change in (lambda: (os.remove(os.path.join(d, "a")), os.symlink("../same-as-a", os.path.join(d, "a"))),  # a link is not the file it points to
+                           lambda: os.rename(os.path.join(d, "a"), os.path.join(d, "c")), lambda: open(os.path.join(d, "lib", "b"), "w").write("3"),
+                           lambda: os.remove(os.path.join(d, "lib", "b"))):
+                change(); seen.add(cpachecker.tree(d)[1])
+            self.assertEqual(len(seen), 5)
 
 
 class Sums(unittest.TestCase):
