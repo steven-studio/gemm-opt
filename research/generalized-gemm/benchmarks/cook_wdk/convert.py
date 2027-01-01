@@ -64,7 +64,9 @@ One MLIR function @wdk_<name> per C file, from its main(). What the conversion d
     (reach_error). What is then not said: that the assertion failed. Only that the run
     ended there. A call to any other function declared noreturn is refused: the attribute
     says that the function does not come back, not that the process ends, and clang has
-    already dropped what the program does after the call.
+    already dropped what the program does after the call. Not so a pure input: the list
+    says that it returns a value, so clang is given the file without the attribute of its
+    declaration (inputs_return).
     A local of an inlined function is refused where main uses it outside its lifetime,
     reads it before the function has written it, or lets its address go where it is not
     followed (check_lifetimes, on the llvm.lifetime markers of LLVM's inliner).
@@ -119,6 +121,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 
 class Refused(Exception):
@@ -279,6 +282,29 @@ def declared_noreturn(text):
     groups = noreturn_groups(text)
     return {m.group(1) for m in re.finditer(r"^declare [^@]*@([-\w.$]+)\(.*\)(.*)$", text, re.M)
             if "noreturn" in m.group(2).split() or groups & set(m.group(2).split())}
+
+
+# A function and the attributes written after its parameters, int f(void) __attribute__((noreturn));
+# these are its own (GCC: they apply to the declared function). Strings and comments are matched
+# first, so that nothing in one is taken for a declaration.
+ATTRIBUTES = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*.*?\*/'
+                        r'|\b(\w+)\s*\([^()"]*\)((?:\s*__attribute__\s*\(\([^;{}"]*?\)\))+)', re.S)
+
+
+def inputs_return(text, functions):
+    """The C text with noreturn taken out of the attributes of these functions, spaces in its
+    place: everything else stays as it is and where it is. For pure inputs that are declared so
+    (extern int __VERIFIER_nondet_int () __attribute__ ((__noreturn__)); in termination-bwb/
+    reverse-bits1 of sv-benchmarks). Whoever lists a pure input says that it returns a value, as
+    SV-COMP's rules do of theirs ("can be assumed to return an arbitrary value of the indicated
+    type"), and the attribute says that it does not: the list is what holds. Written in another
+    way (before the name, as _Noreturn, by a macro) the attribute stays, and the call is refused."""
+    def without(m):
+        if m.group(1) not in functions:
+            return m.group(0)
+        plain = re.sub(r"\b(?:noreturn|__noreturn__)\b", lambda word: " " * len(word.group(0)), m.group(2))
+        return m.group(0)[:m.start(2) - m.start(0)] + plain
+    return ATTRIBUTES.sub(without, text)
 
 
 def not_an_ender(text, name, listed=PURE_INPUTS):
@@ -3235,7 +3261,12 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
             mutual="inline", returns="slice", stack="tabled"):
     base = os.path.splitext(os.path.basename(path))[0]
     name = "wdk_" + re.sub(r"[^\w]", "_", base)
-    def clang(std, level=("-O0", "-Xclang", "-disable-O0-optnone")):
+    def clang(std, level=("-O0", "-Xclang", "-disable-O0-optnone"), text=None):
+        if text is not None:        # what clang reads in place of the file, under the file's name
+            with tempfile.NamedTemporaryFile("w", encoding="latin-1", newline="") as other:
+                other.write(text)
+                other.flush()
+                return clang(std + ["-Xclang", "-remap-file", "-Xclang", f"{path};{other.name}"], level)
         return run([os.path.join(clang_dir, "clang"), "--target=i386-pc-windows-msvc"] + std
                    + (["-fwrapv"] if overflow == "wrap" else []) + list(level) +
                    ["-fno-discard-value-names",
@@ -3250,13 +3281,20 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
         # Neither has C11's leave to assume that a loop ends.
         std = ["-std=gnu99", "-Wno-error=implicit-function-declaration", "-Wno-error=implicit-int"]
         o0 = clang(std)
+    text, back = None, set()
+    while found := {n for n in declared_noreturn(o0) if pure_input(n, "", listed)[0]} - back:
+        back |= found       # once more after that: what clang had dropped may call another one
+        with open(path, encoding="latin-1", newline="") as f:
+            text = inputs_return(f.read(), back)
+        o0 = clang(std, text=text)
+    back -= declared_noreturn(o0)
     taken = OWN_NAMES.search(o0)
     if taken:       # __asm__("rs.no.row"): a call of it would be taken for the end of the run
         raise Refused(f"{taken.group(0)}: a name that has a meaning of its own here (tabled_stack, opt_keeping_ends)")
     outside_main(o0)
     no_volatile(o0)
     # the same file once more, only for where the scope of each local starts and ends
-    check_scopes(clang(std, ("-O1", "-Xclang", "-disable-llvm-passes")))
+    check_scopes(clang(std, ("-O1", "-Xclang", "-disable-llvm-passes"), text))
     ended = 0
     if calls == "inline":
         defined = len(functions_of(o0)) - 1
@@ -3274,6 +3312,8 @@ def convert(path, clang_dir, nondet, keep=None, listed=PURE_INPUTS, overflow="wr
                 still = sorted(calls_itself(o0))
         o0, ended = inline_calls(o0, clang_dir, listed)
     prepared, notes = prepare(o0, nondet, listed)
+    if back:
+        notes.append(f"noreturn: taken out of the declaration of {', '.join(sorted(back))}, on the list of pure inputs")
     if calls == "inline" and (defined or ended):
         notes.append(f"calls: {defined} functions beside main defined in the file, inlined where not "
                      f"recursive; {ended} calls that end the run made a return")
@@ -3389,7 +3429,7 @@ def main():
                          "body is put in its place (LLVM's inliner; a recursive function is still "
                          "refused), and a call that ends the run (abort, exit, _Exit, __assert_fail, and a "
                          "function that only calls one of them) is main's return; a call to any other "
-                         "function declared noreturn is refused")
+                         "function declared noreturn is refused, unless it is a pure input (it returns)")
     ap.add_argument("--recursion", choices=["refuse", "loop"], default="refuse",
                     help="with --calls=inline. refuse: a function that calls itself is not inlined, "
                          "and its call is refused. loop: it is first given to LLVM's tail call "

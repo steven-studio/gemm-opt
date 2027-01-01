@@ -305,6 +305,7 @@ class Calls(unittest.TestCase):
     def test_a_pure_input_declared_noreturn_is_refused(self):
         # termination-bwb/reverse-bits1.i: extern int __VERIFIER_nondet_int() __attribute__((__noreturn__));
         # clang -O0: main is this call and unreachable, the loops of the program are not there
+        # (what convert() gives clang instead, so that they are: InputsDeclaredNoreturn)
         self.assertNotIn("__VERIFIER_nondet_int", convert.run_enders(REVERSE_BITS1))
         self.refused(REVERSE_BITS1, "__VERIFIER_nondet_int", "pure input", "clang has dropped",
                      listed=("nondet", "__VERIFIER_nondet_*"))
@@ -779,6 +780,136 @@ class PureInputs(unittest.TestCase):
 
     def test_a_star_elsewhere_is_a_letter(self):
         self.assertEqual(convert.pure_input("ab", "", ("a*b",))[0], False)
+
+
+IN = "__VERIFIER_nondet_int"
+COUNTS_DOWN = "int main(void) { int x = __VERIFIER_nondet_int(); while (x > 0) x = x - 1; return 0; }\n"
+NORETURN_NOTE = f"noreturn: taken out of the declaration of {IN}, on the list of pure inputs"
+
+
+@unittest.skipUnless(os.path.exists("/usr/lib/llvm-18/bin/clang"), "no clang of LLVM 18")
+class InputsDeclaredNoreturn(unittest.TestCase):
+    """A pure input returns a value, also where the program declares it noreturn, as
+    termination-bwb/reverse-bits1 of sv-benchmarks does: what is converted is the program
+    without the attribute, to the byte. Nothing else in the file loses it."""
+
+    def convert(self, source, listed=("nondet", "__VERIFIER_nondet_*"), name="t.c", **more):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "header.h"), "w") as f:
+                f.write("#define START 5\n")
+            path = os.path.join(d, name)
+            with open(path, "wb") as f:
+                f.write(source.encode("latin-1"))
+            return convert.convert(path, "/usr/lib/llvm-18/bin", "call", listed=listed, **{"overflow": "stop", "calls": "inline", **more})
+
+    def refused(self, source, *words, **more):
+        with self.assertRaises(convert.Refused) as raised:
+            self.convert(source, **more)
+        for word in words:
+            self.assertIn(word, str(raised.exception))
+
+    def as_without(self, source, plain, note=NORETURN_NOTE, **more):
+        """plain: the program without the attribute, or what is made of it"""
+        name, text, notes, params = self.convert(source, **more)
+        self.assertEqual(notes.count(note), 1, source)
+        self.assertEqual((name, text, [n for n in notes if n != note], params),
+                         self.convert(plain, **more) if isinstance(plain, str) else plain, source)
+        return text
+
+    def test_the_program_is_the_one_without_the_attribute(self):
+        plain = f"extern int {IN} ();\n" + COUNTS_DOWN
+        for more in ({}, {"name": "t.i"}, {"overflow": "wrap"}):
+            made = self.convert(plain, **more)
+            self.assertIn("arith.cmpi sgt", made[1])        # the loop is there
+            for declaration in (f"extern int {IN} () __attribute__ ((__noreturn__));",       # as in reverse-bits1
+                                f"int {IN}(void) __attribute__((noreturn));",
+                                f"int {IN}(void)__attribute__((nothrow,noreturn,cold));",
+                                f"extern int {IN} (void) __attribute__ ((__nothrow__ , __leaf__)) __attribute__ ((__noreturn__));",
+                                f"extern int {IN} (void)\n     __attribute__ ((\n       __noreturn__ ));",
+                                f"int {IN}(void);\nint {IN}(void) __attribute__((noreturn));\nint {IN}(void);",
+                                f"int a(void), {IN}(void) __attribute__((noreturn)), b(void);"):
+                self.as_without(declaration + "\n" + COUNTS_DOWN, made, **more)
+        self.as_without(plain.replace(" ();", " () __attribute__ ((__noreturn__));"), plain, calls="refuse")
+
+    def test_an_input_that_is_only_called_after_another_one(self):
+        # clang drops what follows the first call, here with the declaration of what is called there:
+        # that the second does not return either is seen once the first does
+        main = f"int main(void) {{ int x; {IN}(); x = __VERIFIER_nondet_uchar(); while (x > 0) x = x - __VERIFIER_nondet_uchar(); return 0; }}\n"
+        declare = f"int {IN}(void) %s;\nunsigned char __VERIFIER_nondet_uchar(void) %s;\n"
+        word = "__attribute__((noreturn))"
+        text = self.as_without(declare % (word, word) + main, declare % ("", "") + main,
+                               f"noreturn: taken out of the declaration of {IN}, __VERIFIER_nondet_uchar, on the list of pure inputs")
+        self.assertIn("call @input___VERIFIER_nondet_uchar", text)
+
+    def test_every_other_function_keeps_it(self):
+        declare = f"int {IN}(void) __attribute__((noreturn));\n"
+        main = f"int main(void) {{ int x = {IN}(); if (x == 3) stop(); while (x > 0) x = x - 1; return 0; }}\n"
+        self.refused(declare + "void stop(void) __attribute__((noreturn));\n" + main,
+                     "stop is declared noreturn and is not a function known to end the process")
+        aborts = "void abort(void) __attribute__((noreturn));\nvoid stop(void) { abort(); }\n"
+        self.as_without(declare + aborts + main, f"int {IN}(void);\n" + aborts + main)
+        self.assertTrue(any("1 calls that end the run made a return" in n for n in self.convert(declare + aborts + main)[2]))
+        # not on the list of pure inputs: nothing says that it returns
+        self.refused(declare + COUNTS_DOWN, f"{IN} is declared noreturn and is not a function known to end the process", listed=("nondet",))
+
+    def test_written_in_another_way_the_call_is_refused_as_before(self):
+        for declaration in (f"__attribute__((noreturn)) int {IN}(void);", f"_Noreturn int {IN}(void);", f"int __attribute__((noreturn)) {IN}(void);",
+                            f"#define GONE __attribute__((noreturn))\nint {IN}(void) GONE;",
+                            f"typedef int input(void) __attribute__((noreturn));\ninput {IN};"):
+            self.refused(declaration + "\n" + COUNTS_DOWN, f"{IN} is a pure input and is declared noreturn", "clang has dropped")
+            self.refused(declaration + "\n" + COUNTS_DOWN, IN, calls="refuse")
+
+    def test_only_the_word_goes_and_everything_stays_where_it_was(self):
+        gone = f"extern int {IN} () __attribute__ ((__noreturn__, cold));"
+        kept = f"""char c = '"', *s = "int {IN}() __attribute__((noreturn));"; /* int {IN}() __attribute__((noreturn)); */
+// int {IN}() __attribute__((noreturn));
+#pragma don't
+void abort(void) __attribute__((noreturn)); int my{IN}(void) __attribute__((noreturn)); int noreturn;
+int {IN}_2(void) __attribute__((noreturn)); int (*{IN}_3)(void) __attribute__((noreturn));
+"""
+        self.assertEqual(convert.inputs_return(kept + gone + kept, {IN}), kept + gone.replace("__noreturn__", " " * 12) + kept)
+        self.assertEqual(convert.inputs_return(kept + gone + kept, set()), kept + gone + kept)
+
+    def test_it_is_still_the_same_file_to_clang(self):
+        # its name, what it includes from its own folder, bytes that are not UTF-8, other ends of lines
+        body = ('#include "header.h"\r\n/* caf\xe9 */\r\n' "int main(void) { int x = __VERIFIER_nondet_int() + START; "
+                "if (__LINE__ != 4 || sizeof(__FILE__) < 4) return 1; while (x > 0) x = x - 1; return 0; }\r\n")
+        self.as_without(f"int {IN}(void) __attribute__((noreturn));\r\n" + body, f"int {IN}(void);\r\n" + body)
+        # and what it reads there, in each of the two times after the first, is the file but for the word
+        read, plain_run = [], convert.run
+
+        def run(cmd):
+            if "-remap-file" in cmd:
+                instead = cmd[cmd.index("-remap-file") + 2].split(";")
+                self.assertEqual(instead[0], cmd[-1])
+                with open(instead[1], "rb") as f:
+                    read.append(f.read())
+            return plain_run(cmd)
+        self.addCleanup(setattr, convert, "run", plain_run)
+        convert.run = run
+        self.convert(f"int {IN}(void) __attribute__((noreturn));\r\n" + body)
+        self.assertEqual(read, [(f"int {IN}(void) __attribute__((        ));\r\n" + body).encode("latin-1")] * 2)
+
+    def test_what_follows_the_first_call_is_checked_as_ever(self):
+        # a local of the loop's body that is read before it is written there (check_scopes)
+        main = f"int main(void) {{ int x = {IN}(); while (x > 0) {{ int y; if (x == 5) y = 1; x = x - y; }} return 0; }}\n"
+        for attribute in ("", " __attribute__((noreturn))"):
+            self.refused(f"int {IN}(void){attribute};\n" + main, "scope: %y, a local of main")
+
+    def test_nothing_is_said_of_an_attribute_that_stays(self):
+        # main does not call it, so the program is converted
+        source = f"_Noreturn int {IN}_2(void);\nint unused(void) {{ return {IN}_2(); }}\nint {IN}(void);\n" + COUNTS_DOWN
+        self.assertFalse(any(n.startswith("noreturn") for n in self.convert(source)[2]))
+
+    def test_any_other_file_is_given_to_clang_as_before(self):
+        commands, plain_run = [], convert.run
+        self.addCleanup(setattr, convert, "run", plain_run)
+        convert.run = lambda cmd: commands.append(cmd) or plain_run(cmd)
+        self.convert(f"void abort(void) __attribute__((noreturn));\nint {IN}(void);\n" + COUNTS_DOWN)
+        # a function of the file is no input, its body says what it does: this one does not return
+        self.refused(f"int {IN}(void) __attribute__((noreturn));\nint {IN}(void) {{ for (;;) ; }}\n" + COUNTS_DOWN)
+        self.assertEqual(len([c for c in commands if c[0].endswith("/clang")]), 4)      # of each the module, and the scopes of its locals
+        self.assertFalse(any("-remap-file" in c for c in commands))
 
 
 # int main(void) { int x = 1; CALL; while (x == 0) { } return 0; }   (clang 18 -O0, x in memory)
