@@ -1780,14 +1780,115 @@ class RecursionReturns(unittest.TestCase):
         self.assertIn("call i32 @rec", self.refused(
             N + "int rec(int a) { if (a == 0) return 0; int r = rec(a - 1); int c = r; while (c > 0) c--; return 1 + r; }\n"
                 "int main(void) { int i = nondet(); if (i <= 0) return 0; rec(i); return 0; }\n", returns="slice"))
-        # by a branch of the function itself
-        self.assertIn("call i32 @t", self.refused(
-            N + "int t(int a) { if (a <= 0) return 0; int r = t(a - 1); if (r > 5) return 1; return r + 1; }\n"
-                "int main(void) { t(nondet()); return 0; }\n", returns="slice"))
         # by the next call to itself
         self.assertIn("call i32 @g", self.refused(
             N + "int g(int x) { if (x <= 0) return 1; return g(g(x - 1) - 1); }\n"
                 "int main(void) { g(nondet()); return 0; }\n", returns="slice"))
+
+    def test_a_branch_that_looks_at_the_value(self):
+        t = N + "int t(int a) { if (a <= 0) return 0; int r = t(a - 1); if (r > 5) return 1; return r + 1; }\n"
+        for main in ("t(nondet()); return 0;", "int i = nondet(); if (i > 3) t(i); return i;"):
+            _, text, notes, _ = self.convert(t + f"int main(void) {{ {main} }}\n", returns="slice")
+            self.assertNotIn("call", text)
+            self.assertNotIn("arith.addi", text)                # r + 1 is gone, and the branch before it
+            self.assertTrue(any("recursion returns (slice): t" in n and "nothing reads the result" in n for n in notes))
+        # r + 1 can overflow: a run that ended there would go on here
+        on = t + "int main(void) { t(nondet()); while (1) ; }\n"
+        self.assertIn("call i32 @t", self.refused(on, returns="slice"))
+        self.assertNotIn("call", self.convert(on, "wrap", returns="slice")[1])
+        # main goes on by the value
+        self.assertIn("call i32 @t", self.refused(t + "int main(void) { if (t(nondet()) > 3) while (1) ; return 0; }\n", returns="slice"))
+        # on the way to the return: a loop, one more call, a call of a function that may not come back, a store, a load
+        for way in ("while (1) ;", "r = u(r);", "r = v(r);", "w();", "k = r;", "r = k;"):
+            for returns in ("forward", "slice"):
+                self.assertIn("call i32 @u", self.refused(
+                    N + "int k; int v(int x) { while (x > 7) ; return x; }\nvoid w(void) { while (1) ; }\n"
+                        f"int u(int a) {{ if (a <= 0) return 0; int r = u(a - 1); if (r > 5) {way} return r; }}\n"
+                        "int main(void) { u(nondet()); return 0; }\n", returns=returns), way)
+
+    def test_a_branch_after_the_call_and_the_same_value(self):
+        # forward: main goes on by the value, which is the one the program works out
+        source = N + ("int d(int n) { int r, t = 0; if (n <= 0) return n; r = d(n - 2); if (r == 0) t = 1; return %s; }\n"
+                      "int main(void) { int x = nondet(); while (d(x) < 0) { x = x + 2; } return 0; }\n")
+        self.assertNotIn("call", self.convert(source % "r", returns="forward")[1])
+        for returns in ("forward", "slice"):
+            self.assertIn("call i32 @d", self.refused(source % "r + t", returns=returns))
+
+    ENDS = ("void abort(void) __attribute__((noreturn));\nvoid exit(int) __attribute__((noreturn));\n"
+            "void stop(void) { abort(); }\nvoid other(void) { }\nint k;\n")
+
+    def test_a_value_by_which_main_only_chooses_its_end(self):
+        source = N + self.ENDS + HANOI + "int main(void) { int r = h(nondet()); %s return 0; }\n"
+        for then in ("if (r == 2) abort();", "if (r == 2) stop();", "if (r > 3) return 1;", "switch (r) { case 1: return 2; case 5: exit(0); }",
+                     "if ((r >> 1) + 7 > 9) return 1;", "return r;"):
+            for overflow in ("stop", "wrap"):
+                _, text, notes, _ = self.convert(source % then, overflow, returns="slice")
+                self.assertNotIn("call", text, then)
+                self.assertNotIn("muli", text)                  # 2 * h(n - 1) + 1
+                self.assertTrue(any("recursion returns (slice): h" in n and "main reads the result only to choose how it ends" in n for n in notes))
+            self.assertIn("call i32 @h", self.refused(source % then, returns="forward"))
+        # it may go on for ever; what has no meaning for some r; memory; a call that is not the end of the run
+        for then in ("if (r > 3) while (1) ;", "while (r & 2) ;", "if (r == 2) stop(); while (1) ;", "if (r != 1) return 0; while (1) ;",
+                     "if (10 / r) return 1;", "if (10 % r) return 1;", "if (1 << r) return 1;", "if (9 >> r) return 1;",
+                     "if (r == 1) __builtin_unreachable();", "switch (r) { case 3: return 1; default: __builtin_unreachable(); }",
+                     "k = r;", "if (k > r) return 1;", "if (r > 3) nondet();", "if (r > 3) other();"):
+            for overflow in ("stop", "wrap"):
+                self.assertIn("call i32 @h", self.refused(source % then, overflow, returns="slice"), then)
+
+    def test_a_condition_of_the_answer_does_not_get_lost(self):
+        # A branch by 1 << r is undefined where r is 40, and the analysis says so: PROVEN_TERMINATING_IF_DEFINED. It must not go
+        # with what follows the call, and main must not come past it by another result.
+        source = (N + self.ENDS + "int c(int n, int m) { int t = 0; %s if (n <= 0) return 40; int r = c(n - 1, m); %s }\n"
+                                  "int main(void) { int n = nondet(), m = nondet(); %s return 0; }\n")
+        for lines in (("", "if ((1 << r) == 8) return 3; return r;", "c(n, m);"),                   # a branch of the function
+                      ("", "if ((r >> m) == 8) return 3; return r;", "c(n, m);"),
+                      ("", "if ((r >> 32) == 8) return 3; return r;", "c(n, m);"),
+                      ("", "if ((1 << 40) == r) return 3; return r;", "c(n, m);"),
+                      ("t = 1 << m;", "if (t > 3) return 1; return r;", "c(n, m);"),
+                      ("", "if (m > 3) return 1; return r;", "c(n, 1 << n);"),
+                      ("", "if (100 / r == 8) return 3; return r;", "c(n, m);"),
+                      ("", "return 1 << r;", "if (c(n, m) == 8) return 1;"),                        # main reads it
+                      ("", "return 100 / r;", "if (c(n, m) == 8) return 1;"),
+                      ("", "return 2 * r + 1;", "if (c(n, m) == 7) { if ((1 << m) == 8) return 1; }"),
+                      ("", "return 2 * r + 1;", "if (c(n, m) == 7) { if (100 / m == 8) return 1; }"),
+                      ("", "if ((1 << r) == 8) t = 1; return r;", "while (c(n, m) > 50) n--;")):    # forward: r is what is returned
+            for overflow in ("stop", "wrap"):
+                for returns in ("forward", "slice"):
+                    self.assertIn("call i32 @c", self.refused(source % lines, overflow, returns=returns), lines)
+        # by a number that is written there every value is defined; and a shift that no branch reads is no condition
+        for lines in (("", "if ((r << 3) == 8 || (r >> 31) == 1) return 3; return r;", "c(n, m);"),
+                      ("", "if (r / 3 == 8 || r % 7 == 2) return 3; return r;", "c(n, m);"),
+                      ("", "return 1 << r;", "c(n, m);"),
+                      ("", "return r + 1;", "if ((c(n, m) >> 2) == 7) return 1;"),
+                      ("", "return r / 5 + 1;", "if (c(n, m) % 7 == 3) return 1;")):
+            for overflow in ("stop", "wrap"):
+                self.assertNotIn("call", self.convert(source % lines, overflow, returns="slice")[1], lines)
+
+    def test_a_value_by_which_something_else_goes_on(self):
+        made = lambda rest: convert.return_calls(Recursion.compiled(self, N + self.ENDS + HANOI + rest), "/usr/lib/llvm-18/bin", "h", "slice")
+        # each of two calls is followed by nothing but the end
+        self.assertIsNotNone(made("int main(void) { int i = nondet(); if (i > 3) { if (h(i) == 2) abort(); } else if (h(-i) == 1) stop(); return 0; }\n"))
+        for rest in ("int main(void) { int i = nondet(); if (h(i) > 3) return 1; h(i); return 0; }\n",              # the second is asked for by the first
+                     "int main(void) { int i = nondet(); while (i > 0) { if (h(i) == 2) abort(); i--; } return 0; }\n",
+                     "void g(int x) { if (h(x) == 2) abort(); }\nint main(void) { g(nondet()); return 0; }\n",     # not main reads it
+                     "int main(void);\nvoid g(void) { main(); while (1) ; }\n"
+                     "int main(void) { int i = nondet(); if (i < 0) g(); if (h(i) == 2) abort(); return 0; }\n",
+                     "int (*p)(int);\nint main(void) { p = h; if (h(nondet()) == 2) abort(); return 0; }\n"):
+            self.assertIsNone(made(rest), rest)
+
+    def test_of_a_pair_the_one_that_nobody_calls_is_gone(self):
+        half = "unsigned %s(unsigned x) { if (x == 0) return 0; unsigned r = %s(x - 1) + 1; if (r > 3) return 3; return r; }\n"
+        pair = N + self.ENDS + "unsigned g(unsigned x);\n" + half % ("f", "g") + half % ("g", "f")
+        for main in ("if (f(nondet()) == 2) abort();", "int i = nondet(); if (i > 3) { if (f(i) == 2) abort(); } else if (g(i) == 1) stop();"):
+            source = pair + f"int main(void) {{ {main} return 0; }}\n"
+            out, made = convert.merge_mutual(Recursion.compiled(self, source), "/usr/lib/llvm-18/bin")
+            self.assertEqual(made, [("f", "g")])
+            self.assertEqual(sorted(convert.functions_of(out)), ["f", "main", "other", "stop"])
+            self.assertNotIn("@g", out)
+        # and what it did with the result of f does not keep f from being a loop
+        source = pair + "int main(void) { if (f(nondet()) == 2) abort(); return 0; }\n"
+        self.assertNotIn("call", self.convert(source, mutual="inline", returns="slice")[1])
+        self.assertIn("call i32 @f", self.refused(source, mutual="inline", returns="forward"))
 
     def test_more_than_working_out_the_return_after_the_call(self):
         # a second call; a loop that does not read the result
@@ -2111,11 +2212,61 @@ class TabledStack(RunsWhatIsMade):
         # and says nothing wrong up to there: what is printed is a beginning of what should be
         functions = self.in_16_bits()
         for name, one in functions.items():
-            want = self.run_ll(self.compiled(self.each_run({name: one}))).stdout
+            want = self.run_ll(self.compiled(self.each_run({name: one}))).stdout.splitlines()
             for rows in (1, 6, 90):
-                *lines, last = self.run_made({name: one}, 16, rows).splitlines()
-                self.assertEqual(last, "ended 3", (name, rows))     # each has a negative argument, or is of two
-                self.assertEqual(lines, want.splitlines()[:len(lines)])
+                printed = self.run_made({name: one}, 16, rows).splitlines()
+                if rows == 90 and name in ("fib", "loops", "cases", "wide"):    # one argument, from -45 to 44: every row is there
+                    self.assertEqual(printed, want)
+                else:                                                           # mc is called with 111, and pair is of two
+                    self.assertEqual(printed[-1], "ended 3", (name, rows))
+                    self.assertEqual(printed[:-1], want[:len(printed) - 1])
+
+    def rows_of(self, given, arguments, bits):
+        """The row of a call with each of these arguments: with that many rows the run ends at the call, and with one more it
+        does not. Of rows of two numbers the first is 0 here, and this is the second."""
+        names = [q.split()[-1] for q in given.split(",")]
+        source = f"int f({given}) {{ if ({names[0]} > 40000) return f({', '.join(names)}) + 1; return 0; }}\n"       # it never is
+        source += "int printf(const char *, ...); void rows(int); void **here(void);\nint main(void) { static int k; void **at = here();\n"
+        for a in arguments:
+            source += f"  for (k = 0; ; k++) {{ rows(k); if (!__builtin_setjmp(at)) {{ f({', '.join(map(str, a))}); break; }} }} printf(\"%d\\n\", k - 1);\n"
+        made, why = convert.tabled_stack(self.compiled(source + "  return 0;\n}\n"), LLVM, "f", bits)
+        self.assertIsNone(why)
+        with tempfile.NamedTemporaryFile("w", suffix=".ll") as f:
+            f.write(self.compiled("""
+static int many; static void *place[5]; void rows(int n) { many = n; } void **here(void) { return place; }
+long long rows_of(void *t) __asm__("rs.rows"); long long rows_of(void *t) { return many; }
+long long rows_of_0(void *t) __asm__("rs.rows.0"); long long rows_of_0(void *t) { return 1; }
+long long rows_of_1(void *t) __asm__("rs.rows.1"); long long rows_of_1(void *t) { return many; }
+void no_row(void) __asm__("rs.no.row"); void no_row(void) { __builtin_longjmp(place, 1); }
+"""))
+            f.flush()
+            done = self.run_ll(made, 20, "--extra-module=" + f.name)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        return [int(l) for l in done.stdout.split()]
+
+    def test_the_rows_of_the_arguments(self):
+        every = range(-128, 128)
+        zigzag = [2 * n if n >= 0 else -2 * n - 1 for n in every]                   # 0, -1, 1, -2, 2 in the rows 0 to 4
+        self.assertEqual(sorted(zigzag), list(range(256)))                          # and no two in the same
+        self.assertEqual(self.rows_of("signed char n", [(n,) for n in every], 8), zigzag)
+        self.assertEqual(self.rows_of("short n", [(n,) for n in every], 16), zigzag)
+        self.assertEqual(self.rows_of("short n", [(n,) for n in every], 8), zigzag)                 # rows of two numbers
+        self.assertEqual(self.rows_of("unsigned char n", [(0,), (1,), (127,), (128,), (255,)], 8), [0, 2, 254, 255, 1])
+        self.assertEqual(self.rows_of("_Bool n", [(0,), (1,)], 8), [0, 1])
+        # two arguments: side by side, as they are
+        self.assertEqual(self.rows_of("signed char n, signed char m", [(0, 0), (1, 0), (-1, 0), (0, 1), (-1, -1)], 16), [0, 1, 255, 256, 65535])
+
+    def test_small_numbers_of_either_sign_and_few_rows(self):
+        one = ("int f(short n) { if (n == 0) return 0; if (n < 0) return f(n + 1) - 1; return f(n - 1) + 1; }", range(-3, 4))
+        lines = [f"f {n} {n}\n" for n in range(-3, 4)]
+        for bits, rows, fewer in ((16, 7, 6), (8, (1, 7), (1, 6))):
+            self.assertEqual(self.run_made({"f": one}, bits, rows), "".join(lines))
+            self.assertEqual(self.run_made({"f": one}, bits, fewer), "".join(lines[:-1]) + "ended 3\n")        # 3 has the last of the 7
+        # f(0) calls f(-1), which returns, and then f(0) inside of itself: with 7 rows, too, that is a run without an end
+        endless = ("int f(short n) { if (n < 0) return n; return f(n - 1) + f(n); }", [0])
+        self.assertEqual(self.run_made({"f": endless}, 16, 1), "ended 3\n")
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.run_made({"f": endless}, 16, 7, 1)
 
     def in_two_numbers(self):
         """in_16_bits and one more, for rows of two numbers of 8 bits: more bits of arguments than one number has."""

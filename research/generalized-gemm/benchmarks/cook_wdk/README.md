@@ -810,7 +810,8 @@ Not for this benchmark. Both options need `--calls=inline --recursion=loop`; wit
 the whole of their cycle of calls and neither calls itself, one is put in place of its
 calls by LLVM's `always-inline` pass. The other then calls itself, and `--recursion=loop`
 takes it from there. The one that stays is the one called from outside the pair, or the
-one defined first where that does not decide. Left as they were, and refused: three
+one defined first where that does not decide; the other is called by nothing any more and is
+taken out. Left as they were, and refused: three
 functions in a cycle, a pair of which one calls itself too, a pair with `main`, a function
 with a variable number of arguments or whose address is taken. `refuse`: no pair is looked
 at, and a file with one is refused.
@@ -824,13 +825,26 @@ last thing the function does, and tail call elimination is tried again:
   after the call can end a run (an overflow under `--signed-overflow=stop`, a division).
   `EvenOdd01-2` needs it after the inlining: without it the call stays, and is refused.
 - `slice` (the default): also where the value differs (`y = fact(x - 1); return y * x;`), if no other
-  function reads it. The function then returns another value than the program's. Where an
-  operation that goes can end a run, it is asked as well that `main` alone calls the
-  function, and that `main` ends after the call whatever happens: a run that ended at that
-  operation ends without it, too, and none is made endless. A division never goes, unless it
-  is by a number above 0 that is written there: a run may stop at it, read or not, the
-  analysis then says no more than `PROVEN_TERMINATING_IF_DEFINED`, and without the division
-  it would say more. (It did go until 8a40ecf.)
+  function reads it, or if only `main` does, to choose how it ends (`if (f(n) == 2) abort();`).
+  The function then returns another value than the program's.
+
+What `slice` asks beside that:
+
+- Where an operation that goes can end a run, `main` alone calls the function, and `main` ends
+  after the call whatever happens: a run that ended at that operation ends without it, too, and
+  none is made endless.
+- Where `main` reads the value, it alone calls the function, and after the call it has nothing
+  but operations on values, branches that do not go round, and calls that end the run. With
+  another value it ends in another way, and ends.
+- A division never goes, unless it is by a number above 0 that is written there: a run may stop
+  at it, read or not, the analysis then says no more than `PROVEN_TERMINATING_IF_DEFINED`, and
+  without the division it would say more. (It did go until 8a40ecf.) Nor may `main` have one
+  after the call where it reads the value.
+
+What the function works out after the call may have branches, also by the call's result
+(`if (r > 3) return 3;`), and they go with it. Where there are any, or where `main` reads the
+value, a shift by a number of bits that is not written there may be nowhere in the file: a
+branch by its value is a condition of the answer, too, and has to stay in sight.
 
 A second call after the first, as in `fibonacci`, a call inside a call, as in `Ackermann`,
 and a loop or a memory access after the call are left as they were. They are for
@@ -881,7 +895,10 @@ above: two calls one after the other, as in `fibonacci`, or a call inside a call
   returned, so that none is made twice. A call with the arguments of one that is still running
   starts that one again: the program does not come back from such a call either. The rows are a
   memory of any contents and any number of rows. With too few of them the run ends early, and
-  is the same up to there.
+  is the same up to there. Each call has a row by its arguments; of a function of one argument
+  the calls with 0, -1, 1, -2, 2 have the rows 0 to 4 (-1 had the last of 2^32
+  before). A run on small numbers of either sign then fits a small table, and small tables
+  are where the analysis looks for a run without an end.
 
 The function's arguments alone must decide what it does: integers, of 32 bits together at
 most, for `tabled` of 64 (a row then has two numbers), no memory but its own locals, no call
@@ -1029,3 +1046,55 @@ inputs, 4208 runs, an overflow or a division by zero ending the run: what is mad
 where the C program does. 82 of the programs were changed by `slice`. With one of the conditions
 of `slice` or `forward` taken away on purpose, differences are found, for each of the three
 conditions that were tried.
+
+### Rows for small numbers, and a wider `slice` (2026-12-31)
+
+Of the 32 tasks above 4 have no answer. They are converted; it is the analysis that stops:
+
+- `NestedRecursion_1a-2` does not terminate, and a run that shows it calls `rec1(-1)`. The row of
+  that call was 4294967295, and the replay looks at tables of up to 65536 cells. The row is 1 now.
+- `id2_b3_o2`: two functions call each other and look at what came back (`if (ret > 3) return 3;`),
+  and `main` stops with an error where the result is 2. `slice` did not take that, and the search
+  for an invariant about the table used up the 2500 queries. Now it is a loop that counts down.
+- `NestedRecursion_1b` and `NestedRecursion_1d` call themselves with what a call returned. That
+  value is only in the table, and the search has no candidate about what a memory holds. They stay
+  without an answer. With the bound `rec1(y) <= max(y, 0)` written into the C programs by hand both
+  are proven, in 5 min 22 s and 5 min 58 s; nothing here finds that bound.
+
+What the rows and the wider `slice` change, on the 2148 tasks with the termination property and
+with the options of `formal_run.sh` (both converters on every task, not a formal run): 62 are other
+files now. The other 2086 are as before, 5 with a table of a function of two arguments among them.
+
+Those 62 in a formal run of 2027-01-01, by `formal_run.sh` itself (`convert.py` with the sha256
+ff361f5d…f511a067; 900 s of CPU time and 15 GB a task, 2 at a time). What they had before is from
+the two formal runs above:
+
+| | tasks | had an answer | proven | refuted | unknown | against the expected answer | queries, over those that had an answer |
+|---|---|---|---|---|---|---|---|
+| a loop now, a table before | 23 | 22 | 23 | | | 0 | 5828, now 320 |
+| a table still, with other rows | 39 | 29 | 27 | 3 | 9 | 0 | 14618, now 14630 |
+| together | 62 | 51 | 50 | 3 | 9 | 0 | 20446, now 14950 |
+
+53 have an answer where 51 had. New are `id2_b3_o2`, proven, and `NestedRecursion_1a-2`, refuted. No
+answer is lost, and the 9 unknown were unknown before, for the same reasons. By verdict that is 103
+points on these tasks where there were 100 (102 by the rule of SV-COMP, which counts an answer false
+only with a confirmed witness). The 62 tasks took 3088 s of CPU time together, the longest 349 s
+without an answer.
+
+UAutomizer 0.3.2 confirms the witness for `NestedRecursion_1a-2`, and says "unknown" of the one for
+`id2_b3_o2`. Of all 53 it confirms 37 of the 50 for `true` and 2 of the 3 for `false`. It says
+"unknown" of 8, ran out of its 7 GB on 5, and out of its 90 s of CPU time on 1
+(`NestedRecursion_2b`). It rejects none.
+
+A function of two arguments keeps its rows. With such a row for each of the two, tried on three
+tasks, `Ackermann-2` loses its proof (1152 queries; then none in 2512), `Ackermann02` gets one
+(1360), and `Ackermann01-1` has none either way.
+
+That a division stays (6fdc0b6) changes the file of no task.
+
+Compared with the C programs themselves as above: 1079 random programs, 212 of which `slice` takes
+by what is new, a branch by the value or a `main` that chooses its end by it, and no difference.
+That does not show whether a condition of a proof got lost. For that: 728 random programs with
+shifts and divisions, built with UBSan and run on 24 pairs of inputs. 253 were made a loop, and
+none with an undefined run was answered `PROVEN_TERMINATING`; without the rules on shifts and
+divisions 16 of 64 were. (The scripts are not in this repository.)
